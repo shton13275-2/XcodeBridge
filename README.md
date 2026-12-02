@@ -38,6 +38,17 @@ PYTHONPATH=src python -m xcodebridge.macho /path/to/sample
 
 The command prints JSON metadata. It does not execute the input file.
 
+### Compare against LLVM
+
+A comparison helper captures XcodeBridge and LLVM `llvm-readobj` results for the same Mach-O file:
+
+```powershell
+$env:PYTHONPATH = "src"
+python scripts/compare_macho_llvm.py .\path\to\sample.dylib --output .\comparison-report.json
+```
+
+The report records the input SHA-256, parser JSON, LLVM version, command, and raw output. It requires manual review; it does not automatically certify parser parity. A real Apple-produced sample and completed cross-tool review are still outstanding. See the [Mach-O Parser Design](docs/architecture/macho-parser.md) for Linux / WSL2 usage and comparison details.
+
 ## Documentation
 
 - [Mach-O Parser Design](docs/architecture/macho-parser.md)
