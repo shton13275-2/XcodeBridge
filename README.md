@@ -12,7 +12,7 @@ Research project exploring the feasibility of running genuine macOS development 
 
 ## Mach-O parser (XB3-A)
 
-The parser uses Python 3.11+ and the standard library. It inspects thin 32-bit/64-bit Mach-O files and FAT binaries. It reports headers, load commands, segment metadata, dylib dependencies, rpaths, and selected build-version data.
+The parser uses Python 3.11+ and the standard library. It inspects thin 32-bit/64-bit Mach-O files and FAT binaries. It reports headers, load commands, segment and section metadata, symbol-table entries, dylib dependencies, rpaths, and selected build-version data.
 
 It is deliberately read-only: it does not load code into memory, execute binaries, resolve dependencies, or implement dyld.
 
