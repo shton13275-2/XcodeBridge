@@ -65,7 +65,7 @@ The repository includes `scripts/compare_macho_llvm.py`. It runs the read-only X
 - LLVM version output, command line, exit code, standard output, and standard error
 - A review checklist for fields that can be compared manually
 
-The helper uses LLVM's documented Mach-O inspection options: `--file-header`, `--sections`, `--symbols`, `--macho-segment`, `--macho-version-min`, and `--macho-target-triple`. LLVM documents these options in its [llvm-readobj command guide](https://www.llvm.org/docs/CommandGuide/llvm-readobj.html).
+The helper uses the LLVM Mach-O inspection options `--file-header`, `--sections`, `--symbols`, `--macho-segment`, and `--macho-version-min`. LLVM 23.1 documentation lists these Mach-O options; it does not list `--macho-target-triple`, and the actual LLVM 23.1.6 run rejected that option. The unsupported option has therefore been removed from the comparison command. See the [LLVM 23.1 llvm-readobj guide](https://releases.llvm.org/23.1.0/docs/CommandGuide/llvm-readobj.html).
 
 Run from the repository root after installing Python 3.11+ and making `llvm-readobj` available on PATH:
 
@@ -93,11 +93,11 @@ The workflow `.github/workflows/macho-llvm-cross-check.yml` is configured to:
 3. Run the comparison helper against that exact object using `llvm-readobj`.
 4. Print the JSON evidence report and upload the object plus report as a workflow artifact.
 
-This creates a genuine Mach-O object with Apple's Clang toolchain without committing a compiled binary. It is a compiler-generated test object, not a binary shipped by Apple and not an Xcode application. The first workflow execution successfully generated the Apple Clang ARM64 Mach-O object, but the comparison step failed. The workflow was then adjusted to print and upload the JSON report even when one tool fails, so the next run exposes the exact parser or LLVM error. A successful run and manual report review are still required.
+The first comparison attempt successfully generated a genuine ARM64 Mach-O object with Apple Clang and XcodeBridge parsed it successfully. LLVM 23.1.6 then rejected the unsupported `--macho-target-triple` option before performing the inspection. The helper and this documentation have been corrected to use the options supported by LLVM 23.1. The next workflow run must confirm that LLVM inspection succeeds and produce a report for manual field-by-field review. This is a compiler-generated test object, not a binary shipped by Apple and not an Xcode application.
 
 ## Next steps
 
-1. Verify the macOS cross-check workflow completes and inspect its report artifact.
+1. Rerun the macOS cross-check workflow with the corrected LLVM option list.
 2. Review header, segment, section, symbol, and deployment-target metadata; record mismatches and unsupported fields.
 3. Add representative real-world Mach-O fixtures only when their provenance and redistribution terms are clear.
 4. Only after parser reliability is established, design a separate, non-executing dyld metadata analyzer.
