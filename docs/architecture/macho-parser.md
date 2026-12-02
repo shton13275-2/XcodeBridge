@@ -2,8 +2,8 @@
 
 ## Status
 
-- Stage: XB3-B
-- Status: Initial XB3-B implementation added; latest CI validation pending
+- Stage: XB3-C
+- Status: XB3-A/B passed CI; XB3-C implementation added, latest CI validation pending
 - Execution: Not supported. This component only inspects file metadata.
 - Host: Windows 11 and Linux/WSL2 (Python 3.11+)
 
@@ -24,7 +24,7 @@ The parser reports CPU type/subtype, file type, header flags, load-command metad
 1. Treat input files as untrusted data.
 2. Never map executable segments into memory or execute file contents.
 3. Validate every offset, size, count, and string boundary before reading.
-4. Reject truncated headers, invalid load-command sizes, out-of-file ranges, and malformed FAT tables with a typed parse error.
+4. Reject truncated headers, invalid load-command sizes, out-of-file ranges, section data outside its containing segment, overlapping FAT slices, and malformed FAT tables with a typed parse error.
 5. Enforce configurable limits for load-command count and FAT architecture count.
 6. Decode names as UTF-8 with replacement; never trust embedded paths as filesystem instructions.
 7. Do not follow @rpath, @loader_path, or absolute dependency paths. Report them only.
@@ -47,14 +47,23 @@ The parser reports CPU type/subtype, file type, header flags, load-command metad
 
 ## Validation
 
-Unit tests use synthetic byte fixtures generated in the test suite. They cover thin 32/64-bit images, endianness, FAT32/FAT64 records, dylib names, section metadata, symbol tables, malformed offsets, out-of-file segment ranges, truncated data, and invalid command sizes. No Apple binaries are required for the test suite.
+Unit tests use synthetic byte fixtures generated in the test suite. They cover thin 32/64-bit images, endianness, FAT32/FAT64 records, dylib names, section metadata, symbol tables, malformed offsets, out-of-file segment ranges, section ranges outside their parent segment, overlapping FAT slices, truncated data, and invalid command sizes. No Apple binaries are required for the test suite.
+
+## XB3-C additions
+
+- File-backed section ranges must be contained within the file range declared by their parent segment, in addition to being inside the input file.
+- FAT architecture slices are checked for overlap with earlier slices before parsing.
+- Added malformed-input tests for both boundary conditions.
+- These checks remain metadata-only and do not load or execute binary contents.
 
 ## Next steps
 
-1. Complete parser implementation and unit tests.
-2. Add fixtures from legally obtained, non-sensitive test binaries when available.
-3. Compare parser output with LLVM llvm-otool on the same sample files.
+1. Confirm XB3-C on GitHub Actions and fix any failures.
+2. Compare parser output with LLVM `llvm-otool` or another documented LLVM Mach-O inspection tool using the same legally obtained sample binaries.
+3. Add representative real-world Mach-O fixtures when their provenance and redistribution terms are clear.
 4. Only after parser reliability is established, design a separate, non-executing dyld metadata analyzer.
+
+A cross-tool comparison against a real Apple-produced binary has not yet been performed. Synthetic fixtures validate parser behavior but do not establish full compatibility with real-world Mach-O files.
 
 ## Initial CI result
 
