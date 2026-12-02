@@ -55,3 +55,12 @@ Unit tests use synthetic byte fixtures generated in the test suite. They cover t
 2. Add fixtures from legally obtained, non-sensitive test binaries when available.
 3. Compare parser output with LLVM llvm-otool on the same sample files.
 4. Only after parser reliability is established, design a separate, non-executing dyld metadata analyzer.
+
+## Initial CI result
+
+- GitHub Actions workflow: Python tests
+- Run ID: 46896652699
+- Result: success (all unit-test steps completed successfully)
+- Commit tested: fac9f25bf35aa4fc371bdf63ce95c89ccde08e47
+
+This confirms the synthetic unit tests pass in the GitHub-hosted Ubuntu / Python 3.11 environment. It does not yet establish compatibility with real-world Apple binaries or Windows execution.
