@@ -1,0 +1,54 @@
+name: Mach-O LLVM cross-check
+
+on:
+  push:
+    branches: ["main", "xb3/**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  cross-check:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Ensure LLVM inspection tool is available
+        run: |
+          if ! command -v llvm-readobj >/dev/null 2>&1; then
+            brew install llvm
+            echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Build an Apple Clang Mach-O object
+        run: |
+          mkdir -p build/cross-check
+          xcrun --sdk macosx clang \
+            -target arm64-apple-macos13 \
+            -O0 -g -c \
+            tests/fixtures/llvm_cross_check.c \
+            -o build/cross-check/fixture.o
+          file build/cross-check/fixture.o
+          clang --version
+
+      - name: Capture XcodeBridge and LLVM metadata
+        env:
+          PYTHONPATH: src
+        run: |
+          python scripts/compare_macho_llvm.py \
+            build/cross-check/fixture.o \
+            --llvm-readobj "$(command -v llvm-readobj)" \
+            --output build/cross-check/comparison-report.json
+          cat build/cross-check/comparison-report.json
+
+      - name: Upload comparison evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: macho-llvm-cross-check
+          path: |
+            build/cross-check/fixture.o
+            build/cross-check/comparison-report.json
+          if-no-files-found: error
