@@ -82,7 +82,7 @@ PYTHONPATH=src python scripts/compare_macho_llvm.py ./path/to/sample.dylib --out
 
 If LLVM is installed under a non-default name or path, pass `--llvm-readobj /path/to/llvm-readobj`. The helper never executes the Mach-O input; it only reads it through XcodeBridge and asks LLVM's inspection utility to report metadata.
 
-**Important:** the JSON bundle is evidence collection, not an automatic parity verdict. A zero exit code from both tools does not prove that their parsed values match. A reviewer must compare the fields and record mismatches. Use a legally obtained Apple-produced Mach-O sample whose provenance and redistribution terms are clear.
+The helper now normalizes and compares header CPU type/subtype and file type, section metadata, symbol metadata, segment ranges, and build-version fields when LLVM exposes them. Each field is reported as matched, mismatch, or unsupported. The overall status is matched, mismatch, partial, or not-run. A partial result is not proof of full parser parity. Automatic field comparison currently supports thin Mach-O files; FAT images are parsed but are not yet automatically compared slice-by-slice. The comparison is a validation aid, not a complete Mach-O conformance proof. Use legally obtained Apple-produced samples only when their provenance and redistribution terms are clear.
 
 ## Automated macOS cross-check
 
@@ -91,16 +91,38 @@ The workflow `.github/workflows/macho-llvm-cross-check.yml` is configured to:
 1. Run on a GitHub-hosted macOS runner.
 2. Compile `tests/fixtures/llvm_cross_check.c` into an ARM64 macOS Mach-O object using the runner's Apple Clang toolchain.
 3. Run the comparison helper against that exact object using `llvm-readobj`.
-4. Print the JSON evidence report and upload the object plus report as a workflow artifact.
+4. Compare normalized fields and fail the validation step if a mismatch is detected or a required field is unsupported.
+5. Print the JSON comparison report and upload the object plus report as a workflow artifact.
 
-The first comparison attempt successfully generated a genuine ARM64 Mach-O object with Apple Clang and XcodeBridge parsed it successfully. LLVM 23.1.6 then rejected the unsupported `--macho-target-triple` option before performing the inspection. The helper and this documentation have been corrected to use the options supported by LLVM 23.1. The next workflow run must confirm that LLVM inspection succeeds and produce a report for manual field-by-field review. This is a compiler-generated test object, not a binary shipped by Apple and not an Xcode application.
+The first comparison attempt successfully generated an ARM64 Mach-O object with Apple Clang and XcodeBridge parsed it, but LLVM 23.1.6 rejected the unsupported `--macho-target-triple` option. That option was removed. The subsequent workflow run completed successfully with LLVM 23.1.6 and produced a comparison artifact. The helper was then extended to compare normalized fields instead of treating successful tool exit codes as sufficient. The current workflow validates that the comparison status is `matched`; any `mismatch` or `partial` result fails the cross-check. The fixture is compiler-generated, not a binary shipped by Apple and not an Xcode application.
+
+## XB3-D: Static dependency inventory
+
+The initial `xcodebridge.dependencies` module inventories dylib dependencies from an explicit list of Mach-O files. It reports each parsed slice, CPU type/subtype, `LC_ID_DYLIB` install name, rpaths, and load dependencies.
+
+Resolution is deliberately conservative:
+
+- Exact `LC_ID_DYLIB` install-name matches are resolved only among the explicitly supplied input files and only when CPU type/subtype match.
+- A unique basename match for an `@rpath` dependency is reported as candidate-only; rpath search order is not evaluated.
+- `/usr/lib/` and `/System/Library/` paths are classified as system dependencies but are not opened.
+- `@loader_path` and `@executable_path` are not expanded.
+- No directory scanning, filesystem traversal from embedded paths, library loading, or code execution occurs.
+
+Run the analyzer with an explicit set of inputs:
+
+```bash
+PYTHONPATH=src python -m xcodebridge.dependencies ./App ./libExample.dylib --output ./dependencies.json
+```
+
+This is an inventory of static load-command metadata, not a dyld implementation and not proof of runtime loadability.
 
 ## Next steps
 
-1. Rerun the macOS cross-check workflow with the corrected LLVM option list.
-2. Review header, segment, section, symbol, and deployment-target metadata; record mismatches and unsupported fields.
-3. Add representative real-world Mach-O fixtures only when their provenance and redistribution terms are clear.
-4. Only after parser reliability is established, design a separate, non-executing dyld metadata analyzer.
+1. Validate XB3-C field-by-field comparison against the Apple Clang-generated ARM64 fixture on macOS CI.
+2. Expand comparison tests for non-empty sections, symbols, segments, and build-version commands.
+3. Validate XB3-D with synthetic thin and FAT fixtures, architecture mismatches, ambiguous install names, and dependency cycles.
+4. Add representative real-world Mach-O samples only when their provenance and redistribution terms are clear.
+5. Keep dyld loading, relocations, chained fixups, and code execution out of this static-analysis stage.
 
 A cross-tool comparison against a real Apple-produced binary has not yet been performed. The helper makes that experiment reproducible, but synthetic fixtures and successful tool exit codes do not establish full compatibility with real-world Mach-O files.
 
@@ -128,4 +150,7 @@ The section parser intentionally reports raw section flags and does not interpre
 - XB3-A/B commit `ec7c71d0ec94057f6678fea1d6b2e1700a33d218`: GitHub Actions run `46989569427` completed successfully; the `tests` job and `Run unit tests` step both report success.
 - XB3-C commit `0e0f5f77302d1dcfebf32be3f724cbd1559a9719`: push run `46989946566` and pull-request run `46989950935` both completed successfully; both `tests` jobs and their `Run unit tests` steps report success.
 
-These results establish that the synthetic unit-test suite passes in GitHub-hosted Ubuntu with Python 3.11. They do not establish Windows runtime behavior or compatibility with real Apple-produced Mach-O binaries.
+These results establish that the synthetic unit-test suite passed in GitHub-hosted Ubuntu with Python 3.11. They do not establish Windows runtime behavior or compatibility with real Apple-produced Mach-O binaries.
+
+- LLVM comparison correction commit `fb81870`: Python tests and the macOS LLVM cross-check passed on push and pull-request workflows. The LLVM 23.1.6 run generated and inspected the Apple Clang ARM64 object successfully.
+- XB3-C automatic comparison and XB3-D initial implementation are in progress on the feature branch. Their new CI results must be recorded after the current commits finish running.
