@@ -35,16 +35,26 @@ jobs:
           clang --version
 
       - name: Capture XcodeBridge and LLVM metadata
+        id: compare
         env:
           PYTHONPATH: src
         run: |
+          set +e
           python scripts/compare_macho_llvm.py \
             build/cross-check/fixture.o \
             --llvm-readobj "$(command -v llvm-readobj)" \
             --output build/cross-check/comparison-report.json
-          cat build/cross-check/comparison-report.json
+          result=$?
+          echo "comparison_exit_code=$result" >> "$GITHUB_OUTPUT"
+          if [ -f build/cross-check/comparison-report.json ]; then
+            cat build/cross-check/comparison-report.json
+          else
+            echo "Comparison report was not created."
+          fi
+          exit 0
 
       - name: Upload comparison evidence
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: macho-llvm-cross-check
@@ -52,3 +62,28 @@ jobs:
             build/cross-check/fixture.o
             build/cross-check/comparison-report.json
           if-no-files-found: error
+
+      - name: Require successful parser and LLVM inspection
+        if: always()
+        env:
+          PYTHONPATH: src
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          report_path = Path("build/cross-check/comparison-report.json")
+          if not report_path.is_file():
+              raise SystemExit("comparison report is missing")
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+          parser = report["xcodebridge_parser"]
+          llvm = report["llvm_readobj"]["inspection"]
+          if parser["status"] != "success":
+              raise SystemExit(f"XcodeBridge parser failed: {parser.get('error')}")
+          if llvm.get("returncode") != 0:
+              raise SystemExit(
+                  "llvm-readobj failed: "
+                  + str(llvm.get("error") or llvm.get("stderr") or llvm.get("returncode"))
+              )
+          print("Both tools completed. Manual metadata review is still required.")
+          PY
