@@ -33,7 +33,7 @@ The parser reports CPU type/subtype, file type, header flags, load-command metad
 ## Architecture
 
 - xcodebridge.macho: pure-Python parser using only the standard library.
-- Thin-image parsing: header, load commands, segment metadata, dylib names, rpaths, build-version commands.
+- Thin-image parsing: header, load commands, segment and section metadata, symbol and string tables, dylib names, rpaths, build-version commands.
 - FAT parsing: architecture table validation and bounded extraction of each embedded thin-image slice.
 - CLI: python -m xcodebridge.macho <path>, emitting JSON metadata and a non-zero exit code on parse errors.
 
@@ -47,7 +47,7 @@ The parser reports CPU type/subtype, file type, header flags, load-command metad
 
 ## Validation
 
-Unit tests use synthetic byte fixtures generated in the test suite. They cover thin 32/64-bit images, endianness, FAT records, dylib names, malformed offsets, truncated data, and invalid command sizes. No Apple binaries are required for the test suite.
+Unit tests use synthetic byte fixtures generated in the test suite. They cover thin 32/64-bit images, endianness, FAT32/FAT64 records, dylib names, section metadata, symbol tables, malformed offsets, out-of-file segment ranges, truncated data, and invalid command sizes. No Apple binaries are required for the test suite.
 
 ## Next steps
 
@@ -64,3 +64,13 @@ Unit tests use synthetic byte fixtures generated in the test suite. They cover t
 - Tested commit: 68fe35ac9f1628bbb821c930739e7a832213f818
 
 The test suite passed in the GitHub-hosted Ubuntu / Python 3.11 environment, including the 32-bit big-endian and FAT64 fixtures. This does not yet establish compatibility with real-world Apple binaries or Windows execution.
+
+## XB3-B additions
+
+- Parse `LC_SYMTAB` metadata and bounded 32-bit / 64-bit nlist entries.
+- Resolve symbol names only inside the file's declared string-table range.
+- Parse section metadata nested in `LC_SEGMENT` and `LC_SEGMENT_64`.
+- Validate segment file ranges and non-zero-fill section file ranges against the input slice.
+- Section and symbol data are reported as metadata only; no symbol is resolved to executable code and no file content is run.
+
+The section parser intentionally reports raw section flags and does not interpret relocation records or apply fixups. Symbol types and descriptions are exposed as numeric fields to avoid implying semantic validation.
