@@ -139,8 +139,10 @@ def _parse_llvm_output(text: str) -> dict[str, Any]:
     segments = []
     for block in _blocks(text, "Segment"):
         segments.append({
-            "name": re.search(r"^\s*Name:\s*(.*?)\s*$", block, re.MULTILINE).group(1)
-                    if re.search(r"^\s*Name:\s*(.*?)\s*$", block, re.MULTILINE) else None,
+            # Use horizontal whitespace only: \\s* can consume the newline after
+            # an empty Name field and accidentally capture the following Size line.
+            "name": re.search(r"^[ \\t]*Name:[ \\t]*(.*?)[ \\t]*$", block, re.MULTILINE).group(1)
+                    if re.search(r"^[ \\t]*Name:[ \\t]*(.*?)[ \\t]*$", block, re.MULTILINE) else None,
             "vm_address": _number(block, "vmaddr"),
             "vm_size": _number(block, "vmsize"),
             "file_offset": _number(block, "fileoff"),
