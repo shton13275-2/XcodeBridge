@@ -116,10 +116,20 @@ class MachOParserTests(unittest.TestCase):
         self.assertEqual(parsed_section.segment_name, "__TEXT")
         self.assertEqual(parsed_section.file_offset, 184)
 
-    def test_segment_file_range_outside_file_is_rejected(self):
-        segment_header = struct.pack("<II16sQQQQIIII", 0x19, 72, b"__TEXT", 0x1000, 8, 1000, 8, 7, 5, 0, 0)
+    def test_section_range_outside_containing_segment_is_rejected(self):
+        section = struct.pack("<16s16sQQIIIIIIII", b"__text", b"__TEXT", 0x1000, 4, 188, 2, 0, 0, 0x80000400, 0, 0, 0)
+        segment_header = struct.pack("<II16sQQQQIIII", 0x19, 152, b"__TEXT", 0x1000, 8, 184, 4, 7, 5, 1, 0)
+        command = segment_header + section
         with self.assertRaises(MachOParseError):
-            parse_macho(thin64(segment_header, 1))
+            parse_macho(thin64(command, 1) + b"CODEMORE")
+
+    def test_fat_slices_must_not_overlap(self):
+        inner = thin64()
+        table_end = 8 + 2 * 20
+        fat_header = struct.pack(">II", 0xCAFEBABE, 2)
+        arch = struct.pack(">iiIII", 0x01000007, 3, table_end, len(inner), 0)
+        with self.assertRaises(MachOParseError):
+            parse_macho(fat_header + arch + arch + inner)
 
 
 if __name__ == "__main__":
