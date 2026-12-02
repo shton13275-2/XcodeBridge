@@ -154,6 +154,15 @@ def _need(data: bytes, offset: int, size: int, label: str) -> None:
         raise MachOParseError(f"{label} is outside the available file data")
 
 
+def _need_in_segment(
+    data: bytes, offset: int, size: int, segment_offset: int, segment_size: int, label: str
+) -> None:
+    segment_end = segment_offset + segment_size
+    if offset < segment_offset or offset > segment_end or size > segment_end - offset:
+        raise MachOParseError(f"{label} is outside its containing segment")
+    _need(data, offset, size, label)
+
+
 def _cstring(data: bytes, offset: int, limit: int, label: str) -> str:
     if offset < 0 or offset >= limit or limit > len(data):
         raise MachOParseError(f"invalid {label} string offset")
@@ -260,7 +269,7 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
                 )
                 section_type = section_flags & 0xFF
                 if section_type not in {1, 0xC, 0x12} and section_size:
-                    _need(data, data_offset, section_size, f"section {sectname} file range")
+                    _need_in_segment(data, data_offset, section_size, fileoff, filesize, f"section {sectname} file range")
                 sections.append(Section(sectname, section_segment, address, section_size, data_offset, alignment, section_flags))
             segments.append(Segment(segname, vmaddr, vmsize, fileoff, filesize, maxprot, initprot, nsects, sections))
             details.update(segment=segname, section_count=nsects)
@@ -285,7 +294,7 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
                 )
                 section_type = section_flags & 0xFF
                 if section_type not in {1, 0xC, 0x12} and section_size:
-                    _need(data, data_offset, section_size, f"section {sectname} file range")
+                    _need_in_segment(data, data_offset, section_size, fileoff, filesize, f"section {sectname} file range")
                 sections.append(Section(sectname, section_segment, address, section_size, data_offset, alignment, section_flags))
             segments.append(Segment(segname, vmaddr, vmsize, fileoff, filesize, maxprot, initprot, nsects, sections))
             details.update(segment=segname, section_count=nsects)
@@ -356,6 +365,7 @@ def parse_macho(data: bytes, *, max_commands: int = 100_000, max_architectures: 
     table_size = architecture_count * record_size
     _need(data, 8, table_size, "FAT architecture table")
     slices: list[FatSlice] = []
+    slice_ranges: list[tuple[int, int]] = []
 
     for index in range(architecture_count):
         offset = 8 + index * record_size
@@ -369,7 +379,12 @@ def parse_macho(data: bytes, *, max_commands: int = 100_000, max_architectures: 
             )
         if slice_offset < 8 + table_size:
             raise MachOParseError(f"FAT slice {index} overlaps its architecture table")
+        slice_end = slice_offset + slice_size
+        for previous_start, previous_end in slice_ranges:
+            if slice_offset < previous_end and previous_start < slice_end:
+                raise MachOParseError(f"FAT slice {index} overlaps another architecture slice")
         _need(data, slice_offset, slice_size, f"FAT slice {index}")
+        slice_ranges.append((slice_offset, slice_end))
         image_data = data[slice_offset:slice_offset + slice_size]
         image = _parse_thin(image_data, max_commands)
         if image.cpu_type != cpu_type or image.cpu_subtype != cpu_subtype:
