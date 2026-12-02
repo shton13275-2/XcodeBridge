@@ -1,0 +1,57 @@
+# Mach-O Parser Design
+
+## Status
+
+- Stage: XB3-A
+- Status: Initial design and implementation target
+- Execution: Not supported. This component only inspects file metadata.
+- Host: Windows 11 and Linux/WSL2 (Python 3.11+)
+
+## Purpose
+
+Provide a portable, read-only parser for Mach-O binaries. The parser is the first validation layer for XcodeBridge; it is not a Mach-O loader, dynamic linker, macOS runtime, or executable emulator.
+
+## Supported input formats
+
+- Thin 32-bit Mach-O, little- and big-endian
+- Thin 64-bit Mach-O, little- and big-endian
+- Universal/FAT binaries with 32-bit or 64-bit architecture records
+
+The parser reports CPU type/subtype, file type, header flags, load-command metadata, segments, dylib dependencies, rpaths, and selected build-version metadata.
+
+## Safety and validation rules
+
+1. Treat input files as untrusted data.
+2. Never map executable segments into memory or execute file contents.
+3. Validate every offset, size, count, and string boundary before reading.
+4. Reject truncated headers, invalid load-command sizes, out-of-file ranges, and malformed FAT tables with a typed parse error.
+5. Enforce configurable limits for load-command count and FAT architecture count.
+6. Decode names as UTF-8 with replacement; never trust embedded paths as filesystem instructions.
+7. Do not follow @rpath, @loader_path, or absolute dependency paths. Report them only.
+8. Code signatures are not verified by this parser.
+
+## Architecture
+
+- xcodebridge.macho: pure-Python parser using only the standard library.
+- Thin-image parsing: header, load commands, segment metadata, dylib names, rpaths, build-version commands.
+- FAT parsing: architecture table validation and bounded extraction of each embedded thin-image slice.
+- CLI: python -m xcodebridge.macho <path>, emitting JSON metadata and a non-zero exit code on parse errors.
+
+## Explicit non-goals
+
+- Loading or executing Mach-O code
+- Implementing dyld, symbol binding, relocations, chained fixups, or shared-cache handling
+- Resolving or loading dynamic libraries
+- Verifying Apple code signatures
+- Circumventing Apple platform, licensing, or signing requirements
+
+## Validation
+
+Unit tests use synthetic byte fixtures generated in the test suite. They cover thin 32/64-bit images, endianness, FAT records, dylib names, malformed offsets, truncated data, and invalid command sizes. No Apple binaries are required for the test suite.
+
+## Next steps
+
+1. Complete parser implementation and unit tests.
+2. Add fixtures from legally obtained, non-sensitive test binaries when available.
+3. Compare parser output with LLVM llvm-otool on the same sample files.
+4. Only after parser reliability is established, design a separate, non-executing dyld metadata analyzer.
