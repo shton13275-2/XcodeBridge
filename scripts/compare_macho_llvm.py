@@ -82,6 +82,19 @@ def _number(block: str, key: str) -> int | None:
     return int(match.group(1), 0) if match else None
 
 
+def _parenthesized_number(block: str, key: str) -> int | None:
+    match = re.search(
+        rf"^\\s*{re.escape(key)}:.*?\\((0x[0-9A-Fa-f]+)\\)",
+        block, re.MULTILINE,
+    )
+    return int(match.group(1), 16) if match else None
+
+
+def _version_tuple(value: str) -> list[int]:
+    parts = [int(part) for part in value.split(".")]
+    return (parts + [0, 0, 0])[:3]
+
+
 def _named_value(block: str, key: str) -> str | None:
     match = re.search(
         rf"^\\s*{re.escape(key)}:\\s*(.*?)\\s+\\((?:0x)?[0-9A-Fa-f]+\\)\\s*$",
@@ -117,8 +130,8 @@ def _parse_llvm_output(text: str) -> dict[str, Any]:
     for block in _blocks(symbol_region, "Symbol"):
         symbols.append({
             "name": _named_value(block, "Name"),
-            "symbol_type": _number(block, "Type"),
-            "section_index": _number(block, "Section"),
+            "symbol_type": _parenthesized_number(block, "Type"),
+            "section_index": _parenthesized_number(block, "Section"),
             "value": _number(block, "Value"),
         })
 
@@ -227,12 +240,21 @@ def compare_metadata(metadata: dict[str, Any], llvm_text: str) -> dict[str, Any]
     llvm_version = llvm["build_version"]
     if parser_version and llvm_version:
         platform_names = {1: "macos", 2: "ios", 3: "tvos", 4: "watchos"}
-        expected_version = {
-            "platform": platform_names.get(parser_version["platform"]),
-            "min_os": _packed_version(parser_version["min_os"]),
-            "sdk": _packed_version(parser_version["sdk"]),
-        }
-        fields["build_version"] = _field_result(expected_version, llvm_version)
+        platform = platform_names.get(parser_version["platform"])
+        if platform is None:
+            fields["build_version"] = _field_result(None, llvm_version)
+        else:
+            expected_version = {
+                "platform": platform,
+                "min_os": _version_tuple(_packed_version(parser_version["min_os"])),
+                "sdk": _version_tuple(_packed_version(parser_version["sdk"])),
+            }
+            normalized_llvm_version = {
+                "platform": llvm_version["platform"],
+                "min_os": _version_tuple(llvm_version["min_os"]),
+                "sdk": _version_tuple(llvm_version["sdk"]),
+            }
+            fields["build_version"] = _field_result(expected_version, normalized_llvm_version)
     else:
         fields["build_version"] = _field_result(parser_version, llvm_version)
 
