@@ -97,7 +97,7 @@ def _version_tuple(value: str) -> list[int]:
 
 def _named_value(block: str, key: str) -> str | None:
     match = re.search(
-        rf"^\s*{re.escape(key)}:\s*(.*?)\s+\((?:0x)?[0-9A-Fa-f]+\)\s*$",
+        rf"^\s*{re.escape(key)}:\s*(.*?)\s+\([^\n)]*\)\s*$",
         block, re.MULTILINE,
     )
     return match.group(1) if match else None
