@@ -8,13 +8,13 @@ Research project exploring the feasibility of running genuine macOS development 
 
 - XB1: Darling architecture research — documented in the project history.
 - XB2: Windows / WSL2 feasibility research — documented in the project history.
-- XB3-A: Read-only Mach-O metadata parser — initial implementation on branch `xb3/macho-parser`.
+- XB3-A/B: Read-only Mach-O metadata parser with section and symbol-table inspection — implementation on branch `xb3/macho-parser`; latest XB3-B CI validation pending.
 
-## Mach-O parser (XB3-A)
+## Mach-O parser (XB3-A/B)
 
 The parser uses Python 3.11+ and the standard library. It inspects thin 32-bit/64-bit Mach-O files and FAT binaries. It reports headers, load commands, segment and section metadata, symbol-table entries, dylib dependencies, rpaths, and selected build-version data.
 
-It is deliberately read-only: it does not load code into memory, execute binaries, resolve dependencies, or implement dyld.
+It is deliberately read-only: it does not load code into memory, execute binaries, resolve dependencies, apply relocations, or implement dyld. Latest XB3-B changes still require a confirmed CI run.
 
 ### Run tests
 
