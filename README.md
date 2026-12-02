@@ -8,46 +8,66 @@ Research project exploring the feasibility of running genuine macOS development 
 
 - XB1: Darling architecture research — documented in the project history.
 - XB2: Windows / WSL2 feasibility research — documented in the project history.
-- XB3-A/B: Read-only Mach-O metadata parser with section and symbol-table inspection — implemented; XB3-B CI passed.
-- XB3-C: Added section-within-segment and non-overlapping FAT-slice validation plus malformed-input tests — GitHub Actions CI passed (push run 46989946566; PR run 46989950935).
+- XB3-A/B: Read-only Mach-O metadata parser with section and symbol-table inspection.
+- XB3-C: Parser boundary hardening and LLVM comparison tooling. The comparison helper now normalizes and compares supported fields instead of relying only on successful tool exit codes.
+- XB3-D: Static dependency inventory for explicitly supplied Mach-O files — initial implementation and tests added; CI validation pending.
 
 ## Mach-O parser (XB3-A/B/C)
 
 The parser uses Python 3.11+ and the standard library. It inspects thin 32-bit/64-bit Mach-O files and FAT binaries. It reports headers, load commands, segment and section metadata, symbol-table entries, dylib dependencies, rpaths, and selected build-version data.
 
-It is deliberately read-only: it does not load code into memory, execute binaries, resolve dependencies, apply relocations, or implement dyld. XB3-C adds checks that file-backed sections stay inside their parent segment's file range and that FAT slices do not overlap. XB3-C's GitHub Actions push and pull-request test runs both passed.
+It is deliberately read-only: it does not load code into memory, execute binaries, resolve dependencies at runtime, apply relocations, or implement dyld. XB3-C validates section ranges against their containing segment and rejects overlapping FAT slices.
 
 ### Run tests
 
-```powershell
+\`\`\`powershell
 $env:PYTHONPATH = "src"
 python -m unittest discover -s tests -v
-```
+\`\`\`
 
 On Linux / WSL2:
 
-```bash
+\`\`\`bash
 PYTHONPATH=src python -m unittest discover -s tests -v
-```
+\`\`\`
 
 ### Inspect a file
 
-```bash
+\`\`\`bash
 PYTHONPATH=src python -m xcodebridge.macho /path/to/sample
-```
+\`\`\`
 
 The command prints JSON metadata. It does not execute the input file.
 
 ### Compare against LLVM
 
-A comparison helper captures XcodeBridge and LLVM `llvm-readobj` results for the same Mach-O file:
-
-```powershell
+\`\`\`powershell
 $env:PYTHONPATH = "src"
-python scripts/compare_macho_llvm.py .\path\to\sample.dylib --output .\comparison-report.json
-```
+python scripts/compare_macho_llvm.py .\\path\\to\\sample.dylib --output .\\comparison-report.json
+\`\`\`
 
-The report records the input SHA-256, parser JSON, LLVM version, command, and raw output. It requires manual review; it does not automatically certify parser parity. A macOS GitHub Actions workflow builds an ARM64 Mach-O object with Apple Clang, runs the comparison, and uploads the evidence report. The first attempt exposed an unsupported LLVM 23.1.6 command-line option; the helper has been corrected and the workflow is being rerun. See the [Mach-O Parser Design](docs/architecture/macho-parser.md) for details.
+The helper records the input SHA-256, XcodeBridge metadata, LLVM version and raw output, then compares normalized header, section, symbol, segment, and build-version fields when available. Each field is marked \`matched\`, \`mismatch\`, or \`unsupported\`. The overall result is \`matched\`, \`mismatch\`, \`partial\`, or \`not-run\`.
+
+Automatic field comparison currently supports thin Mach-O files. FAT files are still parsed, but automatic LLVM field parity is not claimed for them. A partial result is not proof of full parser parity.
+
+### Static dependency inventory (XB3-D)
+
+Pass the exact files to inspect; the tool does not scan directories or follow paths embedded in binaries:
+
+\`\`\`powershell
+$env:PYTHONPATH = "src"
+python -m xcodebridge.dependencies .\\App .\\Frameworks\\Example.framework\\Example --output .\\dependencies.json
+\`\`\`
+
+Linux / WSL2:
+
+\`\`\`bash
+PYTHONPATH=src python -m xcodebridge.dependencies ./App ./libExample.dylib --output ./dependencies.json
+\`\`\`
+
+The report lists each image slice, its \`LC_ID_DYLIB\` install name, rpaths, and load dependencies. It resolves only exact install-name matches among the explicitly supplied files with matching CPU type/subtype. A unique basename match for an \`@rpath\` dependency is labeled candidate-only because dyld's ordered rpath search is not implemented. System paths are classified but never opened.
+
+This is a static inventory, not a dyld implementation and not proof that a binary can load or run.
 
 ## Documentation
 
