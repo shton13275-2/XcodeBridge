@@ -77,6 +77,11 @@ class MachOParserTests(unittest.TestCase):
         with self.assertRaises(MachOParseError):
             parse_macho(thin64(command, 1))
 
+    def test_invalid_rpath_offset_is_rejected(self):
+        command = struct.pack("<III", 0x8000001C, 13, 8) + b"\\0"
+        with self.assertRaises(MachOParseError):
+            parse_macho(thin64(command, 1))
+
     def test_unknown_file_is_rejected(self):
         with self.assertRaises(MachOParseError):
             parse_macho(b"not a Mach-O file")
