@@ -47,7 +47,7 @@ $env:PYTHONPATH = "src"
 python scripts/compare_macho_llvm.py .\path\to\sample.dylib --output .\comparison-report.json
 ```
 
-The report records the input SHA-256, parser JSON, LLVM version, command, and raw output. It requires manual review; it does not automatically certify parser parity. A real Apple-produced sample and completed cross-tool review are still outstanding. See the [Mach-O Parser Design](docs/architecture/macho-parser.md) for Linux / WSL2 usage and comparison details.
+The report records the input SHA-256, parser JSON, LLVM version, command, and raw output. It requires manual review; it does not automatically certify parser parity. A separate macOS GitHub Actions workflow now builds an ARM64 Mach-O object with Apple Clang, compares it with `llvm-readobj`, and uploads the evidence report. The workflow result and report still need review. See the [Mach-O Parser Design](docs/architecture/macho-parser.md) for details.
 
 ## Documentation
 
