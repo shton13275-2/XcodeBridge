@@ -2,8 +2,8 @@
 
 ## Status
 
-- Stage: XB3-A
-- Status: Initial design and implementation target
+- Stage: XB3-B
+- Status: Initial XB3-B implementation added; latest CI validation pending
 - Execution: Not supported. This component only inspects file metadata.
 - Host: Windows 11 and Linux/WSL2 (Python 3.11+)
 
@@ -74,3 +74,7 @@ The test suite passed in the GitHub-hosted Ubuntu / Python 3.11 environment, inc
 - Section and symbol data are reported as metadata only; no symbol is resolved to executable code and no file content is run.
 
 The section parser intentionally reports raw section flags and does not interpret relocation records or apply fixups. Symbol types and descriptions are exposed as numeric fields to avoid implying semantic validation.
+
+## Validation boundary for XB3-B
+
+The previously recorded successful CI run validated the earlier XB3-A parser state. The XB3-B additions (section records, symbol tables, and their new malformed-input tests) have been committed after that run. A successful CI result for the latest XB3-B commit has not yet been confirmed, so these additions must be treated as pending validation until the workflow reports success.
