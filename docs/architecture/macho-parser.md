@@ -2,8 +2,8 @@
 
 ## Status
 
-- Stage: XB3-C
-- Status: XB3-A/B/C implementation passed GitHub Actions CI
+- Stage: XB3-C/D (initial implementation)
+- Status: XB3-A/B/C parser hardening passed earlier CI; current XB3-C/D Python suite passes 26 tests; macOS field comparison is pending
 - Execution: Not supported. This component only inspects file metadata.
 - Host: Windows 11 and Linux/WSL2 (Python 3.11+)
 
