@@ -86,6 +86,41 @@ class MachOParserTests(unittest.TestCase):
         with self.assertRaises(MachOParseError):
             parse_macho(b"not a Mach-O file")
 
+    def test_symbol_table_is_parsed(self):
+        symbol_offset = 56
+        string_offset = symbol_offset + 16
+        strings = b"\\0_test_symbol\\0"
+        command = struct.pack("<IIIIII", 0x2, 24, symbol_offset, 1, string_offset, len(strings))
+        symbol = struct.pack("<IBBHQ", 1, 0x0F, 1, 0, 0x1234)
+        parsed = parse_macho(thin64(command, 1) + symbol + strings)
+        self.assertEqual(len(parsed.slices[0].image.symbols), 1)
+        self.assertEqual(parsed.slices[0].image.symbols[0].name, "_test_symbol")
+        self.assertEqual(parsed.slices[0].image.symbols[0].value, 0x1234)
+
+    def test_invalid_symbol_string_index_is_rejected(self):
+        symbol_offset = 56
+        string_offset = symbol_offset + 16
+        strings = b"\\0x\\0"
+        command = struct.pack("<IIIIII", 0x2, 24, symbol_offset, 1, string_offset, len(strings))
+        symbol = struct.pack("<IBBHQ", 99, 0x0F, 1, 0, 0x1234)
+        with self.assertRaises(MachOParseError):
+            parse_macho(thin64(command, 1) + symbol + strings)
+
+    def test_64_bit_section_metadata_is_parsed(self):
+        section = struct.pack("<16s16sQQIIIIIIII", b"__text", b"__TEXT", 0x1000, 4, 184, 2, 0, 0, 0x80000400, 0, 0, 0)
+        segment_header = struct.pack("<II16sQQQQIIII", 0x19, 152, b"__TEXT", 0x1000, 4, 184, 4, 7, 5, 1, 0)
+        command = segment_header + section
+        parsed = parse_macho(thin64(command, 1) + b"CODE")
+        parsed_section = parsed.slices[0].image.segments[0].sections[0]
+        self.assertEqual(parsed_section.name, "__text")
+        self.assertEqual(parsed_section.segment_name, "__TEXT")
+        self.assertEqual(parsed_section.file_offset, 184)
+
+    def test_segment_file_range_outside_file_is_rejected(self):
+        segment_header = struct.pack("<II16sQQQQIIII", 0x19, 72, b"__TEXT", 0x1000, 8, 1000, 8, 7, 5, 0, 0)
+        with self.assertRaises(MachOParseError):
+            parse_macho(thin64(segment_header, 1))
+
 
 if __name__ == "__main__":
     unittest.main()
