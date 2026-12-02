@@ -93,7 +93,7 @@ The workflow `.github/workflows/macho-llvm-cross-check.yml` is configured to:
 3. Run the comparison helper against that exact object using `llvm-readobj`.
 4. Print the JSON evidence report and upload the object plus report as a workflow artifact.
 
-This creates a genuine Mach-O object with Apple's Clang toolchain without committing a compiled binary. It is a compiler-generated test object, not a binary shipped by Apple and not an Xcode application. The workflow has been added, but its execution result must be checked before treating the cross-check as complete.
+This creates a genuine Mach-O object with Apple's Clang toolchain without committing a compiled binary. It is a compiler-generated test object, not a binary shipped by Apple and not an Xcode application. The first workflow execution successfully generated the Apple Clang ARM64 Mach-O object, but the comparison step failed. The workflow was then adjusted to print and upload the JSON report even when one tool fails, so the next run exposes the exact parser or LLVM error. A successful run and manual report review are still required.
 
 ## Next steps
 
