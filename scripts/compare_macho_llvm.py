@@ -76,7 +76,7 @@ def _blocks(text: str, label: str) -> list[str]:
 
 def _number(block: str, key: str) -> int | None:
     match = re.search(
-        rf"^\\s*{re.escape(key)}:\\s*(0x[0-9A-Fa-f]+|[0-9]+)\\b",
+        rf"^\s*{re.escape(key)}:\s*(0x[0-9A-Fa-f]+|[0-9]+)\b",
         block, re.MULTILINE,
     )
     return int(match.group(1), 0) if match else None
@@ -84,7 +84,7 @@ def _number(block: str, key: str) -> int | None:
 
 def _parenthesized_number(block: str, key: str) -> int | None:
     match = re.search(
-        rf"^\\s*{re.escape(key)}:.*?\\((0x[0-9A-Fa-f]+)\\)",
+        rf"^\s*{re.escape(key)}:.*?\((0x[0-9A-Fa-f]+)\)",
         block, re.MULTILINE,
     )
     return int(match.group(1), 16) if match else None
@@ -97,7 +97,7 @@ def _version_tuple(value: str) -> list[int]:
 
 def _named_value(block: str, key: str) -> str | None:
     match = re.search(
-        rf"^\\s*{re.escape(key)}:\\s*(.*?)\\s+\\((?:0x)?[0-9A-Fa-f]+\\)\\s*$",
+        rf"^\s*{re.escape(key)}:\s*(.*?)\s+\((?:0x)?[0-9A-Fa-f]+\)\s*$",
         block, re.MULTILINE,
     )
     return match.group(1) if match else None
@@ -109,7 +109,7 @@ def _parse_llvm_output(text: str) -> dict[str, Any]:
     header_values = {}
     for key in ("CpuType", "CpuSubType", "FileType"):
         match = re.search(
-            rf"^\\s*{key}:.*?\\((0x[0-9A-Fa-f]+)\\)",
+            rf"^\s*{key}:.*?\((0x[0-9A-Fa-f]+)\)",
             header, re.MULTILINE,
         )
         header_values[key] = int(match.group(1), 16) if match else None
@@ -131,7 +131,7 @@ def _parse_llvm_output(text: str) -> dict[str, Any]:
         symbols.append({
             "name": _named_value(block, "Name"),
             "symbol_type": _parenthesized_number(block, "Type"),
-            "external": bool(re.search(r"^\\s*Extern\\s*$", block, re.MULTILINE)),
+            "external": bool(re.search(r"^\s*Extern\s*$", block, re.MULTILINE)),
             "section_index": _parenthesized_number(block, "Section"),
             "value": _number(block, "Value"),
         })
@@ -139,8 +139,8 @@ def _parse_llvm_output(text: str) -> dict[str, Any]:
     segments = []
     for block in _blocks(text, "Segment"):
         segments.append({
-            "name": re.search(r"^\\s*Name:\\s*(.*?)\\s*$", block, re.MULTILINE).group(1)
-                    if re.search(r"^\\s*Name:\\s*(.*?)\\s*$", block, re.MULTILINE) else None,
+            "name": re.search(r"^\s*Name:\s*(.*?)\s*$", block, re.MULTILINE).group(1)
+                    if re.search(r"^\s*Name:\s*(.*?)\s*$", block, re.MULTILINE) else None,
             "vm_address": _number(block, "vmaddr"),
             "vm_size": _number(block, "vmsize"),
             "file_offset": _number(block, "fileoff"),
@@ -151,9 +151,9 @@ def _parse_llvm_output(text: str) -> dict[str, Any]:
     version = None
     if version_blocks:
         block = version_blocks[0]
-        platform_match = re.search(r"^\\s*Platform:\\s*(.*?)\\s*$", block, re.MULTILINE)
-        min_match = re.search(r"^\\s*Version:\\s*([0-9.]+)", block, re.MULTILINE)
-        sdk_match = re.search(r"^\\s*SDK:\\s*([0-9.]+)", block, re.MULTILINE)
+        platform_match = re.search(r"^\s*Platform:\s*(.*?)\s*$", block, re.MULTILINE)
+        min_match = re.search(r"^\s*Version:\s*([0-9.]+)", block, re.MULTILINE)
+        sdk_match = re.search(r"^\s*SDK:\s*([0-9.]+)", block, re.MULTILINE)
         if platform_match and min_match and sdk_match:
             version = {
                 "platform": platform_match.group(1),
