@@ -56,14 +56,42 @@ Unit tests use synthetic byte fixtures generated in the test suite. They cover t
 - Added malformed-input tests for both boundary conditions.
 - These checks remain metadata-only and do not load or execute binary contents.
 
+## Reproducible LLVM comparison bundle
+
+The repository includes `scripts/compare_macho_llvm.py`. It runs the read-only XcodeBridge parser and LLVM `llvm-readobj` against the exact same input file, then writes a JSON bundle containing:
+
+- Input file path, byte size, and SHA-256 digest (to identify the exact sample)
+- XcodeBridge parser JSON or its parse error
+- LLVM version output, command line, exit code, standard output, and standard error
+- A review checklist for fields that can be compared manually
+
+The helper uses LLVM's documented Mach-O inspection options: `--file-header`, `--sections`, `--symbols`, `--macho-segment`, `--macho-version-min`, and `--macho-target-triple`. LLVM documents these options in its [llvm-readobj command guide](https://www.llvm.org/docs/CommandGuide/llvm-readobj.html).
+
+Run from the repository root after installing Python 3.11+ and making `llvm-readobj` available on PATH:
+
+```powershell
+$env:PYTHONPATH = "src"
+python scripts/compare_macho_llvm.py .\path\to\sample.dylib --output .\comparison-report.json
+```
+
+Linux / WSL2:
+
+```bash
+PYTHONPATH=src python scripts/compare_macho_llvm.py ./path/to/sample.dylib --output ./comparison-report.json
+```
+
+If LLVM is installed under a non-default name or path, pass `--llvm-readobj /path/to/llvm-readobj`. The helper never executes the Mach-O input; it only reads it through XcodeBridge and asks LLVM's inspection utility to report metadata.
+
+**Important:** the JSON bundle is evidence collection, not an automatic parity verdict. A zero exit code from both tools does not prove that their parsed values match. A reviewer must compare the fields and record mismatches. Use a legally obtained Apple-produced Mach-O sample whose provenance and redistribution terms are clear.
+
 ## Next steps
 
-1. Confirm XB3-C on GitHub Actions and fix any failures.
-2. Compare parser output with LLVM `llvm-otool` or another documented LLVM Mach-O inspection tool using the same legally obtained sample binaries.
-3. Add representative real-world Mach-O fixtures when their provenance and redistribution terms are clear.
+1. Run the comparison helper with a real Apple-produced Mach-O sample and a known LLVM build.
+2. Review header, segment, section, symbol, and deployment-target metadata; record mismatches and unsupported fields.
+3. Add representative real-world Mach-O fixtures only when their provenance and redistribution terms are clear.
 4. Only after parser reliability is established, design a separate, non-executing dyld metadata analyzer.
 
-A cross-tool comparison against a real Apple-produced binary has not yet been performed. Synthetic fixtures validate parser behavior but do not establish full compatibility with real-world Mach-O files.
+A cross-tool comparison against a real Apple-produced binary has not yet been performed. The helper makes that experiment reproducible, but synthetic fixtures and successful tool exit codes do not establish full compatibility with real-world Mach-O files.
 
 ## Initial CI result
 
