@@ -5,7 +5,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.compare_macho_llvm import LLVM_OPTIONS, build_report, compare_metadata
+from scripts.compare_macho_llvm import (
+    LLVM_OPTIONS, _parse_llvm_output, build_report, compare_metadata,
+)
 from xcodebridge.macho import parse_macho
 from dataclasses import asdict
 
@@ -35,6 +37,34 @@ class MachOLLVMBundleTests(unittest.TestCase):
             ],
         )
         self.assertNotIn("--macho-target-triple", LLVM_OPTIONS)
+
+
+    def test_empty_llvm_segment_name_does_not_capture_following_size(self):
+        output = """Segment {
+  Cmd: LC_SEGMENT_64
+  Name:
+  Size: 872
+  vmaddr: 0x0
+  vmsize: 0x330
+  fileoff: 1032
+  filesize: 816
+  maxprot: rwx
+  initprot: rwx
+  nsects: 10
+  flags: 0x0
+}
+"""
+        parsed = _parse_llvm_output(output)
+        self.assertEqual(
+            parsed["segments"],
+            [{
+                "name": "",
+                "vm_address": 0,
+                "vm_size": 0x330,
+                "file_offset": 1032,
+                "file_size": 816,
+            }],
+        )
 
     def test_automatic_comparison_matches_empty_thin_header(self):
         header = struct.pack("<IiiIIIII", 0xFEEDFACF, 0x01000007, 3, 2, 0, 0, 0, 0)
