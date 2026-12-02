@@ -131,6 +131,7 @@ def _parse_llvm_output(text: str) -> dict[str, Any]:
         symbols.append({
             "name": _named_value(block, "Name"),
             "symbol_type": _parenthesized_number(block, "Type"),
+            "external": bool(re.search(r"^\\s*Extern\\s*$", block, re.MULTILINE)),
             "section_index": _parenthesized_number(block, "Section"),
             "value": _number(block, "Value"),
         })
@@ -212,7 +213,8 @@ def compare_metadata(metadata: dict[str, Any], llvm_text: str) -> dict[str, Any]
     parser_symbols = [
         {
             "name": symbol["name"],
-            "symbol_type": symbol["symbol_type"],
+            "symbol_type": symbol["symbol_type"] & 0x0E,
+            "external": bool(symbol["symbol_type"] & 0x01),
             "section_index": symbol["section_index"],
             "value": symbol["value"],
         }
