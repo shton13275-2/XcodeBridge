@@ -54,6 +54,29 @@ class MachOParserTests(unittest.TestCase):
         with self.assertRaises(MachOParseError):
             parse_macho(fat_header + arch + inner)
 
+    def test_minimal_32_bit_big_endian_image(self):
+        header = struct.pack(">IiiIIII", 0xFEEDFACE, 7, 3, 2, 0, 0, 0)
+        parsed = parse_macho(header)
+        image = parsed.slices[0].image
+        self.assertEqual(image.format, "Mach-O 32-bit")
+        self.assertEqual(image.endian, "big")
+
+    def test_fat64_image(self):
+        inner = thin64()
+        table_end = 8 + 32
+        fat_header = struct.pack(">II", 0xCAFEBABF, 1)
+        arch = struct.pack(">iiQQII", 0x01000007, 3, table_end, len(inner), 0, 0)
+        parsed = parse_macho(fat_header + arch + inner)
+        self.assertEqual(parsed.format, "fat64")
+        self.assertEqual(len(parsed.slices), 1)
+
+    def test_invalid_dylib_name_offset_is_rejected(self):
+        path = b"/usr/lib/libSystem.B.dylib\\0"
+        command_size = 24 + len(path)
+        command = struct.pack("<IIIIII", 0xC, command_size, 8, 0, 0, 0) + path
+        with self.assertRaises(MachOParseError):
+            parse_macho(thin64(command, 1))
+
     def test_unknown_file_is_rejected(self):
         with self.assertRaises(MachOParseError):
             parse_macho(b"not a Mach-O file")
