@@ -84,9 +84,20 @@ If LLVM is installed under a non-default name or path, pass `--llvm-readobj /pat
 
 **Important:** the JSON bundle is evidence collection, not an automatic parity verdict. A zero exit code from both tools does not prove that their parsed values match. A reviewer must compare the fields and record mismatches. Use a legally obtained Apple-produced Mach-O sample whose provenance and redistribution terms are clear.
 
+## Automated macOS cross-check
+
+The workflow `.github/workflows/macho-llvm-cross-check.yml` is configured to:
+
+1. Run on a GitHub-hosted macOS runner.
+2. Compile `tests/fixtures/llvm_cross_check.c` into an ARM64 macOS Mach-O object using the runner's Apple Clang toolchain.
+3. Run the comparison helper against that exact object using `llvm-readobj`.
+4. Print the JSON evidence report and upload the object plus report as a workflow artifact.
+
+This creates a genuine Mach-O object with Apple's Clang toolchain without committing a compiled binary. It is a compiler-generated test object, not a binary shipped by Apple and not an Xcode application. The workflow has been added, but its execution result must be checked before treating the cross-check as complete.
+
 ## Next steps
 
-1. Run the comparison helper with a real Apple-produced Mach-O sample and a known LLVM build.
+1. Verify the macOS cross-check workflow completes and inspect its report artifact.
 2. Review header, segment, section, symbol, and deployment-target metadata; record mismatches and unsupported fields.
 3. Add representative real-world Mach-O fixtures only when their provenance and redistribution terms are clear.
 4. Only after parser reliability is established, design a separate, non-executing dyld metadata analyzer.
