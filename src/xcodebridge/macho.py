@@ -206,7 +206,9 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
             details.update(platform=platform, min_os=minos, sdk=sdk, tool_count=ntools)
             build_version = {"platform": platform, "min_os": minos, "sdk": sdk, "tool_count": ntools}
 
-        elif cmd == 0x1 and cmdsize >= 56:
+        elif cmd == 0x1:
+            if cmdsize < 56:
+                raise MachOParseError("LC_SEGMENT is shorter than its fixed structure")
             segname = data[cursor + 8:cursor + 24].split(b"\0", 1)[0].decode("ascii", "replace")
             vmaddr, vmsize, fileoff, filesize, maxprot, initprot, nsects, _ = struct.unpack_from(
                 endian + "IIIIIIII", data, cursor + 24
