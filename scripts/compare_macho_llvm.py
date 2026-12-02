@@ -1,4 +1,4 @@
-"""Create a reproducible, read-only Mach-O vs LLVM inspection bundle.
+""""Create a reproducible, read-only Mach-O vs LLVM inspection bundle.
 
 This tool does not claim semantic parity. It captures both tools' outputs so a
 reviewer can compare the same input file and record discrepancies.
@@ -23,7 +23,6 @@ LLVM_OPTIONS = [
     "--symbols",
     "--macho-segment",
     "--macho-version-min",
-    "--macho-target-triple",
 ]
 
 
