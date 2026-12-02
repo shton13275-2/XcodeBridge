@@ -73,14 +73,12 @@ def build_report(binary: Path, llvm_readobj: str, timeout: int = 120) -> dict[st
             digest.update(chunk)
 
     try:
+        # Dataclasses contain nested dataclasses; serialize them recursively.
+        from dataclasses import asdict
         parser_result: dict[str, Any] = {
             "status": "success",
-            "metadata": parse_file(binary).__dict__,
+            "metadata": asdict(parse_file(binary)),
         }
-        # Dataclasses contain nested dataclasses; convert through the same
-        # serializer used by the parser CLI.
-        from dataclasses import asdict
-        parser_result["metadata"] = asdict(parse_file(binary))
     except (OSError, MachOParseError) as exc:
         parser_result = {"status": "error", "error": str(exc)}
 
