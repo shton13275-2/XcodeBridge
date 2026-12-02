@@ -184,6 +184,8 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
             if cmdsize < 24:
                 raise MachOParseError(f"{name} is shorter than its fixed structure")
             name_offset = struct.unpack_from(endian + "I", data, cursor + 8)[0]
+            if name_offset < 24 or name_offset >= cmdsize:
+                raise MachOParseError(f"{name} has an invalid name offset")
             dylib_name = _cstring(data, cursor + name_offset, cursor + cmdsize, name)
             details["path"] = dylib_name
             if cmd != 0xD:
