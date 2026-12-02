@@ -73,6 +73,17 @@ DYLIB_COMMANDS = {0xC, 0xD, 0x18, 0x1F, 0x20, 0x23}
 
 
 @dataclass
+class Section:
+    name: str
+    segment_name: str
+    address: int
+    size: int
+    file_offset: int
+    alignment: int
+    flags: int
+
+
+@dataclass
 class Segment:
     name: str
     vm_address: int
@@ -82,6 +93,16 @@ class Segment:
     max_protection: int
     initial_protection: int
     section_count: int
+    sections: list[Section] = field(default_factory=list)
+
+
+@dataclass
+class Symbol:
+    name: str
+    symbol_type: int
+    section_index: int
+    description: int
+    value: int
 
 
 @dataclass
@@ -106,6 +127,7 @@ class ThinImage:
     reserved: int | None
     commands: list[LoadCommand]
     segments: list[Segment]
+    symbols: list[Symbol]
     dylibs: list[str]
     rpaths: list[str]
     build_version: dict[str, int] | None
@@ -168,6 +190,7 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
     dylibs: list[str] = []
     rpaths: list[str] = []
     build_version = None
+    symtab: tuple[int, int, int, int] | None = None
 
     for index in range(ncmds):
         _need(data, cursor, 8, f"load command {index} header")
@@ -201,6 +224,13 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
             details["path"] = path
             rpaths.append(path)
 
+        elif cmd == 0x2:
+            if cmdsize < 24:
+                raise MachOParseError("LC_SYMTAB is shorter than its fixed structure")
+            symoff, nsyms, stroff, strsize = struct.unpack_from(endian + "IIII", data, cursor + 8)
+            symtab = (symoff, nsyms, stroff, strsize)
+            details.update(symbol_offset=symoff, symbol_count=nsyms, string_offset=stroff, string_size=strsize)
+
         elif cmd == 0x32:
             if cmdsize < 24:
                 raise MachOParseError("LC_BUILD_VERSION is shorter than its fixed structure")
@@ -219,7 +249,20 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
             )
             if 56 + nsects * 68 > cmdsize:
                 raise MachOParseError("32-bit segment section table exceeds command size")
-            segments.append(Segment(segname, vmaddr, vmsize, fileoff, filesize, maxprot, initprot, nsects))
+            _need(data, fileoff, filesize, f"segment {segname} file range")
+            sections = []
+            for section_index in range(nsects):
+                section_offset = cursor + 56 + section_index * 68
+                sectname = data[section_offset:section_offset + 16].split(b"\0", 1)[0].decode("ascii", "replace")
+                section_segment = data[section_offset + 16:section_offset + 32].split(b"\0", 1)[0].decode("ascii", "replace")
+                address, section_size, data_offset, alignment, _, _, section_flags, _, _ = struct.unpack_from(
+                    endian + "IIIIIIIII", data, section_offset + 32
+                )
+                section_type = section_flags & 0xFF
+                if section_type not in {1, 0xC, 0x12} and section_size:
+                    _need(data, data_offset, section_size, f"section {sectname} file range")
+                sections.append(Section(sectname, section_segment, address, section_size, data_offset, alignment, section_flags))
+            segments.append(Segment(segname, vmaddr, vmsize, fileoff, filesize, maxprot, initprot, nsects, sections))
             details.update(segment=segname, section_count=nsects)
 
         elif cmd == 0x19:
@@ -231,7 +274,20 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
             )
             if 72 + nsects * 80 > cmdsize:
                 raise MachOParseError("64-bit segment section table exceeds command size")
-            segments.append(Segment(segname, vmaddr, vmsize, fileoff, filesize, maxprot, initprot, nsects))
+            _need(data, fileoff, filesize, f"segment {segname} file range")
+            sections = []
+            for section_index in range(nsects):
+                section_offset = cursor + 72 + section_index * 80
+                sectname = data[section_offset:section_offset + 16].split(b"\0", 1)[0].decode("ascii", "replace")
+                section_segment = data[section_offset + 16:section_offset + 32].split(b"\0", 1)[0].decode("ascii", "replace")
+                address, section_size, data_offset, alignment, _, _, section_flags, _, _, _ = struct.unpack_from(
+                    endian + "QQIIIIIIII", data, section_offset + 32
+                )
+                section_type = section_flags & 0xFF
+                if section_type not in {1, 0xC, 0x12} and section_size:
+                    _need(data, data_offset, section_size, f"section {sectname} file range")
+                sections.append(Section(sectname, section_segment, address, section_size, data_offset, alignment, section_flags))
+            segments.append(Segment(segname, vmaddr, vmsize, fileoff, filesize, maxprot, initprot, nsects, sections))
             details.update(segment=segname, section_count=nsects)
 
         commands.append(LoadCommand(cmd, name, cmdsize, details))
@@ -239,6 +295,23 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
 
     if cursor != command_end:
         raise MachOParseError("load-command sizes do not match sizeofcmds")
+
+    symbols: list[Symbol] = []
+    if symtab is not None:
+        symoff, nsyms, stroff, strsize = symtab
+        entry_size = 16 if is_64 else 12
+        _need(data, symoff, nsyms * entry_size, "symbol table")
+        _need(data, stroff, strsize, "symbol string table")
+        for symbol_index in range(nsyms):
+            entry_offset = symoff + symbol_index * entry_size
+            if is_64:
+                string_index, symbol_type, section_index, description, value = struct.unpack_from(endian + "IBBHQ", data, entry_offset)
+            else:
+                string_index, symbol_type, section_index, description, value = struct.unpack_from(endian + "IBBHI", data, entry_offset)
+            if string_index >= strsize:
+                raise MachOParseError(f"symbol {symbol_index} has an invalid string-table index")
+            symbol_name = "" if string_index == 0 else _cstring(data, stroff + string_index, stroff + strsize, "symbol")
+            symbols.append(Symbol(symbol_name, symbol_type, section_index, description, value))
 
     return ThinImage(
         format="Mach-O 64-bit" if is_64 else "Mach-O 32-bit",
@@ -253,6 +326,7 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
         reserved=reserved,
         commands=commands,
         segments=segments,
+        symbols=symbols,
         dylibs=dylibs,
         rpaths=rpaths,
         build_version=build_version,
