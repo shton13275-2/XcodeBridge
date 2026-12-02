@@ -3,7 +3,7 @@
 ## Status
 
 - Stage: XB3-C
-- Status: XB3-A/B passed CI; XB3-C implementation added, latest CI validation pending
+- Status: XB3-A/B/C implementation passed GitHub Actions CI
 - Execution: Not supported. This component only inspects file metadata.
 - Host: Windows 11 and Linux/WSL2 (Python 3.11+)
 
@@ -84,6 +84,9 @@ The test suite passed in the GitHub-hosted Ubuntu / Python 3.11 environment, inc
 
 The section parser intentionally reports raw section flags and does not interpret relocation records or apply fixups. Symbol types and descriptions are exposed as numeric fields to avoid implying semantic validation.
 
-## Validation boundary for XB3-B
+## CI validation history
 
-The previously recorded successful CI run validated the earlier XB3-A parser state. The XB3-B additions (section records, symbol tables, and their new malformed-input tests) have been committed after that run. A successful CI result for the latest XB3-B commit has not yet been confirmed, so these additions must be treated as pending validation until the workflow reports success.
+- XB3-A/B commit `ec7c71d0ec94057f6678fea1d6b2e1700a33d218`: GitHub Actions run `46989569427` completed successfully; the `tests` job and `Run unit tests` step both report success.
+- XB3-C commit `0e0f5f77302d1dcfebf32be3f724cbd1559a9719`: push run `46989946566` and pull-request run `46989950935` both completed successfully; both `tests` jobs and their `Run unit tests` steps report success.
+
+These results establish that the synthetic unit-test suite passes in GitHub-hosted Ubuntu with Python 3.11. They do not establish Windows runtime behavior or compatibility with real Apple-produced Mach-O binaries.
