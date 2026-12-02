@@ -89,7 +89,7 @@ class MachOParserTests(unittest.TestCase):
     def test_symbol_table_is_parsed(self):
         symbol_offset = 56
         string_offset = symbol_offset + 16
-        strings = b"\\0_test_symbol\\0"
+        strings = b"\0_test_symbol\0"
         command = struct.pack("<IIIIII", 0x2, 24, symbol_offset, 1, string_offset, len(strings))
         symbol = struct.pack("<IBBHQ", 1, 0x0F, 1, 0, 0x1234)
         parsed = parse_macho(thin64(command, 1) + symbol + strings)
