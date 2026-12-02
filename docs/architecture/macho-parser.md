@@ -3,7 +3,7 @@
 ## Status
 
 - Stage: XB3-C/D (initial implementation)
-- Status: XB3-A/B/C parser hardening passed earlier CI; current XB3-C/D Python suite passes 26 tests; macOS field comparison is pending
+- Status: XB3-A/B/C parser hardening passed earlier CI; the latest Python suite passed 26 tests before the segment-name regression fix; macOS field comparison exposed and localized a parser-output normalization bug
 - Execution: Not supported. This component only inspects file metadata.
 - Host: Windows 11 and Linux/WSL2 (Python 3.11+)
 
@@ -94,7 +94,7 @@ The workflow `.github/workflows/macho-llvm-cross-check.yml` is configured to:
 4. Compare normalized fields and fail the validation step if a mismatch is detected or a required field is unsupported.
 5. Print the JSON comparison report and upload the object plus report as a workflow artifact.
 
-The first comparison attempt successfully generated an ARM64 Mach-O object with Apple Clang and XcodeBridge parsed it, but LLVM 23.1.6 rejected the unsupported `--macho-target-triple` option. That option was removed. The subsequent workflow run completed successfully with LLVM 23.1.6 and produced a comparison artifact. The helper was then extended to compare normalized fields instead of treating successful tool exit codes as sufficient. The current workflow validates that the comparison status is `matched`; any `mismatch` or `partial` result fails the cross-check. The fixture is compiler-generated, not a binary shipped by Apple and not an Xcode application.
+The first comparison attempt successfully generated an ARM64 Mach-O object with Apple Clang and XcodeBridge parsed it, but LLVM 23.1.6 rejected the unsupported `--macho-target-triple` option. That option was removed. The next run successfully installed LLVM 23.1.6, generated the ARM64 fixture, and ran both inspection tools. Its normalized comparison matched the header, sections, symbols, and build-version fields, but exposed a segment-name extraction bug: LLVM prints an empty `Name:` followed by `Size:`, and the helper's whitespace expression crossed the line boundary and treated `Size: 872` as the name. The parser now restricts whitespace around this field to spaces and tabs, and a regression test covers the empty-name case. A fresh macOS cross-check is required to verify the fix. The workflow validates that the comparison status is `matched`; any `mismatch` or `partial` result fails the cross-check. The fixture is compiler-generated, not a binary shipped by Apple and not an Xcode application.
 
 ## XB3-D: Static dependency inventory
 
@@ -118,7 +118,7 @@ This is an inventory of static load-command metadata, not a dyld implementation 
 
 ## Next steps
 
-1. Validate XB3-C field-by-field comparison against the Apple Clang-generated ARM64 fixture on macOS CI.
+1. Re-run XB3-C field-by-field comparison against the Apple Clang-generated ARM64 fixture on macOS CI after the segment-name extraction fix.
 2. Expand comparison tests for non-empty sections, symbols, segments, and build-version commands.
 3. Validate XB3-D with synthetic thin and FAT fixtures, architecture mismatches, ambiguous install names, and dependency cycles.
 4. Add representative real-world Mach-O samples only when their provenance and redistribution terms are clear.
