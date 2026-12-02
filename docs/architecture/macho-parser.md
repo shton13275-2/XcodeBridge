@@ -59,8 +59,8 @@ Unit tests use synthetic byte fixtures generated in the test suite. They cover t
 ## Initial CI result
 
 - GitHub Actions workflow: Python tests
-- Run ID: 46896652699
+- Run ID: 46896891384
 - Result: success (all unit-test steps completed successfully)
-- Commit tested: fac9f25bf35aa4fc371bdf63ce95c89ccde08e47
+- Tested commit: 68fe35ac9f1628bbb821c930739e7a832213f818
 
-This confirms the synthetic unit tests pass in the GitHub-hosted Ubuntu / Python 3.11 environment. It does not yet establish compatibility with real-world Apple binaries or Windows execution.
+The test suite passed in the GitHub-hosted Ubuntu / Python 3.11 environment, including the 32-bit big-endian and FAT64 fixtures. This does not yet establish compatibility with real-world Apple binaries or Windows execution.
