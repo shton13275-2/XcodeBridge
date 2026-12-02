@@ -5,7 +5,21 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.compare_macho_llvm import LLVM_OPTIONS, build_report
+from scripts.compare_macho_llvm import LLVM_OPTIONS, build_report, compare_metadata
+from xcodebridge.macho import parse_macho
+from dataclasses import asdict
+
+
+EMPTY_THIN_OUTPUT = """MachHeader {
+  CpuType: X86-64 (0x1000007)
+  CpuSubType: CPU_SUBTYPE_X86_64_ALL (0x3)
+  FileType: Executable (0x2)
+}
+Sections [
+]
+Symbols [
+]
+"""
 
 
 class MachOLLVMBundleTests(unittest.TestCase):
@@ -22,7 +36,25 @@ class MachOLLVMBundleTests(unittest.TestCase):
         )
         self.assertNotIn("--macho-target-triple", LLVM_OPTIONS)
 
-    def test_report_captures_parser_and_llvm_results_for_same_file(self):
+    def test_automatic_comparison_matches_empty_thin_header(self):
+        header = struct.pack("<IiiIIIII", 0xFEEDFACF, 0x01000007, 3, 2, 0, 0, 0, 0)
+        comparison = compare_metadata(asdict(parse_macho(header)), EMPTY_THIN_OUTPUT)
+
+        self.assertEqual(comparison["fields"]["header"]["status"], "matched")
+        self.assertEqual(comparison["fields"]["sections"]["status"], "matched")
+        self.assertEqual(comparison["fields"]["symbols"]["status"], "matched")
+        self.assertEqual(comparison["fields"]["segments"]["status"], "matched")
+        self.assertEqual(comparison["status"], "partial")
+        self.assertEqual(comparison["fields"]["build_version"]["status"], "unsupported")
+
+    def test_header_mismatch_is_detected(self):
+        header = struct.pack("<IiiIIIII", 0xFEEDFACF, 0x01000007, 3, 2, 0, 0, 0, 0)
+        different_header = EMPTY_THIN_OUTPUT.replace("0x1000007", "0x100000C")
+        comparison = compare_metadata(asdict(parse_macho(header)), different_header)
+        self.assertEqual(comparison["fields"]["header"]["status"], "mismatch")
+        self.assertEqual(comparison["status"], "mismatch")
+
+    def test_report_captures_automatic_comparison_for_same_file(self):
         header = struct.pack("<IiiIIIII", 0xFEEDFACF, 0x01000007, 3, 2, 0, 0, 0, 0)
         with tempfile.TemporaryDirectory() as directory:
             sample = Path(directory) / "sample.macho"
@@ -30,15 +62,16 @@ class MachOLLVMBundleTests(unittest.TestCase):
             mocked_runs = [
                 {"command": ["llvm-readobj", "--version"], "returncode": 0,
                  "stdout": "LLVM version test", "stderr": ""},
-                {"command": ["llvm-readobj", "--file-header"], "returncode": 0,
-                 "stdout": "Mach-O header", "stderr": ""},
+                {"command": ["llvm-readobj", *LLVM_OPTIONS, str(sample.resolve())],
+                 "returncode": 0, "stdout": EMPTY_THIN_OUTPUT, "stderr": ""},
             ]
             with patch("scripts.compare_macho_llvm.shutil.which", return_value="llvm-readobj"), patch(
                 "scripts.compare_macho_llvm._run", side_effect=mocked_runs
             ):
                 report = build_report(sample, "llvm-readobj")
 
-        self.assertEqual(report["comparison_status"], "manual-review-required")
+        self.assertEqual(report["comparison_status"], "partial")
+        self.assertEqual(report["field_comparison"]["fields"]["header"]["status"], "matched")
         self.assertEqual(report["xcodebridge_parser"]["status"], "success")
         self.assertEqual(report["llvm_readobj"]["inspection"]["returncode"], 0)
         self.assertEqual(report["input"]["size_bytes"], len(header))
@@ -55,7 +88,7 @@ class MachOLLVMBundleTests(unittest.TestCase):
 
         self.assertEqual(report["xcodebridge_parser"]["status"], "success")
         self.assertIn("not found", report["llvm_readobj"]["inspection"]["error"])
-        self.assertEqual(report["comparison_status"], "manual-review-required")
+        self.assertEqual(report["comparison_status"], "not-run")
 
 
 if __name__ == "__main__":
