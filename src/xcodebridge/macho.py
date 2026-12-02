@@ -195,6 +195,8 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
             if cmdsize < 12:
                 raise MachOParseError("LC_RPATH is shorter than its fixed structure")
             path_offset = struct.unpack_from(endian + "I", data, cursor + 8)[0]
+            if path_offset < 12 or path_offset >= cmdsize:
+                raise MachOParseError("LC_RPATH has an invalid path offset")
             path = _cstring(data, cursor + path_offset, cursor + cmdsize, "LC_RPATH")
             details["path"] = path
             rpaths.append(path)
