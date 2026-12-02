@@ -40,7 +40,7 @@ class MachOLLVMBundleTests(unittest.TestCase):
         header = struct.pack("<IiiIIIII", 0xFEEDFACF, 0x01000007, 3, 2, 0, 0, 0, 0)
         comparison = compare_metadata(asdict(parse_macho(header)), EMPTY_THIN_OUTPUT)
 
-        self.assertEqual(comparison["fields"]["header"]["status"], "matched")
+        self.assertEqual(comparison["fields"]["header"]["status"], "matched", comparison["fields"]["header"])
         self.assertEqual(comparison["fields"]["sections"]["status"], "matched")
         self.assertEqual(comparison["fields"]["symbols"]["status"], "matched")
         self.assertEqual(comparison["fields"]["segments"]["status"], "matched")
