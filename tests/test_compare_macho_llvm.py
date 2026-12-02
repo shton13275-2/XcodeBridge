@@ -5,10 +5,23 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.compare_macho_llvm import build_report
+from scripts.compare_macho_llvm import LLVM_OPTIONS, build_report
 
 
 class MachOLLVMBundleTests(unittest.TestCase):
+    def test_llvm_options_match_supported_inspection_scope(self):
+        self.assertEqual(
+            LLVM_OPTIONS,
+            [
+                "--file-header",
+                "--sections",
+                "--symbols",
+                "--macho-segment",
+                "--macho-version-min",
+            ],
+        )
+        self.assertNotIn("--macho-target-triple", LLVM_OPTIONS)
+
     def test_report_captures_parser_and_llvm_results_for_same_file(self):
         header = struct.pack("<IiiIIIII", 0xFEEDFACF, 0x01000007, 3, 2, 0, 0, 0, 0)
         with tempfile.TemporaryDirectory() as directory:
