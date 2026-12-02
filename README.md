@@ -1,1 +1,51 @@
 # XcodeBridge
+
+Research project exploring the feasibility of running genuine macOS development tools on Windows through compatibility layers.
+
+> **Current status:** Research prototype. This project does not run Xcode or execute macOS binaries.
+
+## Current stage
+
+- XB1: Darling architecture research — documented in the project history.
+- XB2: Windows / WSL2 feasibility research — documented in the project history.
+- XB3-A: Read-only Mach-O metadata parser — initial implementation on branch `xb3/macho-parser`.
+
+## Mach-O parser (XB3-A)
+
+The parser uses Python 3.11+ and the standard library. It inspects thin 32-bit/64-bit Mach-O files and FAT binaries. It reports headers, load commands, segment metadata, dylib dependencies, rpaths, and selected build-version data.
+
+It is deliberately read-only: it does not load code into memory, execute binaries, resolve dependencies, or implement dyld.
+
+### Run tests
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m unittest discover -s tests -v
+```
+
+On Linux / WSL2:
+
+```bash
+PYTHONPATH=src python -m unittest discover -s tests -v
+```
+
+### Inspect a file
+
+```bash
+PYTHONPATH=src python -m xcodebridge.macho /path/to/sample
+```
+
+The command prints JSON metadata. It does not execute the input file.
+
+## Documentation
+
+- [Mach-O Parser Design](docs/architecture/macho-parser.md)
+
+## Development principles
+
+1. Document each new feature and architectural decision.
+2. Keep parsing separate from loading and execution.
+3. Treat all binary input as untrusted and validate bounds.
+4. Add automated tests for each parser behavior and malformed-input case.
+5. Do not claim Xcode compatibility until it is demonstrated by reproducible tests.
+6. Respect applicable Apple software licensing and platform requirements.
