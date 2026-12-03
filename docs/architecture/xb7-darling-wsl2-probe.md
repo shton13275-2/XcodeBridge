@@ -45,7 +45,7 @@ The workflow has an Ubuntu 24.04 runtime job that:
 - executes the compiled Mach-O fixture through Darling;
 - uploads the JSON observation even when the probe fails, when an observation file exists.
 
-The archive is pinned by digest because the package set is a separately published build artifact. The workflow selects package files by their Debian package names and fails with an inventory listing if the expected names change.
+The archive is pinned by digest because the package set is a separately published build artifact. The tested archive contains Debian package version `0.1.20260609~noble`. The selected runtime closure is `darling-core`, `darling-system`, `darling-cli`, `darling-cli-gui-common`, and `darling-cli-python2-common`. The workflow selects package files by their Debian package names, passes them to APT as explicit local paths, and fails with an inventory listing if the expected names change.
 
 This is an actual Darling runtime test on a GitHub-hosted Ubuntu Linux runner. It is not a WSL2 kernel test. The separate WSL2-specific host path remains available for manual execution.
 

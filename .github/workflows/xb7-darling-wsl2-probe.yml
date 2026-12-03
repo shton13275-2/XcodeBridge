@@ -135,7 +135,7 @@ jobs:
               exit 1
             fi
             dpkg-deb -f "${matches[0]}" Package Version Depends
-            package_files+=("${matches[0]}")
+            package_files+=("./${matches[0]}")
           done
           sudo apt-get install --yes "${package_files[@]}"
       - name: Run actual Darling command-line runtime probe
