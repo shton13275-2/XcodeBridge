@@ -1,0 +1,88 @@
+# XB4: AppKit window, view, and event compatibility map
+
+## Purpose and scope
+
+This document maps documented AppKit responsibilities to possible Windows host primitives. It is a research matrix, not an implementation and not a claim of API, behavioral, or ABI compatibility.
+
+The immediate evidence is the Cairo visible-HWND probe in CI run `47018711456`: Cairo 1.18.6 created a surface over the `WM_PAINT` HDC of a visible top-level HWND; the test observed one paint cycle and read back three expected pixel samples. This validates one drawing path only.
+
+## Verified AppKit model from Apple documentation
+
+Apple documents these relationships:
+
+- `NSApplication` maintains the application's windows.
+- Each `NSWindow` maintains a hierarchy of `NSView` objects.
+- The view hierarchy is used for both drawing and event handling.
+- `NSWindow` places views and accepts/distributes mouse and keyboard events.
+- `NSView` exposes view hierarchy, coordinate conversion, layout, drawing, and event handling.
+- `NSEvent` represents input actions such as mouse clicks and key presses.
+
+References:
+- NSWindow: https://developer.apple.com/documentation/appkit/nswindow
+- NSView: https://developer.apple.com/documentation/appkit/nsview
+- View Hierarchy: https://developer.apple.com/documentation/appkit/view-hierarchy
+- Mouse, Keyboard, and Trackpad: https://developer.apple.com/documentation/appkit/mouse-keyboard-and-trackpad
+- Event Handling: https://developer.apple.com/documentation/appkit/event-handling
+
+## Candidate mapping
+
+| AppKit responsibility | Windows host primitive | Potentially reusable facts | Unproven or incompatible semantics |
+|---|---|---|---|
+| NSApplication window registry and event coordination | Application-owned HWND registry plus Win32 message queue | Track windows and retrieve/dispatch native messages | AppKit run-loop modes, activation, menu/key-equivalent routing, and responder dispatch |
+| NSWindow lifecycle and presentation | Top-level HWND; messages including WM_SIZE, WM_MOVE, WM_SHOWWINDOW, WM_CLOSE, WM_PAINT, WM_SETFOCUS, WM_KILLFOCUS | Show/hide, geometry, close request, focus transitions, paint notification | NSWindow style masks, key/main distinction, levels, restoration, delegates, screen/window-server semantics |
+| NSView hierarchy | Application-owned logical tree of view nodes; child HWND only where a native child control is actually required | Parent-child structure, rectangles, explicit hit testing | NSView is not equivalent to one HWND per view; coordinate conventions, flipped views, clipping, layout, responder chain, layers/backing |
+| NSEvent input | Win32 mouse, keyboard, character, and focus messages | Raw host input facts can be normalized into internal records | Text input and IME, key interpretation, modifier semantics, event ordering/coalescing, gestures, tablet/pressure, touch |
+| Responder and first-responder behavior | Explicit focus state and logical dispatch chain | A shim can model a focused node and ancestor traversal | HWND focus is not NSResponder; key-view loop, action forwarding, key equivalents, and command validation |
+| View drawing and invalidation | WM_PAINT, invalidation regions, Cairo/GDI | The current probe confirms a narrow Cairo paint-DC operation | Nested clipping, dirty-region propagation, backing stores, high-DPI, Core Animation, Quartz behavior |
+
+The Windows entries are candidate primitives only. Similar names or overlapping responsibilities do not establish matching behavior.
+
+## Known evidence
+
+### Cairo visible-HWND test
+
+- PR workflow run: `47018711456` — success.
+- Push workflow run: `47018709161` — success.
+- Job: `Cairo visible HWND presentation` — success.
+- Log marker: `CAIRO_WIN32_HWND_PROBE_OK`.
+- Log values: `CAIRO_VERSION=1.18.6`, `HWND_VISIBLE=true`, `WM_PAINT_COUNT=1`.
+- Pixel samples: solid fill, translated fill, and stroked path all matched expected COLORREF values.
+- Artifact: https://github.com/shton13275-2/XcodeBridge/actions/runs/47018711456/artifacts/15677658654
+
+### What this does not prove
+
+- It does not test actual user interaction with the CI window.
+- It does not test DWM composition, multi-monitor behavior, DPI scaling, accessibility, IME, or input dispatch.
+- It does not implement NSWindow, NSView, NSEvent, NSResponder, or NSApplication.
+- It does not establish CoreGraphics API/ABI compatibility.
+- It does not launch Xcode or execute Apple-built binaries.
+
+## Next controlled experiments
+
+### XB4-W1: HWND lifecycle observation
+
+Create two top-level HWNDs in a standalone Win32 test. Record deterministic observations for create, show, hide, move, resize, focus gain/loss, paint, and close. Assert message categories and final visibility/destruction state. Do not claim NSWindow parity.
+
+### XB4-W2: logical view tree
+
+Implement a host-independent test model with nested rectangular nodes. Verify:
+- parent/child attachment and removal;
+- local-to-parent and local-to-window coordinate conversion;
+- hit testing with overlapping siblings and defined z-order;
+- clipping intersection;
+- invalidation propagation to ancestors.
+
+This models selected NSView-like responsibilities without pretending to implement NSView.
+
+### XB4-W3: input normalization
+
+Capture a small deterministic set of Win32 mouse, key, character, and focus messages. Convert only documented raw fields into a project-owned event record. Test ordering and focus routing. Defer IME, gestures, tablet, accessibility, and AppKit responder-chain claims.
+
+### Exit criteria
+
+A stage passes only when its own tests and logs pass. Keep three classifications separate:
+1. Host primitive available.
+2. Project-owned compatibility model implemented and tested.
+3. Apple API/behavior/ABI compatibility demonstrated.
+
+The current evidence reaches only classification 1 for a narrow drawing path. No AppKit compatibility claim is justified yet.
