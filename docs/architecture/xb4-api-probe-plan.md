@@ -67,7 +67,7 @@ A failed CI step must be investigated before assigning a final status. Do not co
 
 - [x] Add isolated Objective-C Foundation, CoreBase, and Objective-C runtime probe sources.
 - [x] Add a separate Swift Foundation probe.
-- [x] Add a Windows x64 GitHub Actions workflow using documented toolchain installation/build steps.
+- [x] Add a Windows x64 GitHub Actions workflow using a directly downloaded, SHA-256-verified official Swift installer and documented build steps.
 - [x] Run the Objective-C runtime probe with separate dispatch and selector-metadata checks.
 - [x] Run the CoreBase probe and record compile/link/runtime output.
 - [ ] Validate Swift SDK discovery and explicit SDK selection; run the Swift Foundation probe or classify any remaining failure with exact compiler evidence.
