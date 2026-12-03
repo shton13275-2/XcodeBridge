@@ -43,9 +43,13 @@ See:
 
 - XB5-1: Windows Swift runtime inventory implemented. Swift 6.4.3 Foundation probe, Python tests, Mach-O LLVM cross-check, and Windows API workflow passed on PR head `bd0cb17`. The report records actual import-path fields and resolves PE imports against existing Swift runtime directories. See [XB5 Swift runtime inventory](docs/architecture/xb5-swift-runtime-inventory.md).
 
+
+- XB5-2: Windows PE runtime dependency resolution implemented and validated on PR head \`415843b\`; all nine Windows API jobs and the Mach-O/LLVM cross-check passed. See [PR #14](https://github.com/shton13275-2/XcodeBridge/pull/14).
+- XB5-3: A same-version Darwin baseline workflow is being added. It compiles the same Foundation probe on macOS, captures Mach-O dependencies and target metadata, and compares those observations with the Windows inventory. Results remain pending CI; this does not claim ABI compatibility.
+
 ## Next stage
 
-Use the resolved Windows dependency inventory to select specific runtime/API surfaces for comparison with Darwin toolchains. A Windows DLL with a familiar API name is not evidence of Apple ABI compatibility.
+Review the XB5-3 Windows/Darwin baseline comparison artifact, then select specific runtime/API surfaces for deeper investigation. A matching compiler version or familiar library name is not evidence of ABI compatibility.
 
 ## Explicit non-claims
 

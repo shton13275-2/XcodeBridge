@@ -11,6 +11,11 @@ on:
       - "scripts/inspect_swift_runtime.py"
       - "tests/test_inspect_swift_runtime.py"
       - "docs/architecture/xb5-swift-runtime-inventory.md"
+      - "docs/architecture/xb5-darwin-comparison.md"
+      - "scripts/compare_swift_platforms.py"
+      - "tests/test_compare_swift_platforms.py"
+      - "README.md"
+      - ".github/workflows/xb4-windows-api-probes.yml"
       - "tests/xb4/coregraphics_*.c"
       - "tests/xb4/coregraphics_*.cpp"
       - "tests/xb4/appkit_hwnd_lifecycle_probe.c"
@@ -678,3 +683,53 @@ jobs:
           name: xb4-coregraphics-cairo-win32-hdc
           path: build/xb4/coregraphics
           if-no-files-found: warn
+
+  darwin-swift-comparison:
+    name: Darwin Swift baseline and Windows comparison
+    runs-on: macos-15-intel
+    needs: swift-foundation
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install exact Swift 6.4.3 toolchain
+        uses: tryswift/setup-swift@v1
+        with:
+          swift-version: "6.4.3"
+
+      - name: Download Windows Swift evidence from this workflow run
+        uses: actions/download-artifact@v4
+        with:
+          name: xb5-swift-runtime-inventory
+          path: build/windows-artifact
+
+      - name: Capture Darwin Swift target and Mach-O dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="build/xb5/darwin"
+          mkdir -p "$out"
+          swift --version | tee "$out/swift-compiler-version.txt"
+          swiftc -print-target-info > "$out/swift-target-info.json"
+          swiftc -v tests/xb4/swift_foundation_probe.swift -o "$out/swift_foundation_probe"
+          otool -L "$out/swift_foundation_probe" > "$out/swift-macho-dependencies.txt"
+          "$out/swift_foundation_probe"
+
+      - name: Compare Windows and Darwin toolchain evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/compare_swift_platforms.py \
+            --windows-inventory build/windows-artifact/xb5/swift/swift-runtime-inventory.json \
+            --darwin-target-info build/xb5/darwin/swift-target-info.json \
+            --darwin-dependencies build/xb5/darwin/swift-macho-dependencies.txt \
+            --output build/xb5/darwin/swift-platform-comparison.json
+          cat build/xb5/darwin/swift-platform-comparison.json
+
+      - name: Upload Darwin comparison evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xb5-darwin-swift-comparison
+          path: build/xb5/darwin
+          if-no-files-found: error
+
