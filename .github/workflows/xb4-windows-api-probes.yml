@@ -467,6 +467,45 @@ jobs:
           path: build/xb4/coregraphics
           if-no-files-found: warn
 
+
+  win32-window-message-loop:
+    name: Win32 window message dispatch
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+
+      - uses: actions/checkout@v4
+
+      - name: Compile Win32 window message probe
+        run: |
+          set -euo pipefail
+          mkdir -p build/xb4/windowing
+          gcc -std=c11 -Wall -Wextra -Werror \
+            tests/xb4/win32_window_message_probe.c \
+            -o build/xb4/windowing/win32_window_message_probe.exe \
+            -luser32
+
+      - name: Run Win32 window message probe
+        run: |
+          set -euo pipefail
+          ./build/xb4/windowing/win32_window_message_probe.exe
+
+      - name: Upload Win32 window message evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xb4-win32-window-message-probe
+          path: build/xb4/windowing
+          if-no-files-found: warn
+
   cairo-win32-hdc:
     name: Cairo Win32 HDC surface integration
     runs-on: windows-latest
