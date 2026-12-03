@@ -2,66 +2,41 @@
 
 ## Status
 
-- Stage: XB4-1 design completed; implementation and Windows CI probes pending
+- Stage: XB4-1 probes implemented; Windows GitHub Actions validation pending
 - Branch: `xb3/macho-parser`
-- Purpose: Define a small, reproducible source/API compatibility experiment before attempting any framework-scale work.
-- Non-goal: This plan does not load Apple frameworks, execute Apple-built binaries, or establish Xcode compatibility.
+- Purpose: Build and run small, reproducible source/API compatibility tests on native Windows runners.
+- Non-goal: These tests do not load Apple frameworks, execute Apple-built binaries, or establish Xcode compatibility.
 
 ## Confirmed platform evidence
 
-1. The GNUstep Windows MSVC toolchain documents native Windows x64 and ARM64 builds using Visual Studio tools and LLVM/Clang. Its component list includes GNUstep Base (Foundation), GNUstep CoreBase (CoreFoundation), libobjc2, and libdispatch. The same project marks its optional GNUstep GUI/AppKit support experimental.
-2. Swift's Foundation project separates shared Swift Foundation modules from Corelibs Foundation. Corelibs provides compatibility APIs for platforms without an Objective-C runtime; the project explicitly describes compatibility as best-effort because these implementations differ from Apple's Objective-C implementations. Its Windows standalone build requires additional native dependencies.
-3. GNUstep libobjc2 documents the `gnustep-2.0` ABI as a distinct modern runtime ABI. Its release notes state that mixing libraries built with the older and new ABIs is unsupported. This is not evidence of binary compatibility with Apple's Objective-C runtime.
-4. GNUstep CoreBase publishes CoreFoundation-style headers, including CFString APIs and a documented GNUstep-side CFString/NSString toll-free bridge. This only documents behavior within that implementation; it does not prove Apple's CoreFoundation ABI compatibility.
-5. GNUstep GUI documentation describes a front-end/back-end architecture, including a Win32/GDI backend. A working backend does not make GNUstep GUI identical to Apple's AppKit, and the Windows toolchain still labels its optional GUI build experimental.
+1. The GNUstep Windows MSVC toolchain documents native Windows x64 and ARM64 builds using Visual Studio tools and LLVM/Clang. Its component list includes GNUstep Base (Foundation), GNUstep CoreBase (CoreFoundation), libobjc2, and libdispatch. The optional GNUstep GUI/AppKit support is experimental.
+2. The GNUstep installation guide documents a prebuilt x64 release archive named `GNUstep-Windows-MSVC-x64.zip`, a directory layout containing `include`, `lib`, and `bin`, and use of Clang 16 or later.
+3. The GNUstep toolchain README documents the `gnustep-2.0` Objective-C runtime flag and the `clang-cl` compile/link arguments used by the Windows probe workflow.
+4. Swift.org publishes a native Windows toolchain and Windows installation instructions. The probe workflow currently requests Swift 6.4.3 and runs on a Windows GitHub Actions runner.
+5. Swift Corelibs Foundation describes its compatibility APIs as best-effort because these implementations differ from Apple's Objective-C implementations.
 
-## Probe strategy
+## Implemented probe sources
 
-The first implementation should be deliberately narrow and should compile and run only source code built for the Windows GNUstep toolchain. It must not use prebuilt Apple object files, Apple frameworks, private APIs, or binaries extracted from Xcode.
+| Probe | Source | Coverage | CI status |
+|---|---|---|---|
+| GNUstep Foundation | `tests/xb4/foundation_probe.m` | NSString UTF-8 creation/equality/length, NSArray creation/indexing, NSDictionary lookup, NSData bytes/length, NSError domain/code | Pending |
+| CoreBase | `tests/xb4/corefoundation_probe.c` | CFString create/read, CFArray create/count/index, CFRelease | Pending |
+| Objective-C runtime | `tests/xb4/objective_c_runtime_probe.m` | Local class lookup, selector registration, method lookup/dispatch, method metadata | Pending |
+| Swift Foundation | `tests/xb4/swift_foundation_probe.swift` | URL, Data, JSONDecoder, Locale, Calendar | Pending |
 
-### Probe A: Foundation-level behavior
+These are narrow smoke tests. A passing result applies only to the tested APIs, exact toolchain versions, Windows runner architecture, and tested behavior.
 
-Use the Windows GNUstep MSVC toolchain to compile a small Objective-C program that exercises:
+## Windows CI workflow
 
-- NSString creation, UTF-8 conversion, equality, and length
-- NSArray creation, indexing, and enumeration
-- NSDictionary creation and key lookup
-- NSData byte storage and length
-- NSAutoreleasePool or the documented ARC path used by the toolchain
-- NSError creation and basic error propagation
+Workflow: `.github/workflows/xb4-windows-api-probes.yml`
 
-Record compiler version, runtime ABI flag, toolchain release, architecture, exit code, and output. Do not infer untested methods from a successful import or link.
+- GNUstep job: Windows x64 runner, Visual Studio developer environment, LLVM/Clang, and GNUstep MSVC prebuilt release `release-20250219`.
+- Swift job: Windows x64 runner and Swift.org toolchain version `6.4.3`.
+- The GNUstep workflow compiles Objective-C source with `-fobjc-runtime=gnustep-2.0`, links against the documented GNUstep import libraries, copies runtime DLLs beside the executables, and executes the probes.
+- The Swift workflow compiles and runs a standalone Windows Swift executable.
+- Both jobs upload build evidence even when a probe fails.
 
-### Probe B: CoreFoundation-level behavior
-
-Build a separate C program against GNUstep CoreBase and test:
-
-- CFStringCreateWithCString / CFStringGetCString
-- CFArrayCreate / CFArrayGetCount / CFArrayGetValueAtIndex
-- CFDictionaryCreate / CFDictionaryGetValue
-- CFDataCreate / CFDataGetLength
-- CFRelease and ownership behavior for each object
-
-The probe should use only public headers and symbols present in the exact tested release. Before compiling, record header declarations and library exports. Do not assume that a similarly named API has identical Apple behavior.
-
-### Probe C: Objective-C runtime contract
-
-Use a separate source-built executable to inspect:
-
-- class and selector lookup
-- method lookup and invocation for a small locally defined class
-- property metadata
-- protocol metadata
-- associated-object APIs, if present in the tested build
-- ARC retain/release behavior
-
-Record the selected runtime ABI and test each behavior independently. Do not mix objects or libraries built for different Objective-C runtime ABIs.
-
-### Probe D: Swift Foundation on Windows
-
-Build a minimal Swift program using only the installed Windows Swift toolchain and Foundation APIs documented for Windows. Test URL, Data, JSONDecoder, Locale, and Calendar independently. Record the Swift compiler/toolchain version and whether the build uses the toolchain-provided Foundation modules or a separately built Corelibs Foundation.
-
-This probe is separate from Objective-C Foundation and does not establish bridging compatibility between Swift Corelibs Foundation and GNUstep Base.
+The GNUstep toolchain release is pinned by tag to avoid silently changing the native runtime under test. Swift is pinned to the toolchain version requested from WinGet. The workflow logs compiler/toolchain version output; do not treat a successful install step as a successful API probe.
 
 ## Result classification
 
@@ -74,13 +49,13 @@ Every API tested must receive one of these statuses:
 - `behavior-mismatch`: the program ran but produced behavior different from the documented expected result.
 - `not-tested`: no reproducible test has been run.
 
-A successful probe is evidence only for that exact API, toolchain release, architecture, and test case.
+A failed CI step must be investigated before assigning a final status. Do not convert a build failure into an API incompatibility claim without inspecting the compiler/linker diagnostic and checking whether the workflow setup itself was correct.
 
 ## Required evidence per probe
 
 - Repository commit and exact source file
-- Windows version and architecture
-- GNUstep toolchain release / Swift toolchain version
+- Windows runner image and architecture
+- GNUstep release tag / Swift toolchain version
 - Clang or Swift compiler version
 - Objective-C runtime ABI flag, when applicable
 - Build command and full build output
@@ -90,19 +65,29 @@ A successful probe is evidence only for that exact API, toolchain release, archi
 
 ## Acceptance criteria for XB4-1
 
-- [ ] Add isolated Objective-C Foundation, CoreBase, and runtime probe sources.
-- [ ] Add a separate Swift Foundation probe.
-- [ ] Run the Objective-C probes on a Windows x64 GitHub Actions runner with the documented GNUstep prebuilt toolchain.
-- [ ] Run the Swift probe on a Windows runner with a supported Swift toolchain.
+- [x] Add isolated Objective-C Foundation, CoreBase, and Objective-C runtime probe sources.
+- [x] Add a separate Swift Foundation probe.
+- [x] Add a Windows x64 GitHub Actions workflow using documented toolchain installation/build steps.
+- [ ] Run all GNUstep probes successfully or classify each failure with its exact evidence.
+- [ ] Run the Swift Foundation probe successfully or classify each failure with its exact evidence.
 - [ ] Publish per-API results without extrapolating from a single successful API.
 - [ ] Keep GUI/AppKit and CoreGraphics outside this first probe set.
+
+## Known boundaries
+
+- GNUstep's `gnustep-2.0` runtime is not demonstrated to be ABI-compatible with Apple's Objective-C runtime.
+- GNUstep Base and CoreBase are not assumed to be drop-in binary replacements for Apple's Foundation/CoreFoundation.
+- The Swift Foundation probe does not test bridging between Swift Corelibs Foundation and GNUstep Base.
+- No Apple SDK, Xcode binary, Apple framework binary, private API, or prebuilt Apple object file is used by these probes.
+- No Xcode GUI, AppKit, CoreGraphics/Quartz, Darwin services, Mach IPC, dyld, or Mach-O execution is tested.
 
 ## References
 
 - GNUstep Windows MSVC toolchain: https://github.com/gnustep/tools-windows-msvc
 - GNUstep Windows installation guide: https://developer.gnustep.org/Guides/Setup/Windows/installing-windows-msvc.html
+- GNUstep Windows MSVC build guide: https://developer.gnustep.org/Guides/Setup/Windows/building-windows-msvc.html
+- GNUstep Windows MSYS2 usage guide: https://developer.gnustep.org/Guides/Setup/Windows/using-windows-msvc-msys2.html
+- GNUstep Windows release: https://github.com/gnustep/tools-windows-msvc/releases/tag/release-20250219
+- Swift Windows installation: https://www.swift.org/install/windows/
 - Swift Corelibs Foundation: https://github.com/swiftlang/swift-corelibs-foundation
 - Swift source-code overview: https://www.swift.org/documentation/source-code/
-- GNUstep libobjc2: https://github.com/gnustep/libobjc2
-- GNUstep CoreBase CFString header: https://github.com/gnustep/libs-corebase/blob/master/Headers/CoreFoundation/CFString.h
-- GNUstep AppKit architecture: https://wwwmain.gnustep.org/resources/documentation/Developer/Gui/ProgrammingManual/AppKit/Introduction.html
