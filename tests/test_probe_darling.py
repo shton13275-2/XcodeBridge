@@ -122,7 +122,48 @@ class DarlingProbeTests(unittest.TestCase):
             result = run_probe(fixture, "darling", runner=fake_runner, temp_root=root)
             self.assertEqual(result["status"], "fixture_execution_failed")
 
-    def test_probe_reports_start_timeout_and_partial_output(self):
+    def test_darwin_output_on_startup_timeout_still_attempts_fixture(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixture = self.make_fixture(root)
+            calls = []
+
+            def fake_runner(command, **kwargs):
+                calls.append(command)
+                if len(calls) == 1:
+                    raise subprocess.TimeoutExpired(
+                        command, kwargs["timeout"], output=b"Darwin\\n", stderr=b"prefix setup"
+                    )
+                return subprocess.CompletedProcess(
+                    command, EXPECTED_EXIT_CODE, SUCCESS_TOKEN + "\\n", ""
+                )
+
+            result = run_probe(fixture, "darling", runner=fake_runner, temp_root=root)
+            self.assertEqual(result["status"], "passed")
+            self.assertTrue(result["darling_uname_command_timed_out"])
+            self.assertEqual(len(calls), 2)
+
+    def test_fixture_timeout_preserves_token_but_does_not_claim_success(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixture = self.make_fixture(root)
+            calls = []
+
+            def fake_runner(command, **kwargs):
+                calls.append(command)
+                if len(calls) == 1:
+                    return subprocess.CompletedProcess(command, 0, "Darwin\\n", "")
+                raise subprocess.TimeoutExpired(
+                    command, kwargs["timeout"], output=(SUCCESS_TOKEN + "\\n").encode(),
+                    stderr=b"still running"
+                )
+
+            result = run_probe(fixture, "darling", runner=fake_runner, temp_root=root)
+            self.assertEqual(result["status"], "fixture_execution_timed_out")
+            self.assertTrue(result["success_token_seen"])
+            self.assertIsNone(result["fixture_exit_code"])
+
+    def test_probe_reports_start_timeout_without_darwin_output(self):
         with tempfile.TemporaryDirectory() as directory:
             fixture = self.make_fixture(Path(directory))
 
