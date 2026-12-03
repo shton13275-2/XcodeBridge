@@ -93,7 +93,9 @@ The separate WSL2 host preflight is implemented in `scripts/inspect_wsl2_host.py
 
 Run it from the WSL2 distribution, preferably with the Darling prefix on the WSL Linux filesystem:
 
-    python3 scripts/inspect_wsl2_host.py --prefix-root "$HOME/.darling"
+    python3 scripts/inspect_wsl2_host.py > wsl2-host-preflight.json
+
+The diagnostic honors the `DPREFIX` environment variable when set; otherwise it checks the default `~/.darling` location. Use `--prefix-root` to override both.
 
 The JSON report records:
 - Linux architecture, kernel release, WSL environment markers, and distro name;
