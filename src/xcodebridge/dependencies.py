@@ -13,8 +13,8 @@ from typing import Any
 
 from xcodebridge.macho import MachOParseError, parse_file
 
-
 SYSTEM_PREFIXES = ("/usr/lib/", "/System/Library/")
+DYLD_CONTEXT_PREFIXES = ("@loader_path/", "@executable_path/")
 
 
 def _images_for(path: Path) -> list[dict[str, Any]]:
@@ -41,7 +41,6 @@ def _images_for(path: Path) -> list[dict[str, Any]]:
     return records
 
 
-
 def _find_dependency_cycles(
     images: list[dict[str, Any]], edges: list[dict[str, Any]]
 ) -> list[dict[str, list[str]]]:
@@ -50,8 +49,7 @@ def _find_dependency_cycles(
     adjacency = {node: [] for node in nodes}
     reverse = {node: [] for node in nodes}
     for edge in edges:
-        source = edge["source"]
-        target = edge["target"]
+        source, target = edge["source"], edge["target"]
         if edge["resolution"] == "resolved_exact" and target in adjacency:
             adjacency[source].append(target)
             reverse[target].append(source)
@@ -92,8 +90,8 @@ def _find_dependency_cycles(
                     pending.append(neighbor)
         if len(component) > 1 or start in adjacency[start]:
             cycles.append({"images": sorted(component)})
-
     return sorted(cycles, key=lambda cycle: cycle["images"])
+
 
 def analyze_files(paths: list[str | Path]) -> dict[str, Any]:
     """Inventory dependencies for the explicitly supplied files only."""
@@ -135,6 +133,11 @@ def analyze_files(paths: list[str | Path]) -> dict[str, Any]:
                     resolution="system_dependency",
                     note="System path recorded only; the file was not accessed.",
                 )
+            elif dependency.startswith(DYLD_CONTEXT_PREFIXES):
+                edge.update(
+                    resolution="requires_dyld_context",
+                    note="The token requires the loading image or main executable path; that runtime context is not evaluated.",
+                )
             else:
                 candidates = install_name_index.get(dependency, [])
                 match_kind = "exact_install_name"
@@ -159,7 +162,7 @@ def analyze_files(paths: list[str | Path]) -> dict[str, Any]:
                             resolution="ambiguous",
                             note="Multiple supplied images match this dependency and architecture.",
                         )
-                    elif candidates and not compatible:
+                    elif not compatible:
                         edge.update(
                             resolution="architecture_mismatch",
                             note="A name match exists, but no supplied slice has the same CPU type/subtype.",
@@ -167,12 +170,17 @@ def analyze_files(paths: list[str | Path]) -> dict[str, Any]:
                     elif match_kind == "basename_candidate_only":
                         edge.update(
                             resolution="candidate_only",
-                            note="Basename matches, but @rpath search order was not evaluated.",
+                            note="Basename matches, but ordered @rpath search was not evaluated.",
                         )
+                elif dependency.startswith("@rpath/"):
+                    edge.update(
+                        resolution="requires_rpath_expansion",
+                        note="The @rpath token requires ordered LC_RPATH and loader-context evaluation; no basename candidate was found.",
+                    )
             edges.append(edge)
 
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "analysis_mode": "static_metadata_only",
         "resolution_scope": "explicit_input_files_only",
         "files": files,
@@ -184,7 +192,7 @@ def analyze_files(paths: list[str | Path]) -> dict[str, Any]:
             "No library is loaded and no binary code is executed.",
             "Only exact LC_ID_DYLIB install-name matches are resolved.",
             "@rpath basename matches are candidates, not confirmed resolutions; rpath order is not evaluated.",
-            "@loader_path and @executable_path are not expanded.",
+            "@loader_path and @executable_path are reported as requiring dyld context and are not expanded.",
             "System dependencies are classified by path prefix and are not verified on disk.",
             "Dependency cycles include only edges resolved by exact install-name and architecture matches.",
             "This is not a dyld implementation and does not prove runtime loadability.",

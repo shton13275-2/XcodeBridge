@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from xcodebridge.bundle_analysis import analyze_bundle
+from xcodebridge.dependencies import analyze_files
 
 
 def macho_image(dependencies=(), install_name=None):
@@ -31,17 +32,35 @@ class BundleAnalysisTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "Xcode.app"
             app = root / "Contents" / "Developer" / "Applications" / "Tool.app" / "Tool"
-            library = root / "Contents" / "Frameworks" / "libExample.dylib"
+            library = root / "Contents" / "Frameworks" / "Example.framework" / "Example"
             app.parent.mkdir(parents=True)
             library.parent.mkdir(parents=True)
-            app.write_bytes(macho_image(["@rpath/libExample.dylib"]))
-            library.write_bytes(macho_image(install_name="@rpath/libExample.dylib"))
+            app.write_bytes(macho_image(["@rpath/Example"]))
+            library.write_bytes(macho_image(install_name="@rpath/Example"))
             report = analyze_bundle(root)
 
         self.assertEqual(report["status"], "complete")
         self.assertEqual(report["summary"]["macho_files_discovered"], 2)
         self.assertEqual(report["summary"]["images_parsed"], 2)
         self.assertEqual(report["dependency_analysis"]["dependencies"][0]["resolution"], "resolved_exact")
+        framework = next(item for item in report["bundle_binary_relationships"] if item["kind"] == "framework_bundle")
+        self.assertTrue(framework["contains_macho"])
+        self.assertEqual(framework["macho_files"], ["Contents/Frameworks/Example.framework/Example"])
+
+    def test_dyld_tokens_are_not_misreported_as_resolved(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            binary = root / "Tool"
+            binary.write_bytes(macho_image([
+                "@loader_path/../Frameworks/libA.dylib",
+                "@executable_path/../Frameworks/libB.dylib",
+                "@rpath/libC.dylib",
+            ]))
+            report = analyze_files([binary])
+        resolutions = [edge["resolution"] for edge in report["dependencies"]]
+        self.assertEqual(resolutions, [
+            "requires_dyld_context", "requires_dyld_context", "requires_rpath_expansion"
+        ])
 
     def test_oversized_binary_is_skipped_and_report_is_partial(self):
         with tempfile.TemporaryDirectory() as temporary:
