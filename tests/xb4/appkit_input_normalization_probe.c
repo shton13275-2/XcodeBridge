@@ -61,7 +61,6 @@ static bool append_event(NormalizedEvent event) {
         g_log.overflow = true;
         return false;
     }
-    event.modifiers = g_log.modifiers;
     g_log.events[g_log.count++] = event;
     return true;
 }
@@ -138,6 +137,7 @@ static bool normalize_message(UINT message, WPARAM wparam, LPARAM lparam) {
         event.was_down = (key_bits & (1u << 30)) != 0;
         event.transition_up = (key_bits & (1u << 31)) != 0;
         update_modifier(event.key_code, event.type == EVENT_KEY_DOWN);
+        event.modifiers = g_log.modifiers;
         return append_event(event);
 
     case WM_CHAR:
@@ -145,14 +145,17 @@ static bool normalize_message(UINT message, WPARAM wparam, LPARAM lparam) {
         event.type = EVENT_TEXT_CODE_UNIT;
         event.text_code_unit = (WCHAR)wparam;
         event.repeat_count = (UINT)((ULONG_PTR)lparam & 0xffffu);
+        event.modifiers = g_log.modifiers;
         return append_event(event);
 
     case WM_SETFOCUS:
         event.type = EVENT_FOCUS_GAINED;
+        event.modifiers = g_log.modifiers;
         return append_event(event);
 
     case WM_KILLFOCUS:
         event.type = EVENT_FOCUS_LOST;
+        event.modifiers = g_log.modifiers;
         return append_event(event);
 
     default:
