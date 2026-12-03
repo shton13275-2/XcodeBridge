@@ -426,6 +426,47 @@ jobs:
           path: build/xb4/coregraphics
           if-no-files-found: warn
 
+  cairo-win32-hwnd:
+    name: Cairo visible HWND presentation
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cairo
+            mingw-w64-ucrt-x86_64-pkgconf
+
+      - uses: actions/checkout@v4
+
+      - name: Compile Cairo visible HWND probe
+        run: |
+          set -euo pipefail
+          mkdir -p build/xb4/coregraphics
+          gcc -std=c11 -Wall -Wextra -Werror \
+            tests/xb4/coregraphics_cairo_win32_hwnd_probe.c \
+            -o build/xb4/coregraphics/coregraphics_cairo_win32_hwnd_probe.exe \
+            $(pkg-config --cflags --libs cairo) \
+            -lgdi32 -luser32
+
+      - name: Run Cairo visible HWND probe
+        run: |
+          set -euo pipefail
+          ./build/xb4/coregraphics/coregraphics_cairo_win32_hwnd_probe.exe
+
+      - name: Upload Cairo HWND evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xb4-coregraphics-cairo-win32-hwnd
+          path: build/xb4/coregraphics
+          if-no-files-found: warn
+
   cairo-win32-hdc:
     name: Cairo Win32 HDC surface integration
     runs-on: windows-latest
