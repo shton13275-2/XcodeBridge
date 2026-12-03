@@ -1,0 +1,4 @@
+module XB5CBridge {
+    header "swift_abi_c_bridge.h"
+    export *
+}
