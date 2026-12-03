@@ -3,7 +3,7 @@
 ## Status
 
 - Stage: XB3-E (adversarial validation in progress)
-- Status: XB3-A/B/C parser hardening and automatic LLVM comparison validated on CI; XB3-D architecture-aware dependency inventory, FAT-slice matching, ambiguity reporting, and cycle detection implemented; XB3-E adds stricter load-command, section, FAT alignment, and parser-limit validation; all 39 Python tests passed on GitHub Actions run 47001349945.
+- Status: XB3-A/B/C parser hardening and automatic LLVM comparison validated on CI; XB3-D architecture-aware dependency inventory, FAT-slice matching, ambiguity reporting, and cycle detection implemented; XB3-E adds stricter load-command, section, FAT alignment, and parser-limit validation; all 42 Python tests passed on GitHub Actions run 47002813227.
 - Execution: Not supported. This component only inspects file metadata.
 - Host: Windows 11 and Linux/WSL2 (Python 3.11+)
 
@@ -131,7 +131,7 @@ XB3-E strengthens validation of malformed and boundary-case metadata without add
 - Parser resource-limit arguments are validated before parsing begins, including the file-size limit used by the file-reading entry point.
 - Duplicate `LC_SYMTAB` commands are rejected rather than silently replacing earlier symbol-table metadata.
 
-The synthetic test suite adds cases for each condition, including 32-bit section metadata, duplicate symbol-table commands, and invalid file-size limits. The dependency-analysis fixtures were also corrected to pad dylib load-command strings to the required four-byte command boundary. GitHub Actions run 47001349945 completed successfully with 39 tests. These checks validate structural consistency only; they do not prove complete Mach-O specification conformance or runtime loadability.
+The synthetic test suite adds cases for each condition, including 32-bit section metadata, duplicate symbol-table commands, and invalid file-size limits. The dependency-analysis fixtures were also corrected to pad dylib load-command strings to the required four-byte command boundary. GitHub Actions run 47001349945 completed successfully with 39 tests. The follow-up XB3-E expansion, including 32-bit section parsing, duplicate `LC_SYMTAB` rejection, and file-size-limit argument checks, passed all 42 tests on run 47002813227. These checks validate structural consistency only; they do not prove complete Mach-O specification conformance or runtime loadability.
 
 ## Next steps
 
