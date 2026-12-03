@@ -98,12 +98,15 @@ The first comparison attempt successfully generated an ARM64 Mach-O object with 
 
 ## XB3-D: Static dependency inventory
 
-The initial `xcodebridge.dependencies` module inventories dylib dependencies from an explicit list of Mach-O files. It reports each parsed slice, CPU type/subtype, `LC_ID_DYLIB` install name, rpaths, and load dependencies.
+The `xcodebridge.dependencies` module inventories dylib dependencies from an explicit list of Mach-O files. It reports each parsed slice, CPU type/subtype, `LC_ID_DYLIB` install name, rpaths, and load dependencies. It distinguishes exact matches, architecture mismatches, ambiguous matches, candidate-only `@rpath` basename matches, and system dependencies. It also reports strongly connected components formed by confirmed exact-match edges as `dependency_cycles`; this is static graph analysis only.
 
 Resolution is deliberately conservative:
 
 - Exact `LC_ID_DYLIB` install-name matches are resolved only among the explicitly supplied input files and only when CPU type/subtype match.
+- If an exact install-name exists only for another CPU type/subtype, the edge is reported as `architecture_mismatch`.
+- Multiple exact install-name matches for the same architecture are reported as `ambiguous` rather than selecting one.
 - A unique basename match for an `@rpath` dependency is reported as candidate-only; rpath search order is not evaluated.
+- Dependency cycles are reported only when their edges were resolved by exact install-name and architecture matches. Candidate-only, unresolved, system, ambiguous, and architecture-mismatched edges are excluded from cycle detection.
 - `/usr/lib/` and `/System/Library/` paths are classified as system dependencies but are not opened.
 - `@loader_path` and `@executable_path` are not expanded.
 - No directory scanning, filesystem traversal from embedded paths, library loading, or code execution occurs.
@@ -114,12 +117,12 @@ Run the analyzer with an explicit set of inputs:
 PYTHONPATH=src python -m xcodebridge.dependencies ./App ./libExample.dylib --output ./dependencies.json
 ```
 
-This is an inventory of static load-command metadata, not a dyld implementation and not proof of runtime loadability.
+This is an inventory of static load-command metadata, not a dyld implementation and not proof of runtime loadability. FAT input files are analyzed slice-by-slice, and architecture matching is performed independently for each source slice.
 
 ## Next steps
 
 1. Expand comparison tests for additional Mach-O variants and edge cases beyond the current thin ARM64 fixture.
-2. Validate XB3-D with synthetic thin and FAT fixtures, architecture mismatches, ambiguous install names, and dependency cycles.
+2. Extend XB3-D validation to cover additional FAT layouts, duplicate slices, and larger dependency graphs.
 3. Add representative real-world Mach-O samples only when their provenance and redistribution terms are clear.
 4. Keep dyld loading, relocations, chained fixups, and code execution out of this static-analysis stage.
 
