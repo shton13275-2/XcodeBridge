@@ -80,35 +80,43 @@ def run_probe(macho_path: Path, darling_executable: str,
         "timeout": DARLING_COMMAND_TIMEOUT_SECONDS,
         "check": False,
     }
+    def decode_partial(value):
+        if value is None:
+            return ""
+        if isinstance(value, bytes):
+            return value.decode("utf-8", errors="replace").strip()
+        return str(value).strip()
+
+    startup_command_timed_out = False
     try:
         version = runner([darling_executable, "shell", "uname"], **options)
+        uname_output = (version.stdout or "").strip()
+        uname_stderr = (version.stderr or "").strip()
+        if version.returncode != 0 or "Darwin" not in uname_output.splitlines():
+            return {
+                "status": "runtime_not_ready",
+                "darling_uname_exit_code": version.returncode,
+                "darling_uname_stdout": uname_output,
+                "darling_uname_stderr": uname_stderr,
+            }
     except subprocess.TimeoutExpired as exc:
-        def decode_partial(value):
-            if value is None:
-                return ""
-            if isinstance(value, bytes):
-                return value.decode("utf-8", errors="replace").strip()
-            return str(value).strip()
-
-        return {
-            "status": "runtime_start_failed",
-            "detail": f"Darling shell startup timed out after {DARLING_COMMAND_TIMEOUT_SECONDS} seconds.",
-            "timeout_seconds": DARLING_COMMAND_TIMEOUT_SECONDS,
-            "partial_stdout": decode_partial(exc.stdout),
-            "partial_stderr": decode_partial(exc.stderr),
-        }
+        uname_output = decode_partial(exc.stdout)
+        uname_stderr = decode_partial(exc.stderr)
+        if "Darwin" not in uname_output.splitlines():
+            return {
+                "status": "runtime_start_failed",
+                "detail": f"Darling shell startup timed out without confirmed Darwin output after {DARLING_COMMAND_TIMEOUT_SECONDS} seconds.",
+                "timeout_seconds": DARLING_COMMAND_TIMEOUT_SECONDS,
+                "partial_stdout": uname_output,
+                "partial_stderr": uname_stderr,
+            }
+        # Darwin output proves the command reached the emulated environment,
+        # even if the darling client did not terminate before the timeout.
+        startup_command_timed_out = True
     except OSError as exc:
         return {
             "status": "runtime_start_failed",
             "detail": f"Unable to start Darling command: {exc}",
-        }
-    uname_output = (version.stdout or "").strip()
-    if version.returncode != 0 or "Darwin" not in uname_output.splitlines():
-        return {
-            "status": "runtime_not_ready",
-            "darling_uname_exit_code": version.returncode,
-            "darling_uname_stdout": uname_output,
-            "darling_uname_stderr": (version.stderr or "").strip(),
         }
     try:
         with tempfile.TemporaryDirectory(
@@ -122,7 +130,23 @@ def run_probe(macho_path: Path, darling_executable: str,
                 [darling_executable, "shell", guest_fixture],
                 **options,
             )
-    except (OSError, subprocess.TimeoutExpired) as exc:
+    except subprocess.TimeoutExpired as exc:
+        partial_stdout = decode_partial(exc.stdout)
+        partial_stderr = decode_partial(exc.stderr)
+        return {
+            "status": "fixture_execution_timed_out",
+            "detail": f"Darling fixture command did not terminate within {DARLING_COMMAND_TIMEOUT_SECONDS} seconds.",
+            "macho_magic": magic_or_error,
+            "darling_uname": uname_output,
+            "darling_uname_command_timed_out": startup_command_timed_out,
+            "timeout_seconds": DARLING_COMMAND_TIMEOUT_SECONDS,
+            "fixture_exit_code": None,
+            "expected_exit_code": EXPECTED_EXIT_CODE,
+            "success_token_seen": SUCCESS_TOKEN in partial_stdout,
+            "partial_stdout": partial_stdout,
+            "partial_stderr": partial_stderr,
+        }
+    except OSError as exc:
         return {"status": "fixture_execution_failed", "detail": str(exc)}
     stdout = (execution.stdout or "").strip()
     stderr = (execution.stderr or "").strip()
@@ -131,6 +155,7 @@ def run_probe(macho_path: Path, darling_executable: str,
         "status": "passed" if passed else "fixture_execution_failed",
         "macho_magic": magic_or_error,
         "darling_uname": uname_output,
+        "darling_uname_command_timed_out": startup_command_timed_out,
         "fixture_exit_code": execution.returncode,
         "expected_exit_code": EXPECTED_EXIT_CODE,
         "success_token_seen": SUCCESS_TOKEN in stdout,
