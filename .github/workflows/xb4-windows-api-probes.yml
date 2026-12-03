@@ -295,7 +295,7 @@ jobs:
         shell: pwsh
         run: |
           $swiftc = Join-Path $env:XB4_SWIFT_BIN "swiftc.exe"
-          $out = Join-Path $env:GITHUB_WORKSPACE "build\xb4\swift"
+          $out = Join-Path $env:GITHUB_WORKSPACE "build\xb5\swift"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
 
           # Use the runtime DLL directories reported by this exact compiler install.
