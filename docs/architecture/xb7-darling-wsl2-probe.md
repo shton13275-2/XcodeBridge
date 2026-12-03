@@ -130,3 +130,19 @@ References:
 - https://docs.github.com/en/actions/concepts/runners/github-hosted-runners
 
 This experiment currently verifies WSL2 and Ubuntu startup only. It does not yet install Darling or execute the Mach-O fixture inside WSL2. If the WSL2 kernel starts reliably, a subsequent change can add the Darling runtime attempt.
+
+## XB7-3b: Darling runtime inside GitHub-hosted WSL2
+
+After the Windows 2025 runner successfully boots Ubuntu under a confirmed WSL2 kernel, a dependent job now:
+- downloads the same x86_64 Darwin Mach-O fixture artifact;
+- runs inside that Ubuntu WSL2 distribution as root;
+- installs only the CLI package closure from the pinned official Darling release;
+- verifies the release archive SHA-256 before installation;
+- runs the existing `scripts/probe_darling.py` harness against the Mach-O fixture;
+- uploads the JSON result, installation/probe log, host diagnostics, and any discovered Darling server log.
+
+The job is intentionally dependent on the WSL2 boot experiment. It is not considered a pass merely because Ubuntu starts: the probe JSON must report `probe.status = passed`, the success token must be present, and the fixture exit code must equal 23. A successful WSL2 result demonstrates this minimal CLI fixture only on the tested GitHub-hosted Windows/WSL2 image and pinned Darling package set.
+
+The Windows runner's repository checkout and fixture are accessed through the WSL-mounted Windows drive, but the existing probe harness copies the executable into a temporary directory in the Linux filesystem before invoking Darling. This keeps the actual Darling fixture path off the Windows-mounted filesystem.
+
+The job does not test Xcode.app, GUI rendering, SDK availability, signing, or full Swift/Xcode build workflows. GitHub-hosted nested virtualization remains an experimental infrastructure path, so failures must be interpreted from the uploaded logs and not generalized to user-managed WSL2 hosts.
