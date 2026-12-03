@@ -110,30 +110,21 @@ jobs:
             https://github.com/darlinghq/darling/releases/download/v0.1.20260608/debs_20260608.zip \
             --output darling-release.zip
           echo "27469ef3932da2e91dd7fb34b70e3628a3e54b7af9fb5480051f44af35eca1fd  darling-release.zip" | sha256sum --check
-      - name: Install the CLI developer-environment package set
+      - name: Install the minimal CLI runtime package closure
         run: |
           sudo apt-get update
           sudo apt-get install --yes unzip
           mkdir darling-debs
           unzip -q darling-release.zip -d darling-debs
 
-          # Install only the CLI developer-environment dependency closure.
-          # The full release also contains GUI packages that conflict with this
-          # CLI-only environment, so do not install every .deb indiscriminately.
+          # The pinned release archive contains a split CLI package set. Do not
+          # install the top-level "darling" meta-package: it pulls GUI packages.
           package_names=(
             darling-core
             darling-system
             darling-cli
-            darling-cli-devenv
             darling-cli-gui-common
             darling-cli-python2-common
-            darling-cli-devenv-gui-common
-            darling-cli-devenv-gui-stubs-common
-            darling-python2
-            darling-ruby
-            darling-perl
-            darling-ffi
-            darling-iosurface
           )
           package_files=()
           for package in "${package_names[@]}"; do
@@ -143,6 +134,7 @@ jobs:
               find darling-debs -type f -name '*.deb' -print | sort
               exit 1
             fi
+            dpkg-deb -f "${matches[0]}" Package Version Depends
             package_files+=("${matches[0]}")
           done
           sudo apt-get install --yes "${package_files[@]}"

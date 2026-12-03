@@ -40,9 +40,12 @@ The official known-working list includes Xcode command-line tools:
 The workflow has an Ubuntu 24.04 runtime job that:
 - downloads the official Darling v0.1.20260608 Debian package archive;
 - verifies the archive against the SHA-256 digest published by the GitHub Releases API;
-- installs the CLI developer-environment package dependency closure, excluding conflicting GUI package sets;
+- selects the minimal CLI runtime package closure from the archive rather than installing the GUI-containing meta-package;
+- prints the selected package metadata before installation;
 - executes the compiled Mach-O fixture through Darling;
 - uploads the JSON observation even when the probe fails, when an observation file exists.
+
+The archive is pinned by digest because the package set is a separately published build artifact. The workflow selects package files by their Debian package names and fails with an inventory listing if the expected names change.
 
 This is an actual Darling runtime test on a GitHub-hosted Ubuntu Linux runner. It is not a WSL2 kernel test. The separate WSL2-specific host path remains available for manual execution.
 
