@@ -345,17 +345,18 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $out = Join-Path $env:GITHUB_WORKSPACE "build\\xb4\\coregraphics"
+          $out = Join-Path (Join-Path (Join-Path $env:GITHUB_WORKSPACE "build") "xb4") "coregraphics"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           $compiler = Get-Command cl.exe -ErrorAction Stop
           Write-Host "MSVC compiler: $($compiler.Source)"
-          & $compiler.Source /nologo /EHsc /std:c++17 /W4 "tests/xb4/coregraphics_gdiplus_backend_probe.cpp" "/Fe:$out\\coregraphics_gdiplus_backend_probe.exe" /link gdiplus.lib
+          & $compiler.Source /nologo /EHsc /std:c++17 /W4 "tests/xb4/coregraphics_gdiplus_backend_probe.cpp" "/Fe:$(Join-Path $out "coregraphics_gdiplus_backend_probe.exe")" /link gdiplus.lib
           if ($LASTEXITCODE -ne 0) { throw "GDI+ backend candidate compilation/link failed: $LASTEXITCODE" }
 
       - name: Run GDI+ backend candidate probe
         shell: pwsh
         run: |
-          $exe = Join-Path $env:GITHUB_WORKSPACE "build\\xb4\\coregraphics\\coregraphics_gdiplus_backend_probe.exe"
+          $out = Join-Path (Join-Path (Join-Path $env:GITHUB_WORKSPACE "build") "xb4") "coregraphics"
+          $exe = Join-Path $out "coregraphics_gdiplus_backend_probe.exe"
           if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
             throw "GDI+ backend candidate executable was not produced: $exe"
           }
