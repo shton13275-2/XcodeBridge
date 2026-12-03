@@ -278,7 +278,6 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
                     endian + "IIIIIIIII", data, section_offset + 32
                 )
                 _validate_section_layout(address, section_size, alignment, vmaddr, vmsize, f"section {sectname}")
-                _validate_section_layout(address, section_size, alignment, vmaddr, vmsize, f"section {sectname}")
                 section_type = section_flags & 0xFF
                 if section_type not in {1, 0xC, 0x12} and section_size:
                     _need_in_segment(data, data_offset, section_size, fileoff, filesize, f"section {sectname} file range")
@@ -304,6 +303,7 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
                 address, section_size, data_offset, alignment, _, _, section_flags, _, _, _ = struct.unpack_from(
                     endian + "QQIIIIIIII", data, section_offset + 32
                 )
+                _validate_section_layout(address, section_size, alignment, vmaddr, vmsize, f"section {sectname}")
                 section_type = section_flags & 0xFF
                 if section_type not in {1, 0xC, 0x12} and section_size:
                     _need_in_segment(data, data_offset, section_size, fileoff, filesize, f"section {sectname} file range")
