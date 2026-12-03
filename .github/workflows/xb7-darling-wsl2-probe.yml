@@ -275,7 +275,7 @@ jobs:
           # Each GitHub-hosted job gets a fresh runner. Install and boot Ubuntu
           # again here; the preceding WSL2 experiment job's distro is not shared.
           $listed = & wsl.exe --list --quiet 2>&1
-          $listedText = (($listed | ForEach-Object { "$_" }) -join "`n").Replace([char]0, "")
+          $listedText = (($listed | ForEach-Object { "$_" }) -join "`n") -replace "`0", ""
           if ($listedText -notmatch "(?im)^\s*Ubuntu(?:\s|$)") {
             & wsl.exe --install --distribution Ubuntu --no-launch --web-download
             if ($LASTEXITCODE -ne 0) {
@@ -290,7 +290,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             throw "Could not boot Ubuntu in this job (exit $LASTEXITCODE): $kernelOutput"
           }
-          $kernelText = (($kernelOutput | ForEach-Object { "$_" }) -join "`n").Replace([char]0, "")
+          $kernelText = (($kernelOutput | ForEach-Object { "$_" }) -join "`n") -replace "`0", ""
           if ($kernelText -notmatch "(?i)(microsoft-standard-WSL2|WSL2)") {
             throw "Ubuntu did not report a confirmed WSL2 kernel: $kernelText"
           }
