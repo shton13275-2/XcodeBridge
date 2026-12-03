@@ -364,6 +364,67 @@ jobs:
             build/xb5/swift
           if-no-files-found: warn
 
+  swift-darwin-inventory:
+    name: Swift Darwin ABI and runtime inventory
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Capture Apple toolchain and target metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="build/xb5/darwin"
+          mkdir -p "$out"
+          xcodebuild -version | tee "$out/xcode-version.txt"
+          swiftc --version | tee "$out/swift-compiler-version.txt"
+          printf 'Host architecture: %s\\n' "$(uname -m)" | tee "$out/host-architecture.txt"
+          sdk="$(xcrun --sdk macosx --show-sdk-path)"
+          printf '%s\\n' "$sdk" | tee "$out/macos-sdk-path.txt"
+          target="x86_64-apple-macosx13.0"
+          printf '%s\\n' "$target" | tee "$out/target-triple.txt"
+          swiftc -target "$target" -sdk "$sdk" -print-target-info > "$out/swift-target-info.json"
+
+      - name: Compile and inspect matching Swift Foundation probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="build/xb5/darwin"
+          sdk="$(cat "$out/macos-sdk-path.txt")"
+          target="$(cat "$out/target-triple.txt")"
+          swiftc -target "$target" -sdk "$sdk" -v \\
+            tests/xb4/swift_foundation_probe.swift \\
+            -o "$out/swift_foundation_probe"
+          otool -L "$out/swift_foundation_probe" > "$out/swift-darwin-dependencies.txt"
+          nm -gU "$out/swift_foundation_probe" > "$out/swift-darwin-global-symbols.txt"
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          out = Path("build/xb5/darwin")
+          info = json.loads((out / "swift-target-info.json").read_text())
+          paths = info.get("paths", {})
+          runtime_paths = paths.get("runtimeLibraryPaths", [])
+          report = []
+          for raw in runtime_paths:
+              path = Path(raw)
+              entry = {"path": raw, "exists": path.is_dir(), "dylibs": []}
+              if path.is_dir():
+                  entry["dylibs"] = sorted(p.name for p in path.glob("*.dylib") if p.is_file())
+              report.append(entry)
+          (out / "swift-darwin-runtime-paths.json").write_text(
+              json.dumps(report, indent=2) + "\\n"
+          )
+          PY
+
+      - name: Upload Darwin Swift evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xb5-darwin-swift-inventory
+          path: build/xb5/darwin
+          if-no-files-found: warn
+
   coregraphics-gdiplus:
     name: Windows GDI+ 2D backend candidate
     runs-on: windows-latest
