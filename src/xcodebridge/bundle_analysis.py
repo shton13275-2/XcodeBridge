@@ -23,15 +23,11 @@ def _bundle_binary_relationships(
     inventory: dict[str, Any], dependency_report: dict[str, Any], root: Path
 ) -> list[dict[str, Any]]:
     """Report filesystem containment only; do not infer canonical executables."""
-    bundles = [
-        item for item in inventory["entries"] if item["kind"] in BUNDLE_KINDS
-    ]
-    contained: dict[str, dict[str, Any]] = {
+    bundles = [item for item in inventory["entries"] if item["kind"] in BUNDLE_KINDS]
+    contained = {
         item["path"]: {
-            "path": item["path"],
-            "kind": item["kind"],
-            "macho_files": [],
-            "architecture_slices": [],
+            "path": item["path"], "kind": item["kind"],
+            "macho_files": [], "architecture_slices": [],
         }
         for item in bundles
     }
@@ -44,20 +40,72 @@ def _bundle_binary_relationships(
             if relative.startswith(bundle_path.rstrip("/") + "/"):
                 record["macho_files"].append(relative)
                 record["architecture_slices"].append({
-                    "path": relative,
-                    "cpu_type": image["cpu_type"],
-                    "cpu_subtype": image["cpu_subtype"],
-                    "slice_index": image["slice_index"],
+                    "path": relative, "cpu_type": image["cpu_type"],
+                    "cpu_subtype": image["cpu_subtype"], "slice_index": image["slice_index"],
                 })
     result = []
     for record in contained.values():
         record["macho_files"] = sorted(set(record["macho_files"]))
-        record["architecture_slices"].sort(
-            key=lambda item: (item["path"], item["slice_index"])
-        )
+        record["architecture_slices"].sort(key=lambda item: (item["path"], item["slice_index"]))
         record["contains_macho"] = bool(record["macho_files"])
         result.append(record)
     return sorted(result, key=lambda item: item["path"])
+
+
+def _evidence_assessment(
+    inventory: dict[str, Any],
+    discovered_count: int,
+    selected_count: int,
+    skipped: list[dict[str, Any]],
+    dependency_report: dict[str, Any],
+    truncation_reasons: list[str],
+) -> dict[str, Any]:
+    files = dependency_report["files"]
+    parse_errors = sum(item["status"] == "error" for item in files)
+    parsed_files = sum(item["status"] == "parsed" for item in files)
+    all_macho_parsed = (
+        discovered_count > 0
+        and selected_count == discovered_count
+        and not skipped
+        and parse_errors == 0
+        and parsed_files == selected_count
+        and not truncation_reasons
+    )
+    resolutions: dict[str, int] = {}
+    for edge in dependency_report["dependencies"]:
+        name = edge["resolution"]
+        resolutions[name] = resolutions.get(name, 0) + 1
+    non_system_edges = [
+        edge for edge in dependency_report["dependencies"]
+        if edge["resolution"] != "system_dependency"
+    ]
+    return {
+        "filesystem_inventory_complete": inventory["status"] == "complete",
+        "macho_coverage": (
+            "no_macho_files_found" if discovered_count == 0
+            else "all_discovered_files_parsed" if all_macho_parsed
+            else "partial_or_failed"
+        ),
+        "all_discovered_macho_files_parsed": all_macho_parsed,
+        "macho_parse_errors": parse_errors,
+        "dependency_resolution_counts": dict(sorted(resolutions.items())),
+        "all_non_system_dependencies_exactly_resolved": all(
+            edge["resolution"] == "resolved_exact" for edge in non_system_edges
+        ),
+        "has_unresolved_or_context_dependent_dependencies": any(
+            edge["resolution"] not in {"resolved_exact", "system_dependency"}
+            for edge in dependency_report["dependencies"]
+        ),
+        "system_dependencies_unverified": resolutions.get("system_dependency", 0),
+        "xcode_runtime_compatibility_established": False,
+        "xcode_launch_established": False,
+        "next_required_evidence": [
+            "Scan an actual Xcode.app installation and retain its inventory report.",
+            "Review every unresolved, ambiguous, candidate-only, and context-dependent dependency.",
+            "Validate required system frameworks and services in a separate, controlled compatibility study.",
+            "Treat process creation, loader success, framework initialization, and usable GUI startup as separate XB7 milestones.",
+        ],
+    }
 
 
 def analyze_bundle(
@@ -92,8 +140,7 @@ def analyze_bundle(
             size = resolved.stat().st_size
         except (OSError, ValueError) as exc:
             skipped.append({
-                "path": item["path"],
-                "status": "unavailable_or_outside_bundle",
+                "path": item["path"], "status": "unavailable_or_outside_bundle",
                 "error": str(exc),
             })
             continue
@@ -122,13 +169,15 @@ def analyze_bundle(
     resolution_counts: dict[str, int] = {}
     for edge in dependency_report["dependencies"]:
         resolution_counts[edge["resolution"]] = resolution_counts.get(edge["resolution"], 0) + 1
-
     partial = (
         inventory["status"] != "complete" or bool(truncation_reasons) or bool(skipped)
         or any(record["status"] == "error" for record in dependency_report["files"])
     )
+    evidence = _evidence_assessment(
+        inventory, len(discovered), len(selected), skipped, dependency_report, truncation_reasons
+    )
     return {
-        "schema_version": 2,
+        "schema_version": 3,
         "analysis_mode": "read_only_bundle_static_dependency_analysis",
         "status": "partial" if partial else "complete",
         "bundle_inventory": inventory,
@@ -145,6 +194,7 @@ def analyze_bundle(
             "resolution_counts": dict(sorted(resolution_counts.items())),
             "truncated_reasons": sorted(set(truncation_reasons)),
         },
+        "evidence_assessment": evidence,
         "bundle_binary_relationships": relationships,
         "skipped_files": skipped,
         "dependency_analysis": dependency_report,

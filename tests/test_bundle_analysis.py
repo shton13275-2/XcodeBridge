@@ -46,21 +46,22 @@ class BundleAnalysisTests(unittest.TestCase):
         framework = next(item for item in report["bundle_binary_relationships"] if item["kind"] == "framework_bundle")
         self.assertTrue(framework["contains_macho"])
         self.assertEqual(framework["macho_files"], ["Contents/Frameworks/Example.framework/Example"])
+        self.assertTrue(report["evidence_assessment"]["all_discovered_macho_files_parsed"])
+        self.assertFalse(report["evidence_assessment"]["xcode_runtime_compatibility_established"])
 
     def test_dyld_tokens_are_not_misreported_as_resolved(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            binary = root / "Tool"
+            binary = Path(temporary) / "Tool"
             binary.write_bytes(macho_image([
                 "@loader_path/../Frameworks/libA.dylib",
                 "@executable_path/../Frameworks/libB.dylib",
                 "@rpath/libC.dylib",
             ]))
             report = analyze_files([binary])
-        resolutions = [edge["resolution"] for edge in report["dependencies"]]
-        self.assertEqual(resolutions, [
-            "requires_dyld_context", "requires_dyld_context", "requires_rpath_expansion"
-        ])
+        self.assertEqual(
+            [edge["resolution"] for edge in report["dependencies"]],
+            ["requires_dyld_context", "requires_dyld_context", "requires_rpath_expansion"],
+        )
 
     def test_oversized_binary_is_skipped_and_report_is_partial(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -72,6 +73,7 @@ class BundleAnalysisTests(unittest.TestCase):
         self.assertEqual(report["status"], "partial")
         self.assertEqual(report["summary"]["macho_files_skipped"], 1)
         self.assertEqual(report["skipped_files"][0]["status"], "size_limit_exceeded")
+        self.assertEqual(report["evidence_assessment"]["macho_coverage"], "partial_or_failed")
 
     def test_macho_file_limit_is_reported_as_partial(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -84,6 +86,15 @@ class BundleAnalysisTests(unittest.TestCase):
         self.assertEqual(report["status"], "partial")
         self.assertIn("max_macho_files_reached", report["summary"]["truncated_reasons"])
         self.assertEqual(report["summary"]["macho_files_selected"], 1)
+
+    def test_empty_bundle_reports_no_macho_and_no_compatibility_claim(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            report = analyze_bundle(temporary)
+        evidence = report["evidence_assessment"]
+        self.assertEqual(evidence["macho_coverage"], "no_macho_files_found")
+        self.assertFalse(evidence["all_discovered_macho_files_parsed"])
+        self.assertFalse(evidence["xcode_runtime_compatibility_established"])
+        self.assertFalse(evidence["xcode_launch_established"])
 
     def test_rejects_invalid_limits(self):
         with tempfile.TemporaryDirectory() as temporary:
