@@ -2,7 +2,7 @@
 
 ## Status
 
-- Stage: Windows GDI+ backend-candidate probe passed in CI run `47013282108`; a separate Cairo Windows backend-candidate probe has been added and awaits CI validation.
+- Stage: Windows GDI+ and Cairo in-memory backend-candidate probes passed. The Cairo Win32 HDC integration probe's first CI attempt failed at compilation because its shell line continuations contained two backslashes; the workflow was corrected to use one shell continuation backslash. The corrected run is pending.
 - Branch: `xb4/coregraphics-probes`
 - Probe: `tests/xb4/coregraphics_gdiplus_backend_probe.cpp`
 - Backend: Windows GDI+ (Windows SDK, `gdiplus.lib`).
@@ -124,7 +124,7 @@ The follow-up moves beyond Cairo's in-memory image surface. It creates a Windows
 
 The required success marker is `CAIRO_WIN32_HDC_PROBE_OK`. This is a real Cairo-to-Win32-HDC surface integration test, but it is still an off-screen memory DC backed by a DIB. It does not create a visible HWND, present frames to a desktop window, test input/event handling, or validate AppKit behavior.
 
-The workflow job is `cairo-win32-hdc` in `.github/workflows/xb4-windows-api-probes.yml`. Its result must be checked before treating this integration path as validated.
+The workflow job is `cairo-win32-hdc` in `.github/workflows/xb4-windows-api-probes.yml`. Its initial run (`47015229678`) failed before compiling the C source: the shell passed a literal backslash argument to the linker because each continued command line ended in two backslashes. The workflow now uses a single backslash at each continuation. The corrected commit must pass CI before treating this integration path as validated.
 
 ### Updated boundary
 
@@ -132,7 +132,7 @@ The workflow job is `cairo-win32-hdc` in `.github/workflows/xb4-windows-api-prob
 |---|---|
 | Cairo in-memory image surface | CI probe passed (run 47013906706) |
 | Cairo Win32 surface feature compiled into package | `CAIRO_HAS_WIN32_SURFACE=1` observed in CI |
-| Cairo surface created over a Windows HDC | New HDC probe; CI validation pending |
+| Cairo surface created over a Windows HDC | New HDC probe; corrected workflow run pending |
 | Pixel readback from HDC-backed DIB after Cairo drawing | New HDC probe; CI validation pending |
 | Visible HWND presentation / desktop window | Not tested |
 | CoreGraphics API/ABI compatibility | Not implemented or established |
