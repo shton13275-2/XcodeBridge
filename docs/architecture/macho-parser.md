@@ -3,7 +3,7 @@
 ## Status
 
 - Stage: XB3-C/D (initial implementation)
-- Status: XB3-A/B/C parser hardening and automatic LLVM comparison validated on CI; XB3-D initial static dependency inventory implemented
+- Status: XB3-A/B/C parser hardening and automatic LLVM comparison validated on CI; XB3-D architecture-aware dependency inventory, FAT-slice matching, ambiguity reporting, and cycle detection implemented; 31-test Python suite passed
 - Execution: Not supported. This component only inspects file metadata.
 - Host: Windows 11 and Linux/WSL2 (Python 3.11+)
 
@@ -155,4 +155,6 @@ The section parser intentionally reports raw section flags and does not interpre
 These results establish that the synthetic unit-test suite passed in GitHub-hosted Ubuntu with Python 3.11. They do not establish Windows runtime behavior or compatibility with real Apple-produced Mach-O binaries.
 
 - LLVM comparison correction commit `fb81870`: Python tests and the macOS LLVM cross-check passed on push and pull-request workflows. The LLVM 23.1.6 run generated and inspected the Apple Clang ARM64 object successfully.
+- XB3-D dependency graph enhancements: commit `b48e1d61590e81676306c0da5d8d0d4748243b09` passed Python run `47000614600`; the suite ran 31 tests, including architecture mismatch, duplicate exact install-name ambiguity, FAT per-slice matching, and resolved dependency-cycle detection. Documentation-updated head `107a64b6ae3acb77470fa1b7c6b0e2f709076dcb` also passed Python run `47000662380` with 31 tests. Its macOS LLVM cross-check run `47000662542` was queued at the time of this update.
+
 - XB3-C automatic comparison and XB3-D initial implementation, commit `74aabba27a3035eced261b25537f57c0f0ec3b38`: Python test runs `46995526512` (push) and `46995535694` (pull request) completed successfully; each ran 27 tests. macOS LLVM cross-check runs `46995526558` (push) and `46995535687` (pull request) completed successfully. The cross-check report returned `matched` for the supported metadata fields of the Apple Clang-generated thin ARM64 fixture. The job logs confirmed successful parser execution, LLVM inspection, comparison, and report artifact upload.
