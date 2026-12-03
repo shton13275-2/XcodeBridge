@@ -94,7 +94,7 @@ static LRESULT CALLBACK lifecycle_window_proc(HWND hwnd, UINT message,
         if (dc == NULL) {
             return 0;
         }
-        (void)FillRect(dc, &paint.rcPaint, (HBRUSH)(COLOR_WINDOW + 1));
+        (void)FillRect(dc, &paint.rcPaint, GetSysColorBrush(COLOR_WINDOW));
         EndPaint(hwnd, &paint);
         ++observation->paint_count;
         if (observation->first_paint_order == 0) {
