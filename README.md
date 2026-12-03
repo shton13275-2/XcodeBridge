@@ -31,7 +31,7 @@ Workflow path filters, per-PR concurrency cancellation, and stage-specific valid
 | W6 | Focus lifecycle; clear focus when focused nodes/ancestors are hidden or focused subtrees detached | Windows MSVC runs 47027253839 and 47027384929 |
 | W7 | Caller-supplied focus traversal order, forward/reverse movement, wrapping, and filtering | Windows MSVC run 47027547349 |
 
-The earlier XB4 probes also confirmed that selected GNUstep Foundation/CoreBase/Objective-C runtime APIs and a narrow Swift 6.4.3 Foundation program can compile, link, and run on the tested Windows x64 runner. Selected Cairo and GDI+ host-side drawing probes also passed. These results apply only to the tested APIs, toolchains, runner configuration, and behavior. They are not Apple framework implementations.
+The Windows probes confirmed that selected GNUstep Foundation/CoreBase/Objective-C runtime APIs, a narrow Swift 6.4.3 Foundation program, and selected Cairo/GDI+ host-side drawing probes can compile, link, and run on the tested Windows x64 runner. These results apply only to the tested APIs, toolchains, runner configuration, and behavior. They are not Apple framework implementations.
 
 See:
 - [XB4 completion and evidence boundaries](docs/architecture/xb4-completion.md)
@@ -39,13 +39,13 @@ See:
 - [XB4 API probe plan](docs/architecture/xb4-api-probe-plan.md)
 - [XB4 focus traversal model](docs/architecture/xb4-focus-traversal.md)
 
-## Current stage
+### XB5 — Swift runtime and API compatibility
 
-- XB5-1: Added a machine-readable Windows Swift runtime inventory tool and CI evidence capture for compiler target metadata, runtime paths, PE import dependencies, and discovered runtime DLLs. The Python and Windows CI checks are pending. See [XB5 Swift runtime inventory](docs/architecture/xb5-swift-runtime-inventory.md).
+- XB5-1: Windows Swift runtime inventory implemented. Swift 6.4.3 Foundation probe, Python tests, Mach-O LLVM cross-check, and Windows API workflow passed on PR head `78f3386`. The inventory parser is being hardened to consume Swift's actual `runtimeLibraryImportPaths` field. See [XB5 Swift runtime inventory](docs/architecture/xb5-swift-runtime-inventory.md).
 
 ## Next stage
 
-XB5 investigates Swift runtime and API compatibility boundaries. It begins with inventory and reproducible runtime evidence before attempting broader compatibility claims.
+Continue XB5 by validating the observed Windows Swift runtime layout and identifying which runtime/API surfaces are specific to Windows versus Darwin. Do not infer Apple ABI compatibility from a successful Windows Foundation probe.
 
 ## Explicit non-claims
 

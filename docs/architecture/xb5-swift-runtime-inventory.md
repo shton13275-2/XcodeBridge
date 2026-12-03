@@ -15,7 +15,17 @@ The report records:
 - DLL names listed by `dumpbin /dependents`
 - DLL names found in the existing runtime library directories
 
-The report tool is `scripts/inspect_swift_runtime.py`; unit tests are in `tests/test_inspect_swift_runtime.py`.
+The report tool is `scripts/inspect_swift_runtime.py`; unit tests are in `tests/test_inspect_swift_runtime.py`. The parser reads the actual `runtimeLibraryImportPaths` key emitted by Swift 6.4.3 and retains support for the earlier `runtimeImportPaths` spelling.
+
+## Observed Windows CI result
+
+On the recorded PR head, Swift 6.4.3 reported target triple `x86_64-unknown-windows-msvc`. The Swift Foundation probe compiled and ran successfully on the Windows x64 runner. The captured executable imports `Foundation.dll`, `FoundationEssentials.dll`, `swiftCore.dll`, and `swiftSwiftOnoneSupport.dll`, alongside Windows system/runtime DLLs.
+
+The compiler-reported import paths were:
+- `.../usr/lib/swift/windows`
+- `.../usr/lib/swift/windows/x86_64`
+
+The inventory must preserve their existence status rather than infer compatibility from their names. In the captured target-info data, these import-path directories were reported but were not found by the inventory job's existence check. This is an observation about that CI runner and toolchain installation, not proof that the runtime is unusable; it requires follow-up investigation.
 
 ## Interpretation
 
@@ -23,6 +33,6 @@ This is an inventory, not a compatibility verdict. It identifies the Swift toolc
 
 ## Validation
 
-- Python unit tests validate target metadata, path existence reporting, dependency extraction, malformed input handling, and JSON output.
-- The Windows workflow produces the evidence from the installed Swift 6.4.3 toolchain and uploads it even when a later probe step fails.
+- Python unit tests validate target metadata, both import-path key spellings, path existence reporting, dependency extraction, malformed input handling, and JSON output.
+- The Windows workflow installed Swift 6.4.3, inspected compiler target configuration, compiled and ran the Swift Foundation probe, and uploaded the evidence artifact successfully.
 - Runtime paths are reported from the compiler's own target-info output; no hard-coded Swift installation paths are treated as evidence.

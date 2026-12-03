@@ -58,7 +58,12 @@ def build_report(
         raise ValueError("Swift target info is missing target.triple")
 
     runtime_paths = _path_entries(paths.get("runtimeLibraryPaths"), "paths.runtimeLibraryPaths")
-    import_paths = _path_entries(paths.get("runtimeImportPaths", []), "paths.runtimeImportPaths")
+    # swiftc -print-target-info currently spells this field
+    # runtimeLibraryImportPaths. Accept the shorter legacy spelling too.
+    import_path_values = paths.get("runtimeLibraryImportPaths")
+    if import_path_values is None:
+        import_path_values = paths.get("runtimeImportPaths", [])
+    import_paths = _path_entries(import_path_values, "paths.runtimeLibraryImportPaths")
     resource_path = paths.get("runtimeResourcePath")
     if resource_path is not None and not isinstance(resource_path, str):
         raise ValueError("target info field paths.runtimeResourcePath must be a string or null")
@@ -116,6 +121,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Swift runtime inventory written: {args.output}")
     print(f"Target triple: {report['target_triple']}")
     print(f"Existing runtime library paths: {sum(item['exists'] for item in report['runtime_library_paths'])}")
+    print(f"Runtime import paths: {len(report['runtime_import_paths'])}")
     print(f"PE import dependencies: {len(report['pe_import_dependencies'])}")
     return 0
 

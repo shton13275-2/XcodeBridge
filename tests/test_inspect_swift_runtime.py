@@ -16,7 +16,7 @@ class SwiftRuntimeInventoryTests(unittest.TestCase):
                 "target": {"triple": "x86_64-unknown-windows-msvc"},
                 "paths": {
                     "runtimeLibraryPaths": [str(existing), str(existing / "missing")],
-                    "runtimeImportPaths": [str(existing)],
+                    "runtimeLibraryImportPaths": [str(existing), str(existing / "import-missing")],
                     "runtimeResourcePath": str(existing),
                 },
             }
@@ -33,6 +33,10 @@ class SwiftRuntimeInventoryTests(unittest.TestCase):
             [item["exists"] for item in report["runtime_library_paths"]],
             [True, False],
         )
+        self.assertEqual(
+            [item["exists"] for item in report["runtime_import_paths"]],
+            [True, False],
+        )
         self.assertEqual(report["runtime_resource_path"]["exists"], True)
         self.assertEqual(
             report["pe_import_dependencies"],
@@ -43,6 +47,20 @@ class SwiftRuntimeInventoryTests(unittest.TestCase):
             ["swiftcore.dll", "swiftwinsdk.dll"],
         )
         self.assertIn("not Apple Swift ABI", report["evidence_scope"])
+
+    def test_accepts_legacy_runtime_import_paths_key(self):
+        with tempfile.TemporaryDirectory() as directory:
+            existing = Path(directory) / "runtime"
+            existing.mkdir()
+            info = {
+                "target": {"triple": "x86_64-unknown-windows-msvc"},
+                "paths": {
+                    "runtimeLibraryPaths": [],
+                    "runtimeImportPaths": [str(existing)],
+                },
+            }
+            report = build_report(info)
+        self.assertEqual(report["runtime_import_paths"], [{"path": str(existing), "exists": True}])
 
     def test_rejects_missing_target_triple(self):
         with self.assertRaisesRegex(ValueError, "target.triple"):
@@ -66,7 +84,10 @@ class SwiftRuntimeInventoryTests(unittest.TestCase):
             target.write_text(json.dumps({
                 "compilerVersion": "test",
                 "target": {"triple": "x86_64-unknown-windows-msvc"},
-                "paths": {"runtimeLibraryPaths": [], "runtimeImportPaths": []},
+                "paths": {
+                    "runtimeLibraryPaths": [],
+                    "runtimeLibraryImportPaths": ["C:/Swift/imports"],
+                },
             }), encoding="utf-8")
             dependencies.write_text("    swiftCore.dll\n", encoding="utf-8")
             runtime.write_text(json.dumps(["swiftCore.dll"]), encoding="utf-8")
@@ -82,6 +103,9 @@ class SwiftRuntimeInventoryTests(unittest.TestCase):
             report = json.loads(output.read_text(encoding="utf-8"))
             self.assertEqual(report["pe_import_dependencies"], ["swiftcore.dll"])
             self.assertEqual(report["runtime_dll_inventory"], ["swiftcore.dll"])
+            self.assertEqual(report["runtime_import_paths"], [
+                {"path": "C:/Swift/imports", "exists": False}
+            ])
 
 
 if __name__ == "__main__":
