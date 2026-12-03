@@ -235,5 +235,27 @@ class Wsl2HostDiagnosticTests(unittest.TestCase):
         self.assertIn("kernel_5_or_newer", result["blockers"])
 
 
+    def test_uses_dprefix_environment_when_argument_is_omitted(self):
+        from scripts.inspect_wsl2_host import inspect_environment
+
+        with tempfile.TemporaryDirectory() as directory:
+            prefix = Path(directory) / "custom-prefix"
+            prefix.mkdir()
+            result = inspect_environment(
+                env={
+                    "DPREFIX": str(prefix),
+                    "WSL_DISTRO_NAME": "Ubuntu",
+                },
+                system="Linux",
+                machine="x86_64",
+                release="6.6.87.2-microsoft-standard-WSL2",
+                proc_version="6.6.87.2-microsoft-standard-WSL2",
+            )
+        self.assertEqual(
+            result["prefix_filesystem"]["requested_prefix_root"],
+            str(prefix),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
