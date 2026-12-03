@@ -11,8 +11,8 @@ Research project exploring the feasibility of running genuine macOS development 
 - XB3-A/B: Read-only Mach-O metadata parser with section and symbol-table inspection.
 - XB3-C: Parser boundary hardening and LLVM comparison tooling. The comparison helper normalizes and compares supported fields instead of relying only on successful tool exit codes.
 - XB3-D: Static dependency inventory for explicitly supplied Mach-O files, with architecture-aware resolution, ambiguity reporting, FAT slice matching, and cycle detection.
-- XB3-E: Adversarial parser validation. The expanded Python suite passed all 42 tests on GitHub Actions run 47003568442; LLVM cross-check run 47003568528 also passed with supported fields matched for the thin ARM64 fixture.
-- XB4: Compatibility-layer research. Initial findings identify a Windows GNUstep toolchain with Foundation/CoreFoundation-oriented components and libobjc2. Optional GNUstep GUI/AppKit support is experimental; CoreGraphics and Apple runtime ABI compatibility remain unresolved. See [XB4 Compatibility Landscape](docs/architecture/xb4-compatibility-landscape.md) and [XB4 API Probe Plan](docs/architecture/xb4-api-probe-plan.md).
+- XB3-E: Adversarial parser validation. The expanded Python suite passed all 42 tests, and the thin ARM64 LLVM metadata comparison matched on repeated CI runs, including the latest baseline (Python run 47003902598; LLVM run 47003902592).
+- XB4: Compatibility-layer research and source-level API probes. The GNUstep Foundation/CoreBase and Objective-C runtime probes, plus a separate Windows Swift Foundation probe, are implemented. Their first Windows CI results are pending. See [XB4 Compatibility Landscape](docs/architecture/xb4-compatibility-landscape.md) and [XB4 API Probe Plan](docs/architecture/xb4-api-probe-plan.md).
 
 ## Mach-O parser (XB3-A/B/C)
 
@@ -70,6 +70,12 @@ PYTHONPATH=src python -m xcodebridge.dependencies ./App ./libExample.dylib --out
 The report lists each image slice, its `LC_ID_DYLIB` install name, rpaths, and load dependencies. It resolves only exact install-name matches among the explicitly supplied files with matching CPU type/subtype. A unique basename match for an `@rpath` dependency is labeled candidate-only because dyld's ordered rpath search is not implemented. System paths are classified but never opened.
 
 This is a static inventory, not a dyld implementation and not proof that a binary can load or run.
+
+## XB4 Windows API probes
+
+The Windows workflow is `.github/workflows/xb4-windows-api-probes.yml`. It contains separate GNUstep Objective-C and Swift Foundation jobs. Source probes live under `tests/xb4/`.
+
+The workflow currently pins GNUstep MSVC toolchain release `release-20250219` and Swift 6.4.3. The probes are source/API smoke tests, not Apple ABI tests. Their results will be recorded in [XB4 API Probe Plan](docs/architecture/xb4-api-probe-plan.md) only after CI logs confirm build, link, and runtime outcomes.
 
 ## Documentation
 
