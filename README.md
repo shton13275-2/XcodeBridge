@@ -11,7 +11,7 @@ Research project exploring the feasibility of running genuine macOS development 
 - XB3-A/B: Read-only Mach-O metadata parser with section and symbol-table inspection.
 - XB3-C: Parser boundary hardening and LLVM comparison tooling. The comparison helper now normalizes and compares supported fields instead of relying only on successful tool exit codes.
 - XB3-D: Static dependency inventory for explicitly supplied Mach-O files, with architecture-aware resolution, ambiguity reporting, FAT slice matching, and cycle detection.
-- XB3-E: Adversarial parser validation for load-command alignment, section virtual-memory ranges, section alignment exponents, FAT slice alignment/size/reserved fields, and parser-limit arguments. Validation is pending GitHub Actions.
+- XB3-E: Adversarial parser validation for load-command alignment, section virtual-memory ranges, section alignment exponents, FAT slice alignment/size/reserved fields, and parser-limit arguments. The Python suite passes 39 tests on GitHub Actions.
 
 ## Mach-O parser (XB3-A/B/C)
 
