@@ -31,29 +31,29 @@ Workflow path filters, per-PR concurrency cancellation, and stage-specific valid
 | W6 | Focus lifecycle; clear focus when focused nodes/ancestors are hidden or focused subtrees detached | Windows MSVC runs 47027253839 and 47027384929 |
 | W7 | Caller-supplied focus traversal order, forward/reverse movement, wrapping, and filtering | Windows MSVC run 47027547349 |
 
-The Windows probes confirmed that selected GNUstep Foundation/CoreBase/Objective-C runtime APIs, a narrow Swift 6.4.3 Foundation program, and selected Cairo/GDI+ host-side drawing probes can compile, link, and run on the tested Windows x64 runner. These results apply only to the tested APIs, toolchains, runner configuration, and behavior. They are not Apple framework implementations.
+The Windows probes confirmed selected host-side APIs on the tested Windows x64 runner. These results are not Apple framework implementations.
 
 ### XB5 — Swift runtime and API compatibility
 
-- XB5-1: Windows Swift runtime inventory implemented; tested Windows Swift 6.4.3 Foundation probe passed.
-- XB5-3: Darwin evidence capture added for the same Foundation probe, targeting x86_64-apple-macosx13.0. It captures a comparison baseline, not cross-platform ABI proof.
-- XB5-4: Public Swift ABI evidence captures Windows DLL exports and Darwin dylib symbols, with compiler/platform/object-format differences explicit.
-- XB5-5: Runtime layout, scalar-call, record-passing, and bidirectional C-bridge probes matched for the included test cases only; not proof of general ABI compatibility.
-- XB5-6: Captures assembly for three C-callable Swift entrypoints and inspects compiler-generated thunks; not a general calling-convention specification.
+- XB5-1: Windows Swift 6.4.3 Foundation probe and runtime inventory.
+- XB5-3: Darwin evidence capture targeting x86_64-apple-macosx13.0; comparison baseline only.
+- XB5-4: Public Swift ABI evidence comparing Windows DLL exports and Darwin dylib symbols.
+- XB5-5: Narrow runtime layout, scalar-call, record-passing, and bidirectional C-bridge probes; not general ABI proof.
+- XB5-6: Assembly evidence for three C-callable Swift entrypoints; not a general calling-convention specification.
 
 ### XB6 — Xcode dependency analysis
 
-- XB6-1: Bounded, read-only filesystem inventory of an explicitly supplied Xcode-style bundle. Synthetic fixtures only.
-- XB6-2: Connects the inventory to the existing Mach-O parser and dependency graph analyzer, preserving architecture slices, dependency edges, parse failures, and partial-scan status.
-- XB6-3: Reports filesystem containment relationships between Mach-O files and recognized app/framework/service/extension/plugin/test bundle directories. It does not infer canonical executable names from folder names.
-- XB6-4: Classifies @rpath, @loader_path, and @executable_path dependency context requirements. It does not expand tokens or emulate dyld search order.
-- XB6-5: Final evidence consolidation remains pending. A real Xcode.app scan has not been performed.
+- XB6-1: Bounded, read-only filesystem inventory of an explicitly supplied Xcode-style bundle.
+- XB6-2: Connects the inventory to the existing Mach-O parser and dependency graph analyzer.
+- XB6-3: Reports filesystem containment relationships between Mach-O files and recognized bundle directories.
+- XB6-4: Classifies @rpath, @loader_path, and @executable_path context requirements without emulating dyld.
+- XB6-5: Adds a consolidated evidence assessment with coverage, parse, dependency-resolution, and explicit runtime-compatibility boundaries.
 
-See [XB6-1 bundle inventory](docs/architecture/xb6-bundle-inventory.md), [XB6-2 bundle dependency analysis](docs/architecture/xb6-bundle-dependency-analysis.md), and [XB6-3/4 bundle relationships and dyld path context](docs/architecture/xb6-bundle-context-reporting.md).
+All XB6 validation so far uses synthetic fixtures. No actual Xcode.app bundle has been scanned. See the [XB6-1 inventory](docs/architecture/xb6-bundle-inventory.md), [XB6-2 dependency analysis](docs/architecture/xb6-bundle-dependency-analysis.md), [XB6-3/4 context report](docs/architecture/xb6-bundle-context-reporting.md), and [XB6-5 evidence assessment](docs/architecture/xb6-evidence-assessment.md).
 
 ## Next stage
 
-After XB6 validation and a real bundle scan, XB7 can begin with a controlled Xcode launch experiment. It must distinguish bundle inspection, process creation, loader success, framework initialization, and usable GUI startup as separate milestones.
+XB7 is the controlled Xcode launch experiment. It must distinguish bundle inspection, process creation, loader success, framework initialization, and usable GUI startup as separate milestones. A static report alone is not a launch-readiness signal.
 
 ## Explicit non-claims
 
