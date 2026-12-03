@@ -3,7 +3,7 @@
 ## Status
 
 - Stage: XB3-C/D (initial implementation)
-- Status: XB3-A/B/C parser hardening passed earlier CI; the latest Python suite passed 26 tests before the segment-name regression fix; macOS field comparison exposed and localized a parser-output normalization bug
+- Status: XB3-A/B/C parser hardening and automatic LLVM comparison validated on CI; XB3-D initial static dependency inventory implemented
 - Execution: Not supported. This component only inspects file metadata.
 - Host: Windows 11 and Linux/WSL2 (Python 3.11+)
 
@@ -94,7 +94,7 @@ The workflow `.github/workflows/macho-llvm-cross-check.yml` is configured to:
 4. Compare normalized fields and fail the validation step if a mismatch is detected or a required field is unsupported.
 5. Print the JSON comparison report and upload the object plus report as a workflow artifact.
 
-The first comparison attempt successfully generated an ARM64 Mach-O object with Apple Clang and XcodeBridge parsed it, but LLVM 23.1.6 rejected the unsupported `--macho-target-triple` option. That option was removed. The next run successfully installed LLVM 23.1.6, generated the ARM64 fixture, and ran both inspection tools. Its normalized comparison matched the header, sections, symbols, and build-version fields, but exposed a segment-name extraction bug: LLVM prints an empty `Name:` followed by `Size:`, and the helper's whitespace expression crossed the line boundary and treated `Size: 872` as the name. The parser now restricts whitespace around this field to spaces and tabs, and a regression test covers the empty-name case. A fresh macOS cross-check is required to verify the fix. The workflow validates that the comparison status is `matched`; any `mismatch` or `partial` result fails the cross-check. The fixture is compiler-generated, not a binary shipped by Apple and not an Xcode application.
+The first comparison attempt successfully generated an ARM64 Mach-O object with Apple Clang and XcodeBridge parsed it, but LLVM 23.1.6 rejected the unsupported `--macho-target-triple` option. That option was removed. The next run successfully installed LLVM 23.1.6, generated the ARM64 fixture, and ran both inspection tools. Its normalized comparison matched the header, sections, symbols, and build-version fields, but exposed a segment-name extraction bug: LLVM prints an empty `Name:` followed by `Size:`, and the helper's whitespace expression crossed the line boundary and treated `Size: 872` as the name. The parser now restricts whitespace around this field to spaces and tabs, and a regression test covers the empty-name case. The subsequent macOS cross-check passed: the normalized header, sections, symbols, segments, and build-version fields matched for the compiler-generated thin ARM64 fixture. The workflow validates that the comparison status is `matched`; any `mismatch` or `partial` result fails the cross-check. The fixture is compiler-generated, not a binary shipped by Apple and not an Xcode application. This result validates only the supported fields for this fixture; it is not a complete Mach-O conformance proof.
 
 ## XB3-D: Static dependency inventory
 
@@ -118,11 +118,10 @@ This is an inventory of static load-command metadata, not a dyld implementation 
 
 ## Next steps
 
-1. Re-run XB3-C field-by-field comparison against the Apple Clang-generated ARM64 fixture on macOS CI after the segment-name extraction fix.
-2. Expand comparison tests for non-empty sections, symbols, segments, and build-version commands.
-3. Validate XB3-D with synthetic thin and FAT fixtures, architecture mismatches, ambiguous install names, and dependency cycles.
-4. Add representative real-world Mach-O samples only when their provenance and redistribution terms are clear.
-5. Keep dyld loading, relocations, chained fixups, and code execution out of this static-analysis stage.
+1. Expand comparison tests for additional Mach-O variants and edge cases beyond the current thin ARM64 fixture.
+2. Validate XB3-D with synthetic thin and FAT fixtures, architecture mismatches, ambiguous install names, and dependency cycles.
+3. Add representative real-world Mach-O samples only when their provenance and redistribution terms are clear.
+4. Keep dyld loading, relocations, chained fixups, and code execution out of this static-analysis stage.
 
 A cross-tool comparison against a real Apple-produced binary has not yet been performed. The helper makes that experiment reproducible, but synthetic fixtures and successful tool exit codes do not establish full compatibility with real-world Mach-O files.
 
@@ -153,4 +152,4 @@ The section parser intentionally reports raw section flags and does not interpre
 These results establish that the synthetic unit-test suite passed in GitHub-hosted Ubuntu with Python 3.11. They do not establish Windows runtime behavior or compatibility with real Apple-produced Mach-O binaries.
 
 - LLVM comparison correction commit `fb81870`: Python tests and the macOS LLVM cross-check passed on push and pull-request workflows. The LLVM 23.1.6 run generated and inspected the Apple Clang ARM64 object successfully.
-- XB3-C automatic comparison and XB3-D initial implementation are in progress on the feature branch. Their new CI results must be recorded after the current commits finish running.
+- XB3-C automatic comparison and XB3-D initial implementation, commit `74aabba27a3035eced261b25537f57c0f0ec3b38`: Python test runs `46995526512` (push) and `46995535694` (pull request) completed successfully; each ran 27 tests. macOS LLVM cross-check runs `46995526558` (push) and `46995535687` (pull request) completed successfully. The cross-check report returned `matched` for the supported metadata fields of the Apple Clang-generated thin ARM64 fixture. The job logs confirmed successful parser execution, LLVM inspection, comparison, and report artifact upload.
