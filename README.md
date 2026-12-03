@@ -20,13 +20,13 @@ Workflow path filters, per-PR concurrency cancellation, and stage-specific valid
 - XB5: Swift runtime and API evidence probes. Findings are limited to the exact tested toolchains, signatures, and behavior.
 - XB6: Bounded Xcode-style bundle inventory, Mach-O dependency analysis, bundle containment reporting, dyld path-token classification, and explicit evidence assessment. Synthetic fixtures only; no actual Xcode.app has been scanned.
 - XB7-1: Windows native-loader boundary probe. Confirmed that Windows rejects the tiny Darwin Mach-O fixture with ERROR_BAD_EXE_FORMAT, while the Windows PE control executes.
-- XB7-2: Darling WSL2 command-line runtime probe harness. CI builds an x86_64 Mach-O fixture, confirms Linux's native-loader boundary, and tests the harness. A real Darling execution must still be performed on a host with Darling installed.
+- XB7-2: Darling Mach-O command-line runtime probe. CI builds an x86_64 Mach-O fixture, validates the Linux native-loader boundary, tests the harness, and attempts actual execution using a pinned official Darling release on Ubuntu. A separate WSL2 host test remains distinct.
 
 See docs/architecture/xb6-evidence-assessment.md, docs/architecture/xb7-native-loader-boundary.md, and docs/architecture/xb7-darling-wsl2-probe.md.
 
 ## Next stage
 
-Run the published Mach-O fixture through Darling on an x86_64 WSL2 environment. Only after a successful command-line probe should the project test additional command-line tools, Swift toolchain behavior, framework initialization, GUI startup, and any Xcode-specific workflow. The Darling project currently states that the Xcode IDE itself does not run yet.
+Confirm the actual Darling runtime CI result first. If it passes, expand to a small set of command-line toolchain checks, then Swift compiler behavior and framework initialization. GUI startup and Xcode-specific workflows remain separate later investigations. The Darling project currently states that the Xcode IDE itself does not run yet.
 
 ## Explicit non-claims
 
