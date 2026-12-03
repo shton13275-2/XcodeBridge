@@ -2,7 +2,7 @@
 
 ## Status
 
-- Stage: Windows GDI+ and Cairo in-memory backend-candidate probes passed. The Cairo Win32 HDC integration probe's first CI attempt failed at compilation because its shell line continuations contained two backslashes; the workflow was corrected to use one shell continuation backslash. The corrected run is pending.
+- Stage: Windows GDI+ and Cairo in-memory backend-candidate probes passed. The Cairo Win32 HDC integration probe's first CI attempt exposed an extra-backslash shell continuation; the follow-up attempt then exposed missing Win32 GDI linker dependencies (`CreateCompatibleDC`, `CreateDIBSection`, `SelectObject`, and related symbols). The workflow now links `gdi32` explicitly; this correction is awaiting CI validation.
 - Branch: `xb4/coregraphics-probes`
 - Probe: `tests/xb4/coregraphics_gdiplus_backend_probe.cpp`
 - Backend: Windows GDI+ (Windows SDK, `gdiplus.lib`).
@@ -132,7 +132,7 @@ The workflow job is `cairo-win32-hdc` in `.github/workflows/xb4-windows-api-prob
 |---|---|
 | Cairo in-memory image surface | CI probe passed (run 47013906706) |
 | Cairo Win32 surface feature compiled into package | `CAIRO_HAS_WIN32_SURFACE=1` observed in CI |
-| Cairo surface created over a Windows HDC | New HDC probe; corrected workflow run pending |
+| Cairo surface created over a Windows HDC | New HDC probe; GDI linker fix awaiting CI |
 | Pixel readback from HDC-backed DIB after Cairo drawing | New HDC probe; CI validation pending |
 | Visible HWND presentation / desktop window | Not tested |
 | CoreGraphics API/ABI compatibility | Not implemented or established |
