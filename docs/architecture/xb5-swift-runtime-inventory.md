@@ -14,25 +14,28 @@ The report records:
 - runtime resource path and existence
 - DLL names listed by `dumpbin /dependents`
 - DLL names found in the existing runtime library directories
+- for each PE import, whether a matching DLL file was found in the compiler-reported runtime library directories, including its exact candidate path
 
 The report tool is `scripts/inspect_swift_runtime.py`; unit tests are in `tests/test_inspect_swift_runtime.py`. The parser reads the actual `runtimeLibraryImportPaths` key emitted by Swift 6.4.3 and retains support for the earlier `runtimeImportPaths` spelling.
 
 ## Observed Windows CI result
 
-On the recorded PR head, Swift 6.4.3 reported target triple `x86_64-unknown-windows-msvc`. The Swift Foundation probe compiled and ran successfully on the Windows x64 runner. The captured executable imports `Foundation.dll`, `FoundationEssentials.dll`, `swiftCore.dll`, and `swiftSwiftOnoneSupport.dll`, alongside Windows system/runtime DLLs.
+On PR head `bd0cb17`, Swift 6.4.3 reported target triple `x86_64-unknown-windows-msvc`. The Swift Foundation probe compiled and ran successfully on the Windows x64 runner.
 
-The compiler-reported import paths were:
-- `.../usr/lib/swift/windows`
-- `.../usr/lib/swift/windows/x86_64`
+The captured executable's PE imports included:
+- Swift toolchain DLLs: `Foundation.dll`, `FoundationEssentials.dll`, `swiftCore.dll`, and `swiftSwiftOnoneSupport.dll`
+- Windows platform/runtime imports: `KERNEL32.dll`, `VCRUNTIME140.dll`, and several `api-ms-win-crt-*.dll` API-set names
 
-The inventory must preserve their existence status rather than infer compatibility from their names. In the captured target-info data, these import-path directories were reported but were not found by the inventory job's existence check. This is an observation about that CI runner and toolchain installation, not proof that the runtime is unusable; it requires follow-up investigation.
+The compiler-reported `runtimeLibraryPaths` included existing `usr/bin` directories and a non-existing `usr/lib/swift/windows` directory. The compiler-reported `runtimeLibraryImportPaths` pointed to `usr/lib/swift/windows` and its `x86_64` subdirectory; neither existed in the captured runner installation. The Swift DLL inventory nevertheless contained the imported Swift runtime/Foundation DLLs in the existing runtime library directories. This is why the report now resolves PE import names against the actual contents of the existing runtime library paths instead of assuming that the import-path list is authoritative.
+
+The resolver deliberately labels Windows API-set imports separately and does not claim to locate them. A dependency absent from Swift's runtime directories is reported as not found in those directories only; it is not automatically classified as missing from Windows.
 
 ## Interpretation
 
-This is an inventory, not a compatibility verdict. It identifies the Swift toolchain's Windows target and observed runtime dependencies. It does not prove that the Windows Swift runtime matches Apple's Darwin Swift runtime, that Apple frameworks are present, or that Apple-built binaries can load.
+This is a Windows toolchain dependency inventory, not a compatibility verdict. It establishes the target triple, captured PE imports, and whether matching DLLs are present in the compiler-reported Windows runtime library paths. It does not prove that the Windows Swift runtime matches Apple's Darwin Swift runtime, that Apple frameworks are present, or that Apple-built binaries can load.
 
 ## Validation
 
-- Python unit tests validate target metadata, both import-path key spellings, path existence reporting, dependency extraction, malformed input handling, and JSON output.
-- The Windows workflow installed Swift 6.4.3, inspected compiler target configuration, compiled and ran the Swift Foundation probe, and uploaded the evidence artifact successfully.
-- Runtime paths are reported from the compiler's own target-info output; no hard-coded Swift installation paths are treated as evidence.
+- Python unit tests cover target metadata, both import-path key spellings, path existence, PE dependency parsing, case-insensitive DLL resolution, Windows API-set classification, malformed input handling, and JSON output.
+- On PR head `bd0cb17`, Swift 6.4.3 installed successfully, target configuration was inspected, the Swift Foundation probe compiled and ran, and its evidence artifact uploaded successfully.
+- The follow-up dependency resolver is validated by Python tests and the same Windows CI artifact workflow.

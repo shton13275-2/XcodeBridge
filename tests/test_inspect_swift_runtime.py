@@ -9,8 +9,10 @@ from scripts.inspect_swift_runtime import build_report, main
 class SwiftRuntimeInventoryTests(unittest.TestCase):
     def test_report_records_target_paths_and_pe_dependencies(self):
         with tempfile.TemporaryDirectory() as directory:
-            existing = Path(directory) / "runtime"
+            root = Path(directory)
+            existing = root / "runtime"
             existing.mkdir()
+            (existing / "swiftCore.dll").write_bytes(b"test")
             target_info = {
                 "compilerVersion": "Swift version test",
                 "target": {"triple": "x86_64-unknown-windows-msvc"},
@@ -23,11 +25,12 @@ class SwiftRuntimeInventoryTests(unittest.TestCase):
             report = build_report(
                 target_info,
                 "Image has the following dependencies:\n"
-                "    swiftCore.dll\n    KERNEL32.dll\n    swiftCore.dll\n",
+                "    swiftCore.dll\n    KERNEL32.dll\n"
+                "    api-ms-win-crt-runtime-l1-1-0.dll\n    swiftCore.dll\n",
                 ["swiftCore.dll", "swiftWinSDK.dll", "not-a-runtime.txt"],
             )
 
-        self.assertEqual(report["schema_version"], 1)
+        self.assertEqual(report["schema_version"], 2)
         self.assertEqual(report["target_triple"], "x86_64-unknown-windows-msvc")
         self.assertEqual(
             [item["exists"] for item in report["runtime_library_paths"]],
@@ -40,7 +43,15 @@ class SwiftRuntimeInventoryTests(unittest.TestCase):
         self.assertEqual(report["runtime_resource_path"]["exists"], True)
         self.assertEqual(
             report["pe_import_dependencies"],
-            ["kernel32.dll", "swiftcore.dll"],
+            ["api-ms-win-crt-runtime-l1-1-0.dll", "kernel32.dll", "swiftcore.dll"],
+        )
+        resolution = {item["name"]: item for item in report["pe_dependency_resolution"]}
+        self.assertEqual(resolution["swiftcore.dll"]["status"], "found_in_swift_runtime_paths")
+        self.assertEqual(len(resolution["swiftcore.dll"]["candidates"]), 1)
+        self.assertEqual(resolution["kernel32.dll"]["status"], "not_found_in_swift_runtime_paths")
+        self.assertEqual(
+            resolution["api-ms-win-crt-runtime-l1-1-0.dll"]["status"],
+            "windows_api_set_not_resolved_by_swift_inventory",
         )
         self.assertEqual(
             report["runtime_dll_inventory"],
@@ -77,6 +88,9 @@ class SwiftRuntimeInventoryTests(unittest.TestCase):
     def test_cli_writes_json_report(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            runtime_dir = root / "swift-runtime"
+            runtime_dir.mkdir()
+            (runtime_dir / "swiftCore.dll").write_bytes(b"runtime")
             target = root / "target.json"
             dependencies = root / "dependencies.txt"
             runtime = root / "runtime.json"
@@ -85,7 +99,7 @@ class SwiftRuntimeInventoryTests(unittest.TestCase):
                 "compilerVersion": "test",
                 "target": {"triple": "x86_64-unknown-windows-msvc"},
                 "paths": {
-                    "runtimeLibraryPaths": [],
+                    "runtimeLibraryPaths": [str(runtime_dir)],
                     "runtimeLibraryImportPaths": ["C:/Swift/imports"],
                 },
             }), encoding="utf-8")
@@ -106,6 +120,10 @@ class SwiftRuntimeInventoryTests(unittest.TestCase):
             self.assertEqual(report["runtime_import_paths"], [
                 {"path": "C:/Swift/imports", "exists": False}
             ])
+            self.assertEqual(
+                report["pe_dependency_resolution"][0]["status"],
+                "found_in_swift_runtime_paths",
+            )
 
 
 if __name__ == "__main__":

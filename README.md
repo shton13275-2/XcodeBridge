@@ -41,11 +41,11 @@ See:
 
 ### XB5 — Swift runtime and API compatibility
 
-- XB5-1: Windows Swift runtime inventory implemented. Swift 6.4.3 Foundation probe, Python tests, Mach-O LLVM cross-check, and Windows API workflow passed on PR head `78f3386`. The inventory parser is being hardened to consume Swift's actual `runtimeLibraryImportPaths` field. See [XB5 Swift runtime inventory](docs/architecture/xb5-swift-runtime-inventory.md).
+- XB5-1: Windows Swift runtime inventory implemented. Swift 6.4.3 Foundation probe, Python tests, Mach-O LLVM cross-check, and Windows API workflow passed on PR head `bd0cb17`. The report records actual import-path fields and resolves PE imports against existing Swift runtime directories. See [XB5 Swift runtime inventory](docs/architecture/xb5-swift-runtime-inventory.md).
 
 ## Next stage
 
-Continue XB5 by validating the observed Windows Swift runtime layout and identifying which runtime/API surfaces are specific to Windows versus Darwin. Do not infer Apple ABI compatibility from a successful Windows Foundation probe.
+Use the resolved Windows dependency inventory to select specific runtime/API surfaces for comparison with Darwin toolchains. A Windows DLL with a familiar API name is not evidence of Apple ABI compatibility.
 
 ## Explicit non-claims
 
