@@ -19,8 +19,8 @@ class MachOParserTests(unittest.TestCase):
 
     def test_dylib_dependency(self):
         path = b"/usr/lib/libSystem.B.dylib\0"
-        command_size = 24 + len(path)
-        command = struct.pack("<IIIIII", 0xC, command_size, 24, 0, 0, 0) + path
+        command_size = (24 + len(path) + 3) & ~3
+        command = struct.pack("<IIIIII", 0xC, command_size, 24, 0, 0, 0) + path + b"\0" * (command_size - 24 - len(path))
         parsed = parse_macho(thin64(command, 1))
         self.assertEqual(parsed.slices[0].image.dylibs, ["/usr/lib/libSystem.B.dylib"])
         self.assertEqual(parsed.slices[0].image.commands[0].name, "LC_LOAD_DYLIB")
@@ -130,6 +130,62 @@ class MachOParserTests(unittest.TestCase):
         arch = struct.pack(">iiIII", 0x01000007, 3, table_end, len(inner), 0)
         with self.assertRaises(MachOParseError):
             parse_macho(fat_header + arch + arch + inner)
+
+    def test_load_command_size_must_be_four_byte_aligned(self):
+        command = struct.pack("<II", 0x1B, 9) + b"x"
+        with self.assertRaises(MachOParseError):
+            parse_macho(thin64(command, 1))
+
+    def test_fat_alignment_exponent_is_bounded(self):
+        inner = thin64()
+        table_end = 28
+        fat_header = struct.pack(">II", 0xCAFEBABE, 1)
+        arch = struct.pack(">iiIII", 0x01000007, 3, table_end, len(inner), 32)
+        with self.assertRaises(MachOParseError):
+            parse_macho(fat_header + arch + inner)
+
+    def test_fat_slice_offset_must_match_declared_alignment(self):
+        inner = thin64()
+        table_end = 28
+        fat_header = struct.pack(">II", 0xCAFEBABE, 1)
+        arch = struct.pack(">iiIII", 0x01000007, 3, table_end, len(inner), 3)
+        with self.assertRaises(MachOParseError):
+            parse_macho(fat_header + arch + inner)
+
+    def test_empty_fat_slice_is_rejected(self):
+        table_end = 28
+        fat_header = struct.pack(">II", 0xCAFEBABE, 1)
+        arch = struct.pack(">iiIII", 0x01000007, 3, table_end, 0, 0)
+        with self.assertRaises(MachOParseError):
+            parse_macho(fat_header + arch)
+
+    def test_fat64_reserved_field_must_be_zero(self):
+        inner = thin64()
+        table_end = 40
+        fat_header = struct.pack(">II", 0xCAFEBABF, 1)
+        arch = struct.pack(">iiQQII", 0x01000007, 3, table_end, len(inner), 0, 1)
+        with self.assertRaises(MachOParseError):
+            parse_macho(fat_header + arch + inner)
+
+    def test_section_virtual_range_must_fit_segment(self):
+        section = struct.pack("<16s16sQQIIIIIIII", b"__text", b"__TEXT", 0x1004, 1, 184, 2, 0, 0, 0x80000400, 0, 0, 0)
+        segment_header = struct.pack("<II16sQQQQIIII", 0x19, 152, b"__TEXT", 0x1000, 4, 184, 4, 7, 5, 1, 0)
+        command = segment_header + section
+        with self.assertRaises(MachOParseError):
+            parse_macho(thin64(command, 1) + b"CODE")
+
+    def test_section_alignment_exponent_is_bounded(self):
+        section = struct.pack("<16s16sQQIIIIIIII", b"__text", b"__TEXT", 0x1000, 4, 184, 32, 0, 0, 0x80000400, 0, 0, 0)
+        segment_header = struct.pack("<II16sQQQQIIII", 0x19, 152, b"__TEXT", 0x1000, 4, 184, 4, 7, 5, 1, 0)
+        command = segment_header + section
+        with self.assertRaises(MachOParseError):
+            parse_macho(thin64(command, 1) + b"CODE")
+
+    def test_parser_limits_are_validated(self):
+        with self.assertRaises(ValueError):
+            parse_macho(thin64(), max_commands=-1)
+        with self.assertRaises(ValueError):
+            parse_macho(thin64(), max_architectures=0)
 
 
 if __name__ == "__main__":
