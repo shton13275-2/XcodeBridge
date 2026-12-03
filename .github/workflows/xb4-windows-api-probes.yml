@@ -448,9 +448,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build/xb4/coregraphics
-          gcc -std=c11 -Wall -Wextra -Werror \\
-            tests/xb4/coregraphics_cairo_win32_hdc_probe.c \\
-            -o build/xb4/coregraphics/coregraphics_cairo_win32_hdc_probe.exe \\
+          gcc -std=c11 -Wall -Wextra -Werror \
+            tests/xb4/coregraphics_cairo_win32_hdc_probe.c \
+            -o build/xb4/coregraphics/coregraphics_cairo_win32_hdc_probe.exe \
             $(pkg-config --cflags --libs cairo)
 
       - name: Run Cairo Win32 HDC surface probe
