@@ -39,6 +39,10 @@ See:
 - [XB4 API probe plan](docs/architecture/xb4-api-probe-plan.md)
 - [XB4 focus traversal model](docs/architecture/xb4-focus-traversal.md)
 
+## Current stage
+
+- XB5-1: Added a machine-readable Windows Swift runtime inventory tool and CI evidence capture for compiler target metadata, runtime paths, PE import dependencies, and discovered runtime DLLs. The Python and Windows CI checks are pending. See [XB5 Swift runtime inventory](docs/architecture/xb5-swift-runtime-inventory.md).
+
 ## Next stage
 
 XB5 investigates Swift runtime and API compatibility boundaries. It begins with inventory and reproducible runtime evidence before attempting broader compatibility claims.
