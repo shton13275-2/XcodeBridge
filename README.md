@@ -47,9 +47,13 @@ See:
 - XB5-5: Executed Swift layout, scalar-call, record-passing, and bidirectional C-bridge probes on Windows x64 and Darwin x86_64. PR #18 implementation CI passed (Python run 47046833846; Windows API run 47046833858; Mach-O LLVM run 47046833860). The comparison artifact reports matching layouts and runtime results for every included probe. Windows used Swift 6.4.3; Darwin used Apple Swift 6.3.3. This is a narrow behavior sample, not proof of general ABI compatibility. See [XB5 ABI runtime behavior](docs/architecture/xb5-abi-runtime-behavior.md).
 - XB5-6: Captures unoptimized x86_64 assembly for three C-callable Swift entrypoints and inspects the compiler-generated thunks that forward into native Swift functions. The assembly report is evidence for these exact signatures and toolchain builds, not a general calling-convention specification. See [XB5 calling-convention assembly](docs/architecture/xb5-calling-convention-assembly.md).
 
+### XB6 — Xcode dependency analysis
+
+- XB6-1: Adds a bounded, read-only filesystem inventory for an explicitly supplied Xcode-style application bundle. It classifies bundle directories, identifies Mach-O files by magic, and records resource and toolchain path roles. It does not follow symlinks, parse dependencies, or run binaries. Synthetic fixture tests only; no actual Xcode.app bundle has been scanned. See [XB6 bundle inventory](docs/architecture/xb6-bundle-inventory.md).
+
 ## Next stage
 
-Next: combine the XB5-4 symbol inventory, XB5-5 runtime measurements, and XB5-6 assembly evidence to decide whether the remaining Swift ABI questions are sufficiently bounded to begin XB6 dependency analysis. Compiler version, architecture, deployment target, and object format must remain explicit comparison dimensions.
+Next: XB6-2 will feed discovered Mach-O paths into the existing static Mach-O parser and dependency inventory, while preserving architecture slices and unresolved-path reporting. A real Xcode.app scan is still required before making claims about Xcode's actual dependency graph.
 
 ## Explicit non-claims
 

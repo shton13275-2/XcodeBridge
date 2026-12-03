@@ -7,6 +7,8 @@ on:
     paths:
       - "src/**"
       - "tests/**/*.py"
+      - "docs/architecture/xb6-bundle-inventory.md"
+      - "README.md"
       - ".github/workflows/python-tests.yml"
   workflow_dispatch:
 
