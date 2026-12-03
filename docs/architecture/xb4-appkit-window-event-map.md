@@ -61,7 +61,17 @@ The Windows entries are candidate primitives only. Similar names or overlapping 
 
 ### XB4-W1: HWND lifecycle observation
 
-Create two top-level HWNDs in a standalone Win32 test. Record deterministic observations for create, show, hide, move, resize, focus gain/loss, paint, and close. Assert message categories and final visibility/destruction state. Do not claim NSWindow parity.
+**Implementation added; Windows CI validation pending.**
+
+- Probe source: `tests/xb4/appkit_hwnd_lifecycle_probe.c`.
+- Workflow job: `Win32 two-window lifecycle observation`.
+- Creates two independent top-level HWNDs on one thread.
+- Observes `WM_CREATE`, `WM_SHOWWINDOW`, `WM_MOVE`, `WM_SIZE`, `WM_SETFOCUS`, `WM_KILLFOCUS`, `WM_PAINT`, `WM_CLOSE`, and `WM_DESTROY`.
+- Exercises show/hide, move/resize, focus transfer in both directions, explicit invalidation/paint, and close/destruction.
+- Checks that each window's observed create/show/paint/close/destroy sequence is ordered and that both windows end destroyed.
+- Emits `XB4_HWND_LIFECYCLE_PROBE_OK` only when all assertions pass.
+
+The test uses synchronous Win32 operations and an explicit `WM_CLOSE` message; it does not simulate a user's click on a title-bar close button or run a full interactive desktop event loop. It is evidence about Win32 HWND lifecycle primitives only, not NSWindow behavior or AppKit parity.
 
 ### XB4-W2: logical view tree
 
