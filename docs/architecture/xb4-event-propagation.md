@@ -23,7 +23,7 @@ Probe: tests/xb4/appkit_event_propagation_probe.c.
 
 Workflow: .github/workflows/xb4-event-propagation.yml.
 
-The Windows CI job compiles with MSVC /W4 /WX /std:c11, runs deterministic assertions, and requires XB4_EVENT_PROPAGATION_PROBE_OK.
+The Windows CI job compiles with MSVC /W4 /WX /std:c11, runs deterministic assertions, and requires XB4_EVENT_PROPAGATION_PROBE_OK. The dedicated workflow passed on the current PR head in run 47026184972; compilation, execution, and artifact upload all succeeded.
 
 ## Explicit limitations
 
