@@ -50,11 +50,20 @@ Darling's debugging documentation identifies `dserver.log` under `${DARLING_PREF
 
 ## Latest hosted-run observation
 
-Workflow run [47104482018](https://github.com/shton13275-2/XcodeBridge/actions/runs/47104482018) installed the pinned CLI package closure successfully, but `darling shell uname` timed out after 180 seconds. The harness reported `runtime_start_failed`; the Mach-O fixture was not executed. The diagnostics recorded an x86_64 Ubuntu 24.04 host with kernel `7.0.0-1020-azure`, `/dev/fuse` present, and the root filesystem mounted as ext4. A `darlingserver` process remained after the timeout; the runner cleanup also found `mldr`. These observations do not establish a root cause or prove that FUSE permissions, mounts, or the hosted kernel caused the timeout.
+Workflow run [47110404131](https://github.com/shton13275-2/XcodeBridge/actions/runs/47110404131) completed successfully on GitHub-hosted Ubuntu 24.04 x86_64 (kernel `7.0.0-1018-aws`). The official Darling package archive SHA-256 check passed, and the minimal CLI package closure installed successfully.
 
-The startup harness preserves partial stdout and stderr attached to Python's `TimeoutExpired` exception. In run 47108827853, the timed-out `darling shell uname` command had partial stdout `Darwin` and partial stderr `Setting up a new Darling prefix at /home/runner/.darling`. This proves that Darwin output was produced before the client command timed out; it does not prove that the client exited cleanly or that the fixture ran. The harness now distinguishes these cases: when Darwin output is present despite a timeout, it continues to the fixture command and records that the uname command timed out. If the fixture command also times out, partial output and token presence are recorded, but the result is never marked `passed` without the expected exit code 23. Unit tests cover both cases.
+The runtime observation reported:
+- `darling_uname`: `Darwin`;
+- `darling_uname_command_timed_out`: `true`;
+- Mach-O magic: `cffaedfe`;
+- stdout: `XCODEBRIDGE_DARLING_PROBE_OK`;
+- `success_token_seen`: `true`;
+- fixture exit code: `23`, matching the expected exit code;
+- probe status: `passed`.
 
-The archive is pinned by digest because the package set is a separately published build artifact. The tested archive contains Debian package version `0.1.20260609~noble`. The selected runtime closure is `darling-core`, `darling-system`, `darling-cli`, `darling-cli-gui-common`, and `darling-cli-python2-common`. The workflow selects package files by their Debian package names, passes them to APT as explicit local paths, and fails with an inventory listing if the expected names change.
+The initial `darling shell uname` client command still did not terminate within 180 seconds, even though it emitted `Darwin`. The revised harness records this timeout but proceeds to execute the fixture. The fixture then produced the unique token and exact expected exit code. Therefore, this run demonstrates successful execution of this minimal x86_64 Darwin Mach-O CLI fixture through Darling on the tested GitHub-hosted Ubuntu runner, despite the separate `uname` client timeout.
+
+Host diagnostics recorded `/dev/fuse` present and the root filesystem mounted as ext4. A `darlingserver` process remained during post-probe diagnostics and was terminated during runner cleanup. These facts do not establish the cause of the `uname` timeout.
 
 This is an actual Darling runtime test on a GitHub-hosted Ubuntu Linux runner. It is not a WSL2 kernel test. The separate WSL2-specific host path remains available for manual execution.
 
