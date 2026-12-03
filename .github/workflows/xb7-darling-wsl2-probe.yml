@@ -1,6 +1,17 @@
 name: XB7 Darling WSL2 probe fixture
 
 on:
+  push:
+    branches:
+      - "xb7/wsl2-host-validation"
+    paths:
+      - "tests/xb7/**"
+      - "scripts/probe_darling.py"
+      - "scripts/inspect_wsl2_host.py"
+      - "tests/test_probe_darling.py"
+      - "docs/architecture/xb7-darling-wsl2-probe.md"
+      - "README.md"
+      - ".github/workflows/xb7-darling-wsl2-probe.yml"
   pull_request:
     paths:
       - "tests/xb7/**"
