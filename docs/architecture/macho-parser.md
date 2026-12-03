@@ -2,8 +2,8 @@
 
 ## Status
 
-- Stage: XB3-C/D (initial implementation)
-- Status: XB3-A/B/C parser hardening and automatic LLVM comparison validated on CI; XB3-D architecture-aware dependency inventory, FAT-slice matching, ambiguity reporting, and cycle detection implemented; 31-test Python suite passed
+- Stage: XB3-E (adversarial validation in progress)
+- Status: XB3-A/B/C parser hardening and automatic LLVM comparison validated on CI; XB3-D architecture-aware dependency inventory, FAT-slice matching, ambiguity reporting, and cycle detection implemented; XB3-E adds stricter load-command, section, FAT alignment, and parser-limit validation. XB3-E CI result pending.
 - Execution: Not supported. This component only inspects file metadata.
 - Host: Windows 11 and Linux/WSL2 (Python 3.11+)
 
@@ -119,7 +119,25 @@ PYTHONPATH=src python -m xcodebridge.dependencies ./App ./libExample.dylib --out
 
 This is an inventory of static load-command metadata, not a dyld implementation and not proof of runtime loadability. FAT input files are analyzed slice-by-slice, and architecture matching is performed independently for each source slice.
 
+
+## XB3-E: Adversarial parser validation
+
+XB3-E strengthens validation of malformed and boundary-case metadata without adding loading or execution behavior:
+
+- Load-command sizes must be at least the fixed command header size and be four-byte aligned.
+- Section alignment exponents are bounded, and section virtual-address ranges must fit within the containing segment's virtual-memory range for both 32-bit and 64-bit segment commands.
+- FAT32 and FAT64 architecture records must use a supported alignment exponent; each slice must be non-empty and its file offset must satisfy the declared alignment.
+- FAT64 architecture records must have a zero reserved field.
+- Parser resource-limit arguments are validated before parsing begins.
+
+The synthetic test suite adds cases for each condition. These checks validate structural consistency only; they do not prove complete Mach-O specification conformance or runtime loadability. CI results are recorded after the XB3-E workflow completes.
+
 ## Next steps
+
+1. Extend malformed-input coverage to duplicate or conflicting metadata commands and additional symbol/string-table edge cases.
+2. Extend XB3-D validation to cover additional FAT layouts, duplicate slices, and larger dependency graphs.
+3. Add representative real-world Mach-O samples only when their provenance and redistribution terms are clear.
+4. Keep dyld loading, relocations, chained fixups, and code execution out of this static-analysis stage.
 
 1. Expand comparison tests for additional Mach-O variants and edge cases beyond the current thin ARM64 fixture.
 2. Extend XB3-D validation to cover additional FAT layouts, duplicate slices, and larger dependency graphs.
