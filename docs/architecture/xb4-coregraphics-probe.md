@@ -2,7 +2,7 @@
 
 ## Status
 
-- Stage: Windows GDI+ and Cairo in-memory backend-candidate probes passed. The Cairo Win32 HDC integration probe's first CI attempt exposed an extra-backslash shell continuation; the follow-up attempt then exposed missing Win32 GDI linker dependencies (`CreateCompatibleDC`, `CreateDIBSection`, `SelectObject`, and related symbols). The workflow now links `gdi32` explicitly; this correction is awaiting CI validation.
+- Stage: Windows GDI+ and Cairo in-memory backend-candidate probes passed. The Cairo Win32 HDC integration probe has not passed CI yet. Run `47016303196` failed during compilation because the linker command still contained two trailing backslashes before `-lgdi32`, causing the shell to pass a literal `\\` argument to the linker. The workflow now has exactly one continuation backslash and explicitly links `gdi32`; the new commit is awaiting CI validation.
 - Branch: `xb4/coregraphics-probes`
 - Probe: `tests/xb4/coregraphics_gdiplus_backend_probe.cpp`
 - Backend: Windows GDI+ (Windows SDK, `gdiplus.lib`).
@@ -124,7 +124,7 @@ The follow-up moves beyond Cairo's in-memory image surface. It creates a Windows
 
 The required success marker is `CAIRO_WIN32_HDC_PROBE_OK`. This is a real Cairo-to-Win32-HDC surface integration test, but it is still an off-screen memory DC backed by a DIB. It does not create a visible HWND, present frames to a desktop window, test input/event handling, or validate AppKit behavior.
 
-The workflow job is `cairo-win32-hdc` in `.github/workflows/xb4-windows-api-probes.yml`. Its initial run (`47015229678`) failed before compiling the C source: the shell passed a literal backslash argument to the linker because each continued command line ended in two backslashes. The workflow now uses a single backslash at each continuation. The corrected commit must pass CI before treating this integration path as validated.
+The workflow job is `cairo-win32-hdc` in `.github/workflows/xb4-windows-api-probes.yml`. The first run (`47015229678`) failed because the shell received a literal backslash argument. A later attempt (`47015971664`) reached the linker but exposed missing Win32 GDI symbols, so `-lgdi32` was added. The subsequent run (`47016303196`) still failed at compile/link setup: inspection of its exact log showed that the `pkg-config` line still ended in two backslashes, and the linker reported `cannot find \\`. Commit `eb23ea66f401c6981e11a68fcebc2426b715e88a` now leaves exactly one continuation backslash before the explicit `-lgdi32` argument. CI validation of this latest correction is pending.
 
 ### Updated boundary
 
@@ -132,8 +132,8 @@ The workflow job is `cairo-win32-hdc` in `.github/workflows/xb4-windows-api-prob
 |---|---|
 | Cairo in-memory image surface | CI probe passed (run 47013906706) |
 | Cairo Win32 surface feature compiled into package | `CAIRO_HAS_WIN32_SURFACE=1` observed in CI |
-| Cairo surface created over a Windows HDC | New HDC probe; GDI linker fix awaiting CI |
-| Pixel readback from HDC-backed DIB after Cairo drawing | New HDC probe; CI validation pending |
+| Cairo surface created over a Windows HDC | Probe implemented; latest line-continuation fix awaiting CI |
+| Pixel readback from HDC-backed DIB after Cairo drawing | Probe implemented; CI validation pending |
 | Visible HWND presentation / desktop window | Not tested |
 | CoreGraphics API/ABI compatibility | Not implemented or established |
 
