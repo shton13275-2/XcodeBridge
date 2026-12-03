@@ -448,10 +448,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build/xb4/coregraphics
-          gcc -std=c11 -Wall -Wextra -Werror \\
-            tests/xb4/coregraphics_cairo_win32_hwnd_probe.c \\
-            -o build/xb4/coregraphics/coregraphics_cairo_win32_hwnd_probe.exe \\
-            $(pkg-config --cflags --libs cairo) \\
+          gcc -std=c11 -Wall -Wextra -Werror \
+            tests/xb4/coregraphics_cairo_win32_hwnd_probe.c \
+            -o build/xb4/coregraphics/coregraphics_cairo_win32_hwnd_probe.exe \
+            $(pkg-config --cflags --libs cairo) \
             -lgdi32 -luser32
 
       - name: Run Cairo visible HWND probe
