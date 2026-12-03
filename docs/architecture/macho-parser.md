@@ -2,8 +2,8 @@
 
 ## Status
 
-- Stage: XB3-E (adversarial validation in progress)
-- Status: XB3-A/B/C parser hardening and automatic LLVM comparison validated on CI; XB3-D architecture-aware dependency inventory, FAT-slice matching, ambiguity reporting, and cycle detection implemented; XB3-E adds stricter load-command, section, FAT alignment, and parser-limit validation; all 42 Python tests passed on GitHub Actions run 47002813227.
+- Stage: XB3-E complete; XB4 research started
+- Status: XB3-A/B/C parser hardening and automatic LLVM comparison validated on CI; XB3-D architecture-aware dependency inventory, FAT-slice matching, ambiguity reporting, and cycle detection implemented; XB3-E structural validation implemented. All 42 Python tests passed on run 47002813227, and the follow-up LLVM cross-check run 47002813122 completed successfully with supported fields matched for the thin ARM64 fixture.
 - Execution: Not supported. This component only inspects file metadata.
 - Host: Windows 11 and Linux/WSL2 (Python 3.11+)
 
@@ -133,12 +133,18 @@ XB3-E strengthens validation of malformed and boundary-case metadata without add
 
 The synthetic test suite adds cases for each condition, including 32-bit section metadata, duplicate symbol-table commands, and invalid file-size limits. The dependency-analysis fixtures were also corrected to pad dylib load-command strings to the required four-byte command boundary. GitHub Actions run 47001349945 completed successfully with 39 tests. The follow-up XB3-E expansion, including 32-bit section parsing, duplicate `LC_SYMTAB` rejection, and file-size-limit argument checks, passed all 42 tests on run 47002813227. These checks validate structural consistency only; they do not prove complete Mach-O specification conformance or runtime loadability.
 
+## XB3-E completion
+
+- Python unit tests: 42 tests passed on GitHub Actions run `47002813227`.
+- LLVM cross-check: run `47002813122` completed successfully. The job log confirms that XcodeBridge parsed the Apple Clang-generated thin ARM64 object, LLVM inspection succeeded, and all currently supported comparison fields matched.
+- Evidence artifact: [Mach-O LLVM cross-check](https://github.com/shton13275-2/XcodeBridge/actions/runs/47002813122).
+- Scope: this confirms the supported fields for one compiler-generated thin ARM64 fixture only. It is not full Mach-O conformance, universal-binary slice parity, runtime loading, or Xcode compatibility.
+
 ## Next steps
 
-1. Extend malformed-input coverage to duplicate or conflicting metadata commands and additional symbol/string-table edge cases.
-2. Extend XB3-D validation to cover additional FAT layouts, duplicate slices, and larger dependency graphs.
-3. Add representative real-world Mach-O samples only when their provenance and redistribution terms are clear.
-4. Keep dyld loading, relocations, chained fixups, and code execution out of this static-analysis stage.
+1. Begin XB4 compatibility-layer research, starting with Foundation/CoreFoundation, Objective-C runtime, CoreGraphics, and AppKit.
+2. Build a documented API and ABI compatibility matrix before selecting any implementation to integrate.
+3. Keep dyld loading, relocations, chained fixups, and code execution out of the static-analysis stage.
 
 1. Expand comparison tests for additional Mach-O variants and edge cases beyond the current thin ARM64 fixture.
 2. Extend XB3-D validation to cover additional FAT layouts, duplicate slices, and larger dependency graphs.
