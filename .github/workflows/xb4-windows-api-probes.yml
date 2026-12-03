@@ -154,51 +154,109 @@ jobs:
         with:
           arch: x64
 
-      - name: Install Swift toolchain and locate its Windows SDK
+      - name: Install official Swift 6.4.3 toolchain and configure Windows SDK
         shell: pwsh
         run: |
-          winget install --id Swift.Toolchain -e --version 6.4.3 --source winget --accept-source-agreements --accept-package-agreements
-          $swiftExe = Get-ChildItem "$env:ProgramFiles\Swift" -Filter "swift.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($null -eq $swiftExe) {
-            $swiftExe = Get-ChildItem "$env:LOCALAPPDATA\Programs\Swift" -Filter "swift.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          $ErrorActionPreference = "Stop"
+          $ProgressPreference = "SilentlyContinue"
+          $installerPath = Join-Path $env:RUNNER_TEMP "swift-6.4.3-RELEASE-windows10.exe"
+          $installerUrl = "https://download.swift.org/swift-6.4.3-release/windows10/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE-windows10.exe"
+          $expectedSha256 = "A4F1369833F77DE28DBAC998C8DEBE1C1D6044410DC6380238AE61A0D7CE5F77"
+
+          try {
+            Write-Host "Downloading the official Swift 6.4.3 Windows installer..."
+            Invoke-WebRequest -Uri $installerUrl -OutFile $installerPath
+            $actualSha256 = (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash
+            if ($actualSha256 -ne $expectedSha256) {
+              throw "Swift installer SHA256 mismatch. Expected $expectedSha256, got $actualSha256"
+            }
+            Write-Host "Official Swift installer SHA256 verified."
+
+            $process = Start-Process -FilePath $installerPath -ArgumentList @("/quiet", "/norestart") -Wait -PassThru -NoNewWindow
+            if ($process.ExitCode -notin @(0, 3010)) {
+              throw "Swift 6.4.3 installation failed with exit code $($process.ExitCode)"
+            }
+            Write-Host "Swift installer completed with exit code $($process.ExitCode)."
+          }
+          finally {
+            Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue
+          }
+
+          # The official installer normally places the toolchain below Program Files.
+          # Keep both machine-wide and per-user roots as explicit supported candidates.
+          $installRoots = @(
+            "$env:ProgramFiles\Swift",
+            "$env:LOCALAPPDATA\Programs\Swift"
+          ) | Where-Object { Test-Path -LiteralPath $_ -PathType Container }
+
+          $swiftExe = $null
+          foreach ($root in $installRoots) {
+            $candidate = Get-ChildItem -LiteralPath $root -Filter "swift.exe" -File -Recurse -ErrorAction SilentlyContinue |
+              Where-Object { $_.FullName -match "[\\/]usr[\\/]bin[\\/]swift\.exe$" } |
+              Select-Object -First 1
+            if ($candidate) {
+              $swiftExe = $candidate
+              break
+            }
           }
           if ($null -eq $swiftExe) {
-            throw "Swift executable was not found after installation"
+            throw "swift.exe was not found under the official Swift installation roots: $($installRoots -join ', ')"
           }
 
           $swiftBin = $swiftExe.Directory.FullName
-          $swiftRoot = [System.IO.Path]::GetFullPath((Join-Path $swiftBin "..\..\..\.."))
-          $sdkSearchRoot = Join-Path $swiftRoot "Platforms"
-          if (-not (Test-Path $sdkSearchRoot)) {
-            throw "Swift platform SDK directory is missing: $sdkSearchRoot"
+          $toolchainRoot = [System.IO.DirectoryInfo]$swiftExe.Directory
+          for ($i = 0; $i -lt 2; $i++) { $toolchainRoot = $toolchainRoot.Parent }
+          if ($null -eq $toolchainRoot) {
+            throw "Could not derive the installed Swift toolchain root from $($swiftExe.FullName)"
           }
+          $swiftVersionRoot = $toolchainRoot.FullName
+          $swiftInstallRoot = Split-Path (Split-Path $swiftVersionRoot -Parent) -Parent
+          $platformRoots = @(
+            (Join-Path $swiftInstallRoot "Platforms"),
+            (Join-Path (Split-Path $swiftInstallRoot -Parent) "Platforms")
+          ) | Select-Object -Unique
 
-          $sdk = Get-ChildItem -Path $sdkSearchRoot -Directory -Filter "Windows.sdk" -Recurse -ErrorAction SilentlyContinue |
-            Sort-Object FullName -Descending |
-            Select-Object -First 1
-          if ($null -eq $sdk) {
-            Get-ChildItem -Path $sdkSearchRoot -Force | Select-Object FullName
-            throw "Swift Windows.sdk was not found under $sdkSearchRoot"
+          $sdk = $null
+          foreach ($platformRoot in $platformRoots) {
+            if (-not (Test-Path -LiteralPath $platformRoot -PathType Container)) { continue }
+            $candidate = Get-ChildItem -LiteralPath $platformRoot -Directory -Filter "Windows.sdk" -Recurse -ErrorAction SilentlyContinue |
+              Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName "usr\lib\swift\windows") } |
+              Select-Object -First 1
+            if ($candidate) {
+              $sdk = $candidate
+              break
+            }
           }
-          if (-not (Test-Path (Join-Path $sdk.FullName "usr\lib\swift\windows"))) {
-            throw "Swift Windows SDK is missing its Swift standard-library directory: $($sdk.FullName)"
+          if ($null -eq $sdk) {
+            throw "A valid Swift Windows.sdk (including usr/lib/swift/windows) was not found under: $($platformRoots -join ', ')"
           }
 
           if ([string]::IsNullOrWhiteSpace($env:VCToolsInstallDir) -or
               [string]::IsNullOrWhiteSpace($env:WindowsSdkDir)) {
             throw "Visual Studio C++ tools or Windows SDK environment was not initialized"
           }
-          Get-Command cl.exe -ErrorAction Stop | Select-Object Source
-          Get-Command link.exe -ErrorAction Stop | Select-Object Source
+          $cl = Get-Command cl.exe -ErrorAction Stop
+          $link = Get-Command link.exe -ErrorAction Stop
+          $swiftc = Join-Path $swiftBin "swiftc.exe"
+          if (-not (Test-Path -LiteralPath $swiftc -PathType Leaf)) {
+            throw "swiftc.exe is missing beside swift.exe: $swiftc"
+          }
+
           & $swiftExe.FullName --version
+          Write-Host "Swift executable: $($swiftExe.FullName)"
+          Write-Host "Swift compiler: $swiftc"
+          Write-Host "Swift toolchain root: $swiftVersionRoot"
+          Write-Host "Swift install root: $swiftInstallRoot"
+          Write-Host "Swift SDKROOT: $($sdk.FullName)"
+          Write-Host "MSVC compiler: $($cl.Source)"
+          Write-Host "MSVC linker: $($link.Source)"
+          Write-Host "Visual Studio tools: $env:VCToolsInstallDir"
+          Write-Host "Windows SDK: $env:WindowsSdkDir"
 
           Add-Content -Path $env:GITHUB_PATH -Value $swiftBin
           Add-Content -Path $env:GITHUB_ENV -Value "XB4_SWIFT_BIN=$swiftBin"
+          Add-Content -Path $env:GITHUB_ENV -Value "XB4_SWIFT_TOOLCHAIN_ROOT=$swiftVersionRoot"
           Add-Content -Path $env:GITHUB_ENV -Value "SDKROOT=$($sdk.FullName)"
-          "Swift root: $swiftRoot"
-          "Swift SDKROOT: $($sdk.FullName)"
-          "Visual Studio tools: $env:VCToolsInstallDir"
-          "Windows SDK: $env:WindowsSdkDir"
 
       - name: Inspect Swift compiler target configuration
         shell: pwsh
