@@ -91,7 +91,19 @@ This is a deliberately small compatibility-model experiment. It does not impleme
 
 ### XB4-W3: input normalization
 
-Capture a small deterministic set of Win32 mouse, key, character, and focus messages. Convert only documented raw fields into a project-owned event record. Test ordering and focus routing. Defer IME, gestures, tablet, accessibility, and AppKit responder-chain claims.
+**Implemented; Windows CI validation pending.**
+
+- Probe source: `tests/xb4/appkit_input_normalization_probe.c`.
+- Workflow job: `Win32 input normalization`.
+- Creates a hidden test HWND and sends a deterministic sequence of Win32 messages directly through its window procedure; it does not depend on physical keyboard/mouse input or a visible desktop.
+- Normalizes mouse move and left-button transitions with signed client coordinates and the Shift/Control state supplied by the mouse message.
+- Normalizes key down/up with virtual-key value, scan code, repeat count, extended-key bit, previous-state bit, and transition bit.
+- Tracks Shift, Control, and Alt modifier state from the corresponding key messages. This is a small project-owned state model, not a complete Windows keyboard-state implementation.
+- Represents `WM_CHAR` / `WM_SYSCHAR` as individual UTF-16 code units, not Unicode scalar values or complete text-input sessions.
+- Records focus gain/loss and preserves event order in a bounded event log.
+- Emits `XB4_INPUT_NORMALIZATION_PROBE_OK` only when all deterministic assertions pass.
+
+The probe does not implement NSEvent, AppKit event coalescing, text services, IME, dead-key composition, Unicode text-session handling, gestures, tablet/pressure, touch, accessibility, or NSResponder dispatch. Direct `SendMessageW` calls validate the normalization function against known message fields; they do not prove real hardware input delivery or full message-loop behavior.
 
 ### Exit criteria
 

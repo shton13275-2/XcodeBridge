@@ -518,6 +518,52 @@ jobs:
           path: build/xb4/appkit
           if-no-files-found: warn
 
+  input-normalization:
+    name: Win32 input normalization
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Compile input normalization probe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb4/appkit"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $compiler = Get-Command cl.exe -ErrorAction Stop
+          $exe = Join-Path $out "appkit_input_normalization_probe.exe"
+          & $compiler.Source /nologo /W4 /WX /std:c11 /TC "tests/xb4/appkit_input_normalization_probe.c" "/Fe:$exe" /link user32.lib
+          if ($LASTEXITCODE -ne 0) { throw "Input normalization probe compilation failed: $LASTEXITCODE" }
+
+      - name: Run input normalization probe
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:GITHUB_WORKSPACE "build/xb4/appkit/appkit_input_normalization_probe.exe"
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+            throw "Input normalization probe executable was not produced: $exe"
+          }
+          $probeOutput = & $exe 2>&1
+          $probeExitCode = $LASTEXITCODE
+          $probeOutput | ForEach-Object { Write-Host $_ }
+          if ($probeExitCode -ne 0) {
+            throw "Input normalization probe failed: $probeExitCode"
+          }
+          if (($probeOutput -join "`n") -notmatch "XB4_INPUT_NORMALIZATION_PROBE_OK") {
+            throw "Input normalization success marker was not emitted"
+          }
+
+      - name: Upload input normalization evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xb4-appkit-input-normalization
+          path: build/xb4/appkit
+          if-no-files-found: warn
+
   cairo-win32-hwnd:
     name: Cairo visible HWND presentation
     runs-on: windows-latest
