@@ -41,6 +41,60 @@ def _images_for(path: Path) -> list[dict[str, Any]]:
     return records
 
 
+
+def _find_dependency_cycles(
+    images: list[dict[str, Any]], edges: list[dict[str, Any]]
+) -> list[dict[str, list[str]]]:
+    """Find cycles among confirmed exact-match edges without loading files."""
+    nodes = [image["id"] for image in images]
+    adjacency = {node: [] for node in nodes}
+    reverse = {node: [] for node in nodes}
+    for edge in edges:
+        source = edge["source"]
+        target = edge["target"]
+        if edge["resolution"] == "resolved_exact" and target in adjacency:
+            adjacency[source].append(target)
+            reverse[target].append(source)
+
+    visited: set[str] = set()
+    finish_order: list[str] = []
+    for start in nodes:
+        if start in visited:
+            continue
+        visited.add(start)
+        stack = [(start, iter(adjacency[start]))]
+        while stack:
+            node, neighbors = stack[-1]
+            try:
+                neighbor = next(neighbors)
+            except StopIteration:
+                finish_order.append(node)
+                stack.pop()
+                continue
+            if neighbor not in visited:
+                visited.add(neighbor)
+                stack.append((neighbor, iter(adjacency[neighbor])))
+
+    assigned: set[str] = set()
+    cycles: list[dict[str, list[str]]] = []
+    for start in reversed(finish_order):
+        if start in assigned:
+            continue
+        component: list[str] = []
+        pending = [start]
+        assigned.add(start)
+        while pending:
+            node = pending.pop()
+            component.append(node)
+            for neighbor in reverse[node]:
+                if neighbor not in assigned:
+                    assigned.add(neighbor)
+                    pending.append(neighbor)
+        if len(component) > 1 or start in adjacency[start]:
+            cycles.append({"images": sorted(component)})
+
+    return sorted(cycles, key=lambda cycle: cycle["images"])
+
 def analyze_files(paths: list[str | Path]) -> dict[str, Any]:
     """Inventory dependencies for the explicitly supplied files only."""
     if not paths:
@@ -124,6 +178,7 @@ def analyze_files(paths: list[str | Path]) -> dict[str, Any]:
         "files": files,
         "images": images,
         "dependencies": edges,
+        "dependency_cycles": _find_dependency_cycles(images, edges),
         "limitations": [
             "Embedded dependency paths are never opened or followed.",
             "No library is loaded and no binary code is executed.",
@@ -131,6 +186,7 @@ def analyze_files(paths: list[str | Path]) -> dict[str, Any]:
             "@rpath basename matches are candidates, not confirmed resolutions; rpath order is not evaluated.",
             "@loader_path and @executable_path are not expanded.",
             "System dependencies are classified by path prefix and are not verified on disk.",
+            "Dependency cycles include only edges resolved by exact install-name and architecture matches.",
             "This is not a dyld implementation and does not prove runtime loadability.",
         ],
     }
