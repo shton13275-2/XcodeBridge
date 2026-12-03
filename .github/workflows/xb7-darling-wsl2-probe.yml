@@ -181,6 +181,82 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+
+  windows-wsl2-experiment:
+    name: Experiment with WSL2 on GitHub-hosted Windows
+    needs: build-darwin-fixture
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Ubuntu and verify the WSL2 kernel
+        id: wsl2
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Continue"
+          $report = [ordered]@{
+            runner = "windows-2025"
+            status = "not_started"
+            wsl_status = $null
+            wsl_version = $null
+            install = $null
+            distributions_before = $null
+            distributions_after = $null
+            kernel_release = $null
+            details = @()
+          }
+
+          function Invoke-WslCapture([string[]]$Arguments) {
+            $output = & wsl.exe @Arguments 2>&1
+            $code = $LASTEXITCODE
+            return @{
+              exit_code = $code
+              output = (($output | ForEach-Object { "$_" }) -join "`n").Trim()
+            }
+          }
+
+          $report.wsl_status = Invoke-WslCapture @("--status")
+          $report.wsl_version = Invoke-WslCapture @("--version")
+          $before = Invoke-WslCapture @("--list", "--quiet")
+          $report.distributions_before = $before
+
+          if ($before.exit_code -ne 0 -or $before.output -notmatch "(?im)^\s*Ubuntu(?:\s|$)") {
+            $report.install = Invoke-WslCapture @("--install", "--distribution", "Ubuntu", "--no-launch", "--web-download")
+          } else {
+            $report.install = @{ exit_code = 0; output = "Ubuntu distribution already present; installation skipped." }
+          }
+
+          $defaultVersion = Invoke-WslCapture @("--set-default-version", "2")
+          $report.details += @{ set_default_version = $defaultVersion }
+
+          $launch = Invoke-WslCapture @("--distribution", "Ubuntu", "--user", "root", "--exec", "/bin/uname", "-r")
+          $report.kernel_release = $launch
+          $after = Invoke-WslCapture @("--list", "--verbose")
+          $report.distributions_after = $after
+
+          if ($launch.exit_code -eq 0 -and $launch.output -match "(?i)(microsoft-standard-WSL2|WSL2)") {
+            $report.status = "passed"
+          } else {
+            $report.status = "blocked_or_failed"
+            $report.details += "Ubuntu did not provide a confirmed WSL2 kernel. See captured command output; nested virtualization is not guaranteed on hosted runners."
+          }
+
+          New-Item -ItemType Directory -Force -Path "wsl2-experiment" | Out-Null
+          $report | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 "wsl2-experiment/windows-wsl2-observation.json"
+          Get-Content "wsl2-experiment/windows-wsl2-observation.json"
+          if ($report.status -ne "passed") {
+            Write-Error "WSL2 runtime was not confirmed on windows-2025."
+            exit 1
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb7-windows-wsl2-observation
+          path: wsl2-experiment/windows-wsl2-observation.json
+          if-no-files-found: warn
+          retention-days: 14
+
   python-tests:
     name: Validate the local Darling probe harness
     runs-on: ubuntu-24.04
