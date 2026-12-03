@@ -139,9 +139,39 @@ jobs:
           done
           sudo apt-get install --yes "${package_files[@]}"
       - name: Run actual Darling command-line runtime probe
+        env:
+          DSERVER_LOG_LEVEL: debug
         run: |
           set -o pipefail
           python3 scripts/probe_darling.py --macho ./fixture/darling-cli-probe | tee darling-runtime-observation.json
+      - name: Collect Darling startup diagnostics
+        if: always()
+        run: |
+          mkdir -p darling-startup-diagnostics
+          {
+            echo "=== host ==="
+            uname -a
+            echo "=== fuse device ==="
+            ls -l /dev/fuse 2>&1 || true
+            echo "=== mounts ==="
+            mount 2>&1 || true
+            echo "=== Darling processes ==="
+            ps -eo pid,ppid,stat,etime,args 2>&1 | grep -E '[d]arling|[m]ldr|[v]chroot' || true
+            echo "=== Darling prefix candidates ==="
+            find "$HOME/.darling" /root/.darling -maxdepth 5 -type f -name dserver.log -print 2>/dev/null || true
+          } | tee darling-startup-diagnostics/host-diagnostics.txt
+          for log in "$HOME/.darling/private/var/log/dserver.log" /root/.darling/private/var/log/dserver.log; do
+            if [ -f "$log" ]; then
+              cp "$log" darling-startup-diagnostics/
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb7-darling-startup-diagnostics
+          path: darling-startup-diagnostics/
+          if-no-files-found: warn
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:
