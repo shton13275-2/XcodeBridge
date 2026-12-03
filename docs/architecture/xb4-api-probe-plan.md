@@ -2,7 +2,7 @@
 
 ## Status
 
-- Stage: XB4-1 probes implemented; Windows GitHub Actions validation pending
+- Stage: XB4-1 probes implemented; first Windows GNUstep Foundation smoke test passed; Objective-C runtime, CoreBase, and Swift validation pending
 - Branch: `xb3/macho-parser`
 - Purpose: Build and run small, reproducible source/API compatibility tests on native Windows runners.
 - Non-goal: These tests do not load Apple frameworks, execute Apple-built binaries, or establish Xcode compatibility.
@@ -19,12 +19,12 @@
 
 | Probe | Source | Coverage | CI status |
 |---|---|---|---|
-| GNUstep Foundation | `tests/xb4/foundation_probe.m` | NSString UTF-8 creation/equality/length, NSArray creation/indexing, NSDictionary lookup, NSData bytes/length, NSError domain/code | Pending |
+| GNUstep Foundation | `tests/xb4/foundation_probe.m` | NSString UTF-8 creation/equality/length, NSArray creation/indexing, NSDictionary lookup, NSData bytes/length, NSError domain/code | `build-and-run` (run 47004679549) |
 | CoreBase | `tests/xb4/corefoundation_probe.c` | CFString create/read, CFArray create/count/index, CFRelease | Pending |
-| Objective-C runtime | `tests/xb4/objective_c_runtime_probe.m` | Local class lookup, selector registration, method lookup/dispatch, method metadata | Pending |
+| Objective-C runtime | `tests/xb4/objective_c_runtime_probe.m` | Local class lookup, selector registration, method lookup/dispatch, method metadata | Re-test pending; first run's combined dispatch/metadata assertion failed |
 | Swift Foundation | `tests/xb4/swift_foundation_probe.swift` | URL, Data, JSONDecoder, Locale, Calendar | Pending |
 
-These are narrow smoke tests. A passing result applies only to the tested APIs, exact toolchain versions, Windows runner architecture, and tested behavior.
+These are narrow smoke tests. A passing result applies only to the tested APIs, exact toolchain versions, Windows runner architecture, and tested behavior. In run 47004679549, the GNUstep Foundation executable printed `FOUNDATION_PROBE_OK`; the Objective-C runtime executable reached its combined dispatch/metadata assertion and failed. CoreBase was skipped because the preceding step failed. Swift installation had not yet completed when these results were recorded. The runtime test was revised to report dispatch result and selector metadata separately; that revision has not yet been validated.
 
 ## Windows CI workflow
 
@@ -68,8 +68,9 @@ A failed CI step must be investigated before assigning a final status. Do not co
 - [x] Add isolated Objective-C Foundation, CoreBase, and Objective-C runtime probe sources.
 - [x] Add a separate Swift Foundation probe.
 - [x] Add a Windows x64 GitHub Actions workflow using documented toolchain installation/build steps.
-- [ ] Run all GNUstep probes successfully or classify each failure with its exact evidence.
-- [ ] Run the Swift Foundation probe successfully or classify each failure with its exact evidence.
+- [ ] Re-run the Objective-C runtime probe with separate dispatch and selector-metadata checks.
+- [ ] Run the CoreBase probe or classify its failure with exact compiler/linker/runtime evidence.
+- [ ] Complete Swift toolchain installation, then run the Swift Foundation probe or classify its failure with exact evidence.
 - [ ] Publish per-API results without extrapolating from a single successful API.
 - [ ] Keep GUI/AppKit and CoreGraphics outside this first probe set.
 
