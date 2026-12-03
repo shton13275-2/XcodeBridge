@@ -1,0 +1,96 @@
+name: Mach-O LLVM cross-check
+
+on:
+  push:
+    branches: ["main", "xb3/**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  cross-check:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Ensure LLVM inspection tool is available
+        run: |
+          if ! command -v llvm-readobj >/dev/null 2>&1; then
+            brew install llvm
+            echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Build an Apple Clang Mach-O object
+        run: |
+          mkdir -p build/cross-check
+          xcrun --sdk macosx clang \
+            -target arm64-apple-macos13 \
+            -O0 -g -c \
+            tests/fixtures/llvm_cross_check.c \
+            -o build/cross-check/fixture.o
+          file build/cross-check/fixture.o
+          clang --version
+
+      - name: Capture XcodeBridge and LLVM metadata
+        id: compare
+        env:
+          PYTHONPATH: src
+        run: |
+          set +e
+          python scripts/compare_macho_llvm.py \
+            build/cross-check/fixture.o \
+            --llvm-readobj "$(command -v llvm-readobj)" \
+            --output build/cross-check/comparison-report.json
+          result=$?
+          echo "comparison_exit_code=$result" >> "$GITHUB_OUTPUT"
+          if [ -f build/cross-check/comparison-report.json ]; then
+            cat build/cross-check/comparison-report.json
+          else
+            echo "Comparison report was not created."
+          fi
+          exit 0
+
+      - name: Upload comparison evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macho-llvm-cross-check
+          path: |
+            build/cross-check/fixture.o
+            build/cross-check/comparison-report.json
+          if-no-files-found: error
+
+      - name: Require successful parser and LLVM inspection
+        if: always()
+        env:
+          PYTHONPATH: src
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          report_path = Path("build/cross-check/comparison-report.json")
+          if not report_path.is_file():
+              raise SystemExit("comparison report is missing")
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+          parser = report["xcodebridge_parser"]
+          llvm = report["llvm_readobj"]["inspection"]
+          if parser["status"] != "success":
+              raise SystemExit(f"XcodeBridge parser failed: {parser.get('error')}")
+          if llvm.get("returncode") != 0:
+              raise SystemExit(
+                  "llvm-readobj failed: "
+                  + str(llvm.get("error") or llvm.get("stderr") or llvm.get("returncode"))
+              )
+          comparison = report.get("field_comparison", {})
+          if comparison.get("status") != "matched":
+              print(json.dumps(comparison, indent=2))
+              raise SystemExit(
+                  "Automatic Mach-O field comparison did not fully match: "
+                  + str(comparison.get("status"))
+              )
+          print("XcodeBridge and LLVM metadata fields matched for the thin ARM64 fixture.")
+          PY

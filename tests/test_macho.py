@@ -1,0 +1,213 @@
+import struct
+import unittest
+
+from xcodebridge.macho import MachOParseError, parse_file, parse_macho
+
+
+def thin64(commands=b"", ncmds=0, cpu_type=0x01000007, cpu_subtype=3):
+    header = struct.pack("<IiiIIIII", 0xFEEDFACF, cpu_type, cpu_subtype, 2, ncmds, len(commands), 0, 0)
+    return header + commands
+
+
+class MachOParserTests(unittest.TestCase):
+    def test_minimal_64_bit_image(self):
+        parsed = parse_macho(thin64())
+        self.assertEqual(parsed.format, "thin")
+        self.assertEqual(parsed.slices[0].image.format, "Mach-O 64-bit")
+        self.assertEqual(parsed.slices[0].image.endian, "little")
+        self.assertEqual(parsed.slices[0].image.file_type_name, "MH_EXECUTE")
+
+    def test_dylib_dependency(self):
+        path = b"/usr/lib/libSystem.B.dylib\0"
+        command_size = (24 + len(path) + 3) & ~3
+        command = struct.pack("<IIIIII", 0xC, command_size, 24, 0, 0, 0) + path + b"\0" * (command_size - 24 - len(path))
+        parsed = parse_macho(thin64(command, 1))
+        self.assertEqual(parsed.slices[0].image.dylibs, ["/usr/lib/libSystem.B.dylib"])
+        self.assertEqual(parsed.slices[0].image.commands[0].name, "LC_LOAD_DYLIB")
+
+    def test_bad_load_command_size_is_rejected(self):
+        command = struct.pack("<II", 0x1B, 4)
+        with self.assertRaises(MachOParseError):
+            parse_macho(thin64(command, 1))
+
+    def test_command_area_mismatch_is_rejected(self):
+        command = struct.pack("<II", 0x1B, 8)
+        data = thin64(command, 1)[:-1]
+        with self.assertRaises(MachOParseError):
+            parse_macho(data)
+
+    def test_fat32_image(self):
+        inner = thin64()
+        table_end = 8 + 20
+        fat_header = struct.pack(">II", 0xCAFEBABE, 1)
+        arch = struct.pack(">iiIII", 0x01000007, 3, table_end, len(inner), 0)
+        parsed = parse_macho(fat_header + arch + inner)
+        self.assertEqual(parsed.format, "fat32")
+        self.assertEqual(len(parsed.slices), 1)
+        self.assertEqual(parsed.slices[0].image.format, "Mach-O 64-bit")
+
+    def test_fat_metadata_mismatch_is_rejected(self):
+        inner = thin64()
+        table_end = 28
+        fat_header = struct.pack(">II", 0xCAFEBABE, 1)
+        arch = struct.pack(">iiIII", 12, 0, table_end, len(inner), 0)
+        with self.assertRaises(MachOParseError):
+            parse_macho(fat_header + arch + inner)
+
+    def test_minimal_32_bit_big_endian_image(self):
+        header = struct.pack(">IiiIIII", 0xFEEDFACE, 7, 3, 2, 0, 0, 0)
+        parsed = parse_macho(header)
+        image = parsed.slices[0].image
+        self.assertEqual(image.format, "Mach-O 32-bit")
+        self.assertEqual(image.endian, "big")
+
+    def test_fat64_image(self):
+        inner = thin64()
+        table_end = 8 + 32
+        fat_header = struct.pack(">II", 0xCAFEBABF, 1)
+        arch = struct.pack(">iiQQII", 0x01000007, 3, table_end, len(inner), 0, 0)
+        parsed = parse_macho(fat_header + arch + inner)
+        self.assertEqual(parsed.format, "fat64")
+        self.assertEqual(len(parsed.slices), 1)
+
+    def test_invalid_dylib_name_offset_is_rejected(self):
+        path = b"/usr/lib/libSystem.B.dylib\\0"
+        command_size = 24 + len(path)
+        command = struct.pack("<IIIIII", 0xC, command_size, 8, 0, 0, 0) + path
+        with self.assertRaises(MachOParseError):
+            parse_macho(thin64(command, 1))
+
+    def test_invalid_rpath_offset_is_rejected(self):
+        command = struct.pack("<III", 0x8000001C, 13, 8) + b"\\0"
+        with self.assertRaises(MachOParseError):
+            parse_macho(thin64(command, 1))
+
+    def test_unknown_file_is_rejected(self):
+        with self.assertRaises(MachOParseError):
+            parse_macho(b"not a Mach-O file")
+
+    def test_symbol_table_is_parsed(self):
+        symbol_offset = 56
+        string_offset = symbol_offset + 16
+        strings = b"\0_test_symbol\0"
+        command = struct.pack("<IIIIII", 0x2, 24, symbol_offset, 1, string_offset, len(strings))
+        symbol = struct.pack("<IBBHQ", 1, 0x0F, 1, 0, 0x1234)
+        parsed = parse_macho(thin64(command, 1) + symbol + strings)
+        self.assertEqual(len(parsed.slices[0].image.symbols), 1)
+        self.assertEqual(parsed.slices[0].image.symbols[0].name, "_test_symbol")
+        self.assertEqual(parsed.slices[0].image.symbols[0].value, 0x1234)
+
+    def test_invalid_symbol_string_index_is_rejected(self):
+        symbol_offset = 56
+        string_offset = symbol_offset + 16
+        strings = b"\\0x\\0"
+        command = struct.pack("<IIIIII", 0x2, 24, symbol_offset, 1, string_offset, len(strings))
+        symbol = struct.pack("<IBBHQ", 99, 0x0F, 1, 0, 0x1234)
+        with self.assertRaises(MachOParseError):
+            parse_macho(thin64(command, 1) + symbol + strings)
+
+    def test_64_bit_section_metadata_is_parsed(self):
+        section = struct.pack("<16s16sQQIIIIIIII", b"__text", b"__TEXT", 0x1000, 4, 184, 2, 0, 0, 0x80000400, 0, 0, 0)
+        segment_header = struct.pack("<II16sQQQQIIII", 0x19, 152, b"__TEXT", 0x1000, 4, 184, 4, 7, 5, 1, 0)
+        command = segment_header + section
+        parsed = parse_macho(thin64(command, 1) + b"CODE")
+        parsed_section = parsed.slices[0].image.segments[0].sections[0]
+        self.assertEqual(parsed_section.name, "__text")
+        self.assertEqual(parsed_section.segment_name, "__TEXT")
+        self.assertEqual(parsed_section.file_offset, 184)
+
+    def test_section_range_outside_containing_segment_is_rejected(self):
+        section = struct.pack("<16s16sQQIIIIIIII", b"__text", b"__TEXT", 0x1000, 4, 188, 2, 0, 0, 0x80000400, 0, 0, 0)
+        segment_header = struct.pack("<II16sQQQQIIII", 0x19, 152, b"__TEXT", 0x1000, 8, 184, 4, 7, 5, 1, 0)
+        command = segment_header + section
+        with self.assertRaises(MachOParseError):
+            parse_macho(thin64(command, 1) + b"CODEMORE")
+
+    def test_fat_slices_must_not_overlap(self):
+        inner = thin64()
+        table_end = 8 + 2 * 20
+        fat_header = struct.pack(">II", 0xCAFEBABE, 2)
+        arch = struct.pack(">iiIII", 0x01000007, 3, table_end, len(inner), 0)
+        with self.assertRaises(MachOParseError):
+            parse_macho(fat_header + arch + arch + inner)
+
+    def test_load_command_size_must_be_four_byte_aligned(self):
+        command = struct.pack("<II", 0x1B, 9) + b"x"
+        with self.assertRaises(MachOParseError):
+            parse_macho(thin64(command, 1))
+
+    def test_fat_alignment_exponent_is_bounded(self):
+        inner = thin64()
+        table_end = 28
+        fat_header = struct.pack(">II", 0xCAFEBABE, 1)
+        arch = struct.pack(">iiIII", 0x01000007, 3, table_end, len(inner), 32)
+        with self.assertRaises(MachOParseError):
+            parse_macho(fat_header + arch + inner)
+
+    def test_fat_slice_offset_must_match_declared_alignment(self):
+        inner = thin64()
+        table_end = 28
+        fat_header = struct.pack(">II", 0xCAFEBABE, 1)
+        arch = struct.pack(">iiIII", 0x01000007, 3, table_end, len(inner), 3)
+        with self.assertRaises(MachOParseError):
+            parse_macho(fat_header + arch + inner)
+
+    def test_empty_fat_slice_is_rejected(self):
+        table_end = 28
+        fat_header = struct.pack(">II", 0xCAFEBABE, 1)
+        arch = struct.pack(">iiIII", 0x01000007, 3, table_end, 0, 0)
+        with self.assertRaises(MachOParseError):
+            parse_macho(fat_header + arch)
+
+    def test_fat64_reserved_field_must_be_zero(self):
+        inner = thin64()
+        table_end = 40
+        fat_header = struct.pack(">II", 0xCAFEBABF, 1)
+        arch = struct.pack(">iiQQII", 0x01000007, 3, table_end, len(inner), 0, 1)
+        with self.assertRaises(MachOParseError):
+            parse_macho(fat_header + arch + inner)
+
+    def test_section_virtual_range_must_fit_segment(self):
+        section = struct.pack("<16s16sQQIIIIIIII", b"__text", b"__TEXT", 0x1004, 1, 184, 2, 0, 0, 0x80000400, 0, 0, 0)
+        segment_header = struct.pack("<II16sQQQQIIII", 0x19, 152, b"__TEXT", 0x1000, 4, 184, 4, 7, 5, 1, 0)
+        command = segment_header + section
+        with self.assertRaises(MachOParseError):
+            parse_macho(thin64(command, 1) + b"CODE")
+
+    def test_section_alignment_exponent_is_bounded(self):
+        section = struct.pack("<16s16sQQIIIIIIII", b"__text", b"__TEXT", 0x1000, 4, 184, 32, 0, 0, 0x80000400, 0, 0, 0)
+        segment_header = struct.pack("<II16sQQQQIIII", 0x19, 152, b"__TEXT", 0x1000, 4, 184, 4, 7, 5, 1, 0)
+        command = segment_header + section
+        with self.assertRaises(MachOParseError):
+            parse_macho(thin64(command, 1) + b"CODE")
+
+    def test_parser_limits_are_validated(self):
+        with self.assertRaises(ValueError):
+            parse_macho(thin64(), max_commands=-1)
+        with self.assertRaises(ValueError):
+            parse_macho(thin64(), max_architectures=0)
+
+    def test_32_bit_section_metadata_is_parsed(self):
+        section = struct.pack("<16s16sIIIIIIIII", b"__text", b"__TEXT", 0x1000, 4, 152, 2, 0, 0, 0x80000400, 0, 0)
+        segment_header = struct.pack("<II16sIIIIIIII", 0x1, 124, b"__TEXT", 0x1000, 4, 152, 4, 7, 5, 1, 0)
+        command = segment_header + section
+        header = struct.pack("<IiiIIII", 0xFEEDFACE, 7, 3, 2, 1, len(command), 0)
+        parsed = parse_macho(header + command + b"CODE")
+        parsed_section = parsed.slices[0].image.segments[0].sections[0]
+        self.assertEqual(parsed_section.name, "__text")
+        self.assertEqual(parsed_section.address, 0x1000)
+
+    def test_duplicate_symbol_table_commands_are_rejected(self):
+        command = struct.pack("<IIIIII", 0x2, 24, 56, 0, 56, 0)
+        with self.assertRaises(MachOParseError):
+            parse_macho(thin64(command + command, 2))
+
+    def test_parse_file_rejects_invalid_size_limit(self):
+        with self.assertRaises(ValueError):
+            parse_file("path-does-not-need-to-exist", max_file_size=-1)
+        with self.assertRaises(ValueError):
+            parse_file("path-does-not-need-to-exist", max_file_size=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

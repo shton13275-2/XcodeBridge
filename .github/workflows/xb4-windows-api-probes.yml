@@ -1,0 +1,468 @@
+name: XB4 Windows API probes
+
+on:
+  push:
+    branches: ["xb3/**", "xb4/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gnustep-objective-c:
+    name: GNUstep Foundation, CoreBase and Objective-C runtime
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Locate Visual Studio LLVM/Clang
+        shell: pwsh
+        run: |
+          $clang = Get-Command clang-cl.exe -ErrorAction Stop
+          $clangBin = Split-Path $clang.Source -Parent
+          Add-Content -Path $env:GITHUB_PATH -Value $clangBin
+          & $clang.Source --version
+
+      - name: Download pinned GNUstep MSVC toolchain release
+        shell: pwsh
+        run: |
+          $tag = "release-20250219"
+          $releaseUrl = "https://api.github.com/repos/gnustep/tools-windows-msvc/releases/tags/$tag"
+          $release = Invoke-RestMethod -Headers @{ "User-Agent" = "XcodeBridge-CI" } -Uri $releaseUrl
+          $asset = $release.assets | Where-Object { $_.name -eq "GNUstep-Windows-MSVC-x64-Release.zip" } | Select-Object -First 1
+          if ($null -eq $asset) {
+            throw "Pinned GNUstep x64 asset was not found in release $tag"
+          }
+          New-Item -ItemType Directory -Force -Path C:\GNUstep | Out-Null
+          $archive = Join-Path $env:RUNNER_TEMP "GNUstep-Windows-MSVC-x64-Release.zip"
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $archive
+          Expand-Archive -Path $archive -DestinationPath C:\GNUstep -Force
+          $foundationHeader = Get-ChildItem -Path C:\GNUstep -Filter "Foundation.h" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          $baseLibrary = Get-ChildItem -Path C:\GNUstep -Filter "gnustep-base.lib" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($null -eq $foundationHeader -or $null -eq $baseLibrary) {
+            Get-ChildItem -Path C:\GNUstep -Recurse -ErrorAction SilentlyContinue | Select-Object -First 40 -ExpandProperty FullName
+            throw "GNUstep Foundation.h or gnustep-base.lib was not found in the extracted archive"
+          }
+          $include = $foundationHeader.Directory.Parent.FullName
+          $lib = $baseLibrary.Directory.FullName
+          $toolchain = Split-Path $lib -Parent
+          $bin = Join-Path $toolchain "bin"
+          if (-not (Test-Path (Join-Path $lib "gnustep-corebase.lib"))) {
+            throw "GNUstep CoreBase import library was not found in $lib"
+          }
+          "GNUstep release tag: $tag" | Tee-Object -FilePath "$env:GITHUB_WORKSPACE\xb4-toolchain-version.txt"
+          "Release commit: $($release.target_commitish)" | Tee-Object -FilePath "$env:GITHUB_WORKSPACE\xb4-toolchain-version.txt" -Append
+          "Asset: $($asset.name)" | Tee-Object -FilePath "$env:GITHUB_WORKSPACE\xb4-toolchain-version.txt" -Append
+          Get-ChildItem (Join-Path $toolchain "bin") -Filter "*.dll" | Select-Object -First 5 | ForEach-Object { $_.Name }
+          Add-Content -Path $env:GITHUB_ENV -Value "XB4_GNUSTEP_ROOT=$toolchain"
+          Add-Content -Path $env:GITHUB_ENV -Value "XB4_GNUSTEP_INCLUDE=$include"
+          Add-Content -Path $env:GITHUB_ENV -Value "XB4_GNUSTEP_LIB=$lib"
+
+      - name: Compile and run Foundation and Objective-C runtime probes
+        shell: pwsh
+        run: |
+          $root = $env:XB4_GNUSTEP_ROOT
+          $include = $env:XB4_GNUSTEP_INCLUDE
+          $lib = $env:XB4_GNUSTEP_LIB
+          $bin = Join-Path $root "bin"
+          $out = Join-Path $env:GITHUB_WORKSPACE "build\xb4\gnustep"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $env:PATH = "$bin;$env:PATH"
+
+          $objcFlags = @(
+            "-I", $include,
+            "-fobjc-runtime=gnustep-2.0",
+            "-Xclang", "-fexceptions",
+            "-Xclang", "-fobjc-exceptions",
+            "-fblocks",
+            "-Xclang", "-fobjc-arc",
+            "-DGNUSTEP",
+            "-DGNUSTEP_WITH_DLL",
+            "-DGNUSTEP_RUNTIME=1",
+            "-D_NONFRAGILE_ABI=1",
+            "-D_NATIVE_OBJC_EXCEPTIONS",
+            "/MD"
+          )
+
+          & clang-cl @objcFlags "/c" "tests/xb4/foundation_probe.m" "/Fo:$out\foundation_probe.obj"
+          if ($LASTEXITCODE -ne 0) { throw "Foundation probe compilation failed: $LASTEXITCODE" }
+          & clang-cl "$out\foundation_probe.obj" "gnustep-base.lib" "objc.lib" "dispatch.lib" "-fuse-ld=lld" "/MD" "/Fe:$out\foundation_probe.exe" "/link" "/LIBPATH:$lib"
+          if ($LASTEXITCODE -ne 0) { throw "Foundation probe link failed: $LASTEXITCODE" }
+
+          & clang-cl @objcFlags "/c" "tests/xb4/objective_c_runtime_probe.m" "/Fo:$out\objective_c_runtime_probe.obj"
+          if ($LASTEXITCODE -ne 0) { throw "Objective-C runtime probe compilation failed: $LASTEXITCODE" }
+          & clang-cl "$out\objective_c_runtime_probe.obj" "gnustep-base.lib" "objc.lib" "dispatch.lib" "-fuse-ld=lld" "/MD" "/Fe:$out\objective_c_runtime_probe.exe" "/link" "/LIBPATH:$lib"
+          if ($LASTEXITCODE -ne 0) { throw "Objective-C runtime probe link failed: $LASTEXITCODE" }
+
+          Copy-Item (Join-Path $bin "*.dll") -Destination $out -Force
+          Push-Location $out
+          try {
+            & ".\foundation_probe.exe"
+            if ($LASTEXITCODE -ne 0) { throw "Foundation probe runtime failed: $LASTEXITCODE" }
+            & ".\objective_c_runtime_probe.exe"
+            if ($LASTEXITCODE -ne 0) { throw "Objective-C runtime probe runtime failed: $LASTEXITCODE" }
+          } finally {
+            Pop-Location
+          }
+
+      - name: Compile and run CoreBase API probe
+        shell: pwsh
+        run: |
+          $root = $env:XB4_GNUSTEP_ROOT
+          $include = Join-Path $root "include"
+          $lib = Join-Path $root "lib"
+          $bin = Join-Path $root "bin"
+          $out = Join-Path $env:GITHUB_WORKSPACE "build\xb4\gnustep"
+          $env:PATH = "$bin;$env:PATH"
+
+          & clang-cl "-I" $include "/MD" "/c" "tests/xb4/corefoundation_probe.c" "/Fo:$out\corefoundation_probe.obj"
+          if ($LASTEXITCODE -ne 0) { throw "CoreBase probe compilation failed: $LASTEXITCODE" }
+          & clang-cl "$out\corefoundation_probe.obj" "gnustep-corebase.lib" "gnustep-base.lib" "objc.lib" "dispatch.lib" "-fuse-ld=lld" "/MD" "/Fe:$out\corefoundation_probe.exe" "/link" "/LIBPATH:$lib"
+          if ($LASTEXITCODE -ne 0) { throw "CoreBase probe link failed: $LASTEXITCODE" }
+          Push-Location $out
+          try {
+            & ".\corefoundation_probe.exe"
+            if ($LASTEXITCODE -ne 0) { throw "CoreBase probe runtime failed: $LASTEXITCODE" }
+          } finally {
+            Pop-Location
+          }
+
+      - name: Upload GNUstep probe evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xb4-gnustep-windows-probes
+          path: |
+            xb4-toolchain-version.txt
+            build/xb4/gnustep
+          if-no-files-found: warn
+
+  swift-foundation:
+    name: Swift Foundation on Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Swift's Windows compiler requires the Visual Studio C++ toolchain
+      # and Windows SDK to be initialized in the job environment.
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install official Swift 6.4.3 toolchain and configure Windows SDK
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ProgressPreference = "SilentlyContinue"
+          $installerPath = Join-Path $env:RUNNER_TEMP "swift-6.4.3-RELEASE-windows10.exe"
+          $installerUrl = "https://download.swift.org/swift-6.4.3-release/windows10/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE-windows10.exe"
+          $expectedSha256 = "A4F1369833F77DE28DBAC998C8DEBE1C1D6044410DC6380238AE61A0D7CE5F77"
+
+          try {
+            Write-Host "Downloading the official Swift 6.4.3 Windows installer..."
+            Invoke-WebRequest -Uri $installerUrl -OutFile $installerPath
+            $actualSha256 = (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash
+            if ($actualSha256 -ne $expectedSha256) {
+              throw "Swift installer SHA256 mismatch. Expected $expectedSha256, got $actualSha256"
+            }
+            Write-Host "Official Swift installer SHA256 verified."
+
+            $process = Start-Process -FilePath $installerPath -ArgumentList @("/quiet", "/norestart") -Wait -PassThru -NoNewWindow
+            if ($process.ExitCode -notin @(0, 3010)) {
+              throw "Swift 6.4.3 installation failed with exit code $($process.ExitCode)"
+            }
+            Write-Host "Swift installer completed with exit code $($process.ExitCode)."
+          }
+          finally {
+            Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue
+          }
+
+          # The official installer normally places the toolchain below Program Files.
+          # Keep both machine-wide and per-user roots as explicit supported candidates.
+          $installRoots = @(
+            "$env:ProgramFiles\Swift",
+            "$env:LOCALAPPDATA\Programs\Swift"
+          ) | Where-Object { Test-Path -LiteralPath $_ -PathType Container }
+
+          $swiftExe = $null
+          foreach ($root in $installRoots) {
+            $candidate = Get-ChildItem -LiteralPath $root -Filter "swift.exe" -File -Recurse -ErrorAction SilentlyContinue |
+              Where-Object { $_.FullName -match "[\\/]usr[\\/]bin[\\/]swift\.exe$" } |
+              Select-Object -First 1
+            if ($candidate) {
+              $swiftExe = $candidate
+              break
+            }
+          }
+          if ($null -eq $swiftExe) {
+            throw "swift.exe was not found under the official Swift installation roots: $($installRoots -join ', ')"
+          }
+
+          $swiftBin = $swiftExe.Directory.FullName
+          $toolchainRoot = [System.IO.DirectoryInfo]$swiftExe.Directory
+          for ($i = 0; $i -lt 2; $i++) { $toolchainRoot = $toolchainRoot.Parent }
+          if ($null -eq $toolchainRoot) {
+            throw "Could not derive the installed Swift toolchain root from $($swiftExe.FullName)"
+          }
+          $swiftVersionRoot = $toolchainRoot.FullName
+          $swiftInstallRoot = Split-Path (Split-Path $swiftVersionRoot -Parent) -Parent
+          $platformRoots = @(
+            (Join-Path $swiftInstallRoot "Platforms"),
+            (Join-Path (Split-Path $swiftInstallRoot -Parent) "Platforms")
+          ) | Select-Object -Unique
+
+          $sdk = $null
+          foreach ($platformRoot in $platformRoots) {
+            if (-not (Test-Path -LiteralPath $platformRoot -PathType Container)) { continue }
+            $candidate = Get-ChildItem -LiteralPath $platformRoot -Directory -Filter "Windows.sdk" -Recurse -ErrorAction SilentlyContinue |
+              Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName "usr\lib\swift\windows") } |
+              Select-Object -First 1
+            if ($candidate) {
+              $sdk = $candidate
+              break
+            }
+          }
+          if ($null -eq $sdk) {
+            throw "A valid Swift Windows.sdk (including usr/lib/swift/windows) was not found under: $($platformRoots -join ', ')"
+          }
+
+          if ([string]::IsNullOrWhiteSpace($env:VCToolsInstallDir) -or
+              [string]::IsNullOrWhiteSpace($env:WindowsSdkDir)) {
+            throw "Visual Studio C++ tools or Windows SDK environment was not initialized"
+          }
+          $cl = Get-Command cl.exe -ErrorAction Stop
+          $link = Get-Command link.exe -ErrorAction Stop
+          $swiftc = Join-Path $swiftBin "swiftc.exe"
+          if (-not (Test-Path -LiteralPath $swiftc -PathType Leaf)) {
+            throw "swiftc.exe is missing beside swift.exe: $swiftc"
+          }
+
+          & $swiftExe.FullName --version
+          Write-Host "Swift executable: $($swiftExe.FullName)"
+          Write-Host "Swift compiler: $swiftc"
+          Write-Host "Swift toolchain root: $swiftVersionRoot"
+          Write-Host "Swift install root: $swiftInstallRoot"
+          Write-Host "Swift SDKROOT: $($sdk.FullName)"
+          Write-Host "MSVC compiler: $($cl.Source)"
+          Write-Host "MSVC linker: $($link.Source)"
+          Write-Host "Visual Studio tools: $env:VCToolsInstallDir"
+          Write-Host "Windows SDK: $env:WindowsSdkDir"
+
+          Add-Content -Path $env:GITHUB_PATH -Value $swiftBin
+          Add-Content -Path $env:GITHUB_ENV -Value "XB4_SWIFT_BIN=$swiftBin"
+          Add-Content -Path $env:GITHUB_ENV -Value "XB4_SWIFT_TOOLCHAIN_ROOT=$swiftVersionRoot"
+          Add-Content -Path $env:GITHUB_ENV -Value "SDKROOT=$($sdk.FullName)"
+
+      - name: Inspect Swift compiler target configuration
+        shell: pwsh
+        run: |
+          $swiftc = Join-Path $env:XB4_SWIFT_BIN "swiftc.exe"
+          Write-Host "SDKROOT=$env:SDKROOT"
+          & $swiftc -print-target-info
+          if ($LASTEXITCODE -ne 0) { throw "swiftc -print-target-info failed: $LASTEXITCODE" }
+
+      - name: Compile and run Swift Foundation probe
+        shell: pwsh
+        run: |
+          $swiftc = Join-Path $env:XB4_SWIFT_BIN "swiftc.exe"
+          $out = Join-Path $env:GITHUB_WORKSPACE "build\xb4\swift"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+
+          # Use the runtime DLL directories reported by this exact compiler install.
+          $targetInfoText = (& $swiftc -print-target-info | Out-String)
+          if ($LASTEXITCODE -ne 0) { throw "swiftc -print-target-info failed: $LASTEXITCODE" }
+          $targetInfo = $targetInfoText | ConvertFrom-Json
+          $reportedRuntimePaths = @($targetInfo.paths.runtimeLibraryPaths | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+          if ($reportedRuntimePaths.Count -eq 0) {
+            throw "Swift compiler did not report runtimeLibraryPaths"
+          }
+
+          # swiftc -print-target-info may include a conventional runtime directory
+          # that is not installed by this Windows toolchain package. Keep only
+          # directories that actually exist; do not fail before compiling merely
+          # because an optional reported path is absent.
+          $runtimePaths = @(
+            foreach ($runtimePath in $reportedRuntimePaths) {
+              if (Test-Path -LiteralPath $runtimePath -PathType Container) {
+                Write-Host "Using Swift runtime directory: $runtimePath"
+                $runtimePath
+              } else {
+                Write-Host "Skipping absent Swift runtime directory reported by compiler: $runtimePath"
+              }
+            }
+          ) | Select-Object -Unique
+
+          if ($runtimePaths.Count -eq 0) {
+            throw "None of the compiler-reported Swift runtime directories exist: $($reportedRuntimePaths -join '; ')"
+          }
+
+          foreach ($runtimePath in $runtimePaths) {
+            Add-Content -Path $env:GITHUB_PATH -Value $runtimePath
+          }
+          $env:PATH = (($runtimePaths -join ";") + ";" + $env:PATH)
+
+          & $swiftc -sdk $env:SDKROOT -v "tests/xb4/swift_foundation_probe.swift" -o "$out\swift_foundation_probe.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Swift Foundation probe compilation failed: $LASTEXITCODE" }
+
+          $dumpbin = Get-Command dumpbin.exe -ErrorAction Stop
+          & $dumpbin.Source /dependents "$out\swift_foundation_probe.exe"
+          if ($LASTEXITCODE -ne 0) { throw "dumpbin dependency inspection failed: $LASTEXITCODE" }
+
+          Write-Host "Swift runtime DLL inventory:"
+          foreach ($runtimePath in $runtimePaths) {
+            Get-ChildItem -Path $runtimePath -Filter "*.dll" -File -ErrorAction SilentlyContinue |
+              Select-Object -ExpandProperty Name |
+              Sort-Object -Unique
+          }
+
+          & "$out\swift_foundation_probe.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Swift Foundation probe runtime failed: $LASTEXITCODE" }
+
+      - name: Upload Swift probe evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xb4-swift-windows-probe
+          path: build/xb4/swift
+          if-no-files-found: warn
+
+  coregraphics-gdiplus:
+    name: Windows GDI+ 2D backend candidate
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Compile Windows GDI+ backend candidate probe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $out = Join-Path (Join-Path (Join-Path $env:GITHUB_WORKSPACE "build") "xb4") "coregraphics"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $compiler = Get-Command cl.exe -ErrorAction Stop
+          Write-Host "MSVC compiler: $($compiler.Source)"
+          $exe = Join-Path $out "coregraphics_gdiplus_backend_probe.exe"
+          & $compiler.Source /nologo /EHsc /std:c++17 /W4 "tests/xb4/coregraphics_gdiplus_backend_probe.cpp" "/Fe:$exe" /link gdiplus.lib
+          if ($LASTEXITCODE -ne 0) { throw "GDI+ backend candidate compilation/link failed: $LASTEXITCODE" }
+
+      - name: Run GDI+ backend candidate probe
+        shell: pwsh
+        run: |
+          $out = Join-Path (Join-Path (Join-Path $env:GITHUB_WORKSPACE "build") "xb4") "coregraphics"
+          $exe = Join-Path $out "coregraphics_gdiplus_backend_probe.exe"
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+            throw "GDI+ backend candidate executable was not produced: $exe"
+          }
+          $probeOutput = & $exe 2>&1
+          $probeExitCode = $LASTEXITCODE
+          $probeOutput | ForEach-Object { Write-Host $_ }
+          if ($probeExitCode -ne 0) {
+            throw "GDI+ backend candidate runtime failed: $probeExitCode"
+          }
+          if (($probeOutput -join "`n") -notmatch "GDI_PLUS_BACKEND_PROBE_OK") {
+            throw "GDI+ backend candidate success marker was not emitted"
+          }
+
+      - name: Upload GDI+ probe evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xb4-coregraphics-gdiplus-windows
+          path: build/xb4/coregraphics
+          if-no-files-found: warn
+
+  cairo-windows:
+    name: Cairo Windows 2D backend candidate
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cairo
+            mingw-w64-ucrt-x86_64-pkgconf
+
+      - uses: actions/checkout@v4
+
+      - name: Inspect Cairo package and Win32 backend
+        run: |
+          set -euo pipefail
+          pkg-config --modversion cairo
+          pkg-config --cflags --libs cairo
+          grep -E '^#define CAIRO_HAS_WIN32_SURFACE 1' /ucrt64/include/cairo/cairo-features.h
+
+      - name: Compile Cairo backend candidate probe
+        run: |
+          set -euo pipefail
+          mkdir -p build/xb4/coregraphics
+          gcc -std=c11 -Wall -Wextra -Werror \
+            tests/xb4/coregraphics_cairo_backend_probe.c \
+            -o build/xb4/coregraphics/coregraphics_cairo_backend_probe.exe \
+            $(pkg-config --cflags --libs cairo)\
+
+      - name: Run Cairo backend candidate probe
+        run: |
+          set -euo pipefail
+          ./build/xb4/coregraphics/coregraphics_cairo_backend_probe.exe
+
+      - name: Upload Cairo probe evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xb4-coregraphics-cairo-windows
+          path: build/xb4/coregraphics
+          if-no-files-found: warn
+
+  cairo-win32-hdc:
+    name: Cairo Win32 HDC surface integration
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cairo
+            mingw-w64-ucrt-x86_64-pkgconf
+
+      - uses: actions/checkout@v4
+
+      - name: Compile Cairo Win32 HDC surface probe
+        run: |
+          set -euo pipefail
+          mkdir -p build/xb4/coregraphics
+          gcc -std=c11 -Wall -Wextra -Werror \
+            tests/xb4/coregraphics_cairo_win32_hdc_probe.c \
+            -o build/xb4/coregraphics/coregraphics_cairo_win32_hdc_probe.exe \
+            $(pkg-config --cflags --libs cairo) \
+            -lgdi32
+
+      - name: Run Cairo Win32 HDC surface probe
+        run: |
+          set -euo pipefail
+          ./build/xb4/coregraphics/coregraphics_cairo_win32_hdc_probe.exe
+
+      - name: Upload Cairo Win32 HDC evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xb4-coregraphics-cairo-win32-hdc
+          path: build/xb4/coregraphics
+          if-no-files-found: warn
