@@ -118,3 +118,15 @@ The automated unit tests cover WSL2 marker detection, WSL1 non-classification, a
 ## Evidence boundary
 
 The Ubuntu runtime job validates the official package installation and actual command-line execution on that Linux runner. It does not establish that the same result has been reproduced under WSL2 until the local WSL2 probe is run. Darling's published known-working list includes Xcode command-line tools, but this fixture does not test those tools.
+
+## XB7-3a: GitHub-hosted Windows WSL2 experiment
+
+A separate diagnostic job runs on `windows-2025`. The current Windows 2025 runner image documents WSL version 2 software as installed, but that alone does not prove that a Linux distribution can boot under WSL2. GitHub documents nested virtualization as technically possible but unsupported and experimental on hosted runners. Therefore this job explicitly attempts to install or reuse Ubuntu, sets WSL's default version to 2, launches Ubuntu, and requires the Linux kernel release to identify itself as WSL2.
+
+The job uploads `xb7-windows-wsl2-observation` even when the experiment fails. A successful workflow check alone is not proof of WSL2 availability: inspect `status` in the JSON artifact and require `passed`. A failure is recorded as an infrastructure limitation rather than evidence about Darling itself.
+
+References:
+- https://github.com/actions/runner-images/blob/main/images/windows/Windows2025-Readme.md
+- https://docs.github.com/en/actions/concepts/runners/github-hosted-runners
+
+This experiment currently verifies WSL2 and Ubuntu startup only. It does not yet install Darling or execute the Mach-O fixture inside WSL2. If the WSL2 kernel starts reliably, a subsequent change can add the Darling runtime attempt.
