@@ -128,9 +128,10 @@ XB3-E strengthens validation of malformed and boundary-case metadata without add
 - Section alignment exponents are bounded, and section virtual-address ranges must fit within the containing segment's virtual-memory range for both 32-bit and 64-bit segment commands.
 - FAT32 and FAT64 architecture records must use a supported alignment exponent; each slice must be non-empty and its file offset must satisfy the declared alignment.
 - FAT64 architecture records must have a zero reserved field.
-- Parser resource-limit arguments are validated before parsing begins.
+- Parser resource-limit arguments are validated before parsing begins, including the file-size limit used by the file-reading entry point.
+- Duplicate `LC_SYMTAB` commands are rejected rather than silently replacing earlier symbol-table metadata.
 
-The synthetic test suite adds cases for each condition. The dependency-analysis fixtures were also corrected to pad dylib load-command strings to the required four-byte command boundary. GitHub Actions run 47001349945 completed successfully with 39 tests. These checks validate structural consistency only; they do not prove complete Mach-O specification conformance or runtime loadability.
+The synthetic test suite adds cases for each condition, including 32-bit section metadata, duplicate symbol-table commands, and invalid file-size limits. The dependency-analysis fixtures were also corrected to pad dylib load-command strings to the required four-byte command boundary. GitHub Actions run 47001349945 completed successfully with 39 tests. These checks validate structural consistency only; they do not prove complete Mach-O specification conformance or runtime loadability.
 
 ## Next steps
 
