@@ -475,7 +475,7 @@ jobs:
           out="build/xb5/darwin"
           target="$(cat "$out/target-triple.txt")"
           sdk="$(cat "$out/macos-sdk-path.txt")"
-          clang -target "$target" -std=c11 -Wall -Wextra -Werror -I tests/xb5 -c tests/xb5/swift_abi_c_bridge.c -o "$out/swift_abi_c_bridge.o"
+          clang -target "$target" -isysroot "$sdk" -std=c11 -Wall -Wextra -Werror -I tests/xb5 -c tests/xb5/swift_abi_c_bridge.c -o "$out/swift_abi_c_bridge.o"
           swiftc -target "$target" -sdk "$sdk" -I tests/xb5 -Onone tests/xb5/swift_abi_behavior_probe.swift "$out/swift_abi_c_bridge.o" -o "$out/swift_abi_behavior_probe"
           if ! arch -x86_64 /usr/bin/true 2>/dev/null; then
             sudo softwareupdate --install-rosetta --agree-to-license

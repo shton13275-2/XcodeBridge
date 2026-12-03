@@ -33,6 +33,12 @@ def validate_probe(label: str, probe: dict[str, Any]) -> None:
     for key in ("pointer_width_bits", "layout", "results"):
         if key not in probe:
             raise ValueError(f"{label} probe is missing {key}")
+    if not isinstance(probe["layout"], dict):
+        raise ValueError(f"{label} probe layout must be an object")
+    if not isinstance(probe["results"], dict):
+        raise ValueError(f"{label} probe results must be an object")
+    if not isinstance(probe["pointer_width_bits"], int):
+        raise ValueError(f"{label} probe pointer_width_bits must be an integer")
 
 def compare_layouts(windows: dict[str, Any], darwin: dict[str, Any]) -> dict[str, Any]:
     wlayout, dlayout = windows["layout"], darwin["layout"]

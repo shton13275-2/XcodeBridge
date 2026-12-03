@@ -9,14 +9,14 @@ Measure a small, repeatable set of Swift data layouts and function-call behavior
 - Scalar size, stride, and alignment for Int64, UInt64, Float, Double, and Bool.
 - Frozen record and nested-record size, stride, alignment, and stored-property offsets.
 - Runtime calls with signed integer arguments, mixed Float/Double arguments, and a record value.
-- A C bridge in both directions: Swift calls imported C functions, and C calls a Swift function exported with \`@_cdecl\`.
+- A C bridge in both directions: Swift calls imported C functions, and C calls a Swift function exported with `@_cdecl`.
 - Runtime assertions are checked before a JSON report is emitted.
 
 ## Build and execution
 
-The Windows job compiles the C bridge with MSVC and links it with the Swift probe using the installed Swift 6.4.3 toolchain. The Darwin job builds the same C bridge for \`x86_64-apple-macosx13.0\`, links the same Swift source, and runs the x86_64 executable under Rosetta when needed. Both upload \`swift-abi-behavior.json\`.
+The Windows job compiles the C bridge with MSVC and links it with the Swift probe using the installed Swift 6.4.3 toolchain. The Darwin job builds the same C bridge for `x86_64-apple-macosx13.0`, links the same Swift source, and runs the x86_64 executable under Rosetta when needed. Both upload `swift-abi-behavior.json`.
 
-The comparison job validates both reports, compares measured layout fields and runtime results, records compiler versions and architectures, and uploads \`xb5-swift-abi-behavior-comparison\`.
+The comparison job validates both reports, compares measured layout fields and runtime results, records compiler versions and architectures, and uploads `xb5-swift-abi-behavior-comparison`.
 
 ## Interpretation limits
 

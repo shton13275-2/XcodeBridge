@@ -53,7 +53,7 @@ class SwiftABIBehaviorTests(unittest.TestCase):
 
     def test_rejects_missing_probe_fields(self):
         with self.assertRaisesRegex(ValueError, "missing results"):
-            validate_probe("Darwin", {"schema_version": 1, "pointer_width_bits": 64, "layout": {}, "checks": {}})
+            validate_probe("Darwin", {"schema_version": 1, "pointer_width_bits": 64, "layout": {}, "checks": {"ok": True}})
 
 if __name__ == "__main__":
     unittest.main()
