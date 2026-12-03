@@ -42,25 +42,33 @@ jobs:
           $archive = Join-Path $env:RUNNER_TEMP "GNUstep-Windows-MSVC-x64-Release.zip"
           Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $archive
           Expand-Archive -Path $archive -DestinationPath C:\GNUstep -Force
-          $toolchain = "C:\GNUstep\x64\Release"
-          if (-not (Test-Path (Join-Path $toolchain "include\Foundation\Foundation.h"))) {
-            throw "Expected GNUstep headers were not found under $toolchain"
+          $foundationHeader = Get-ChildItem -Path C:\GNUstep -Filter "Foundation.h" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          $baseLibrary = Get-ChildItem -Path C:\GNUstep -Filter "gnustep-base.lib" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($null -eq $foundationHeader -or $null -eq $baseLibrary) {
+            Get-ChildItem -Path C:\GNUstep -Recurse -ErrorAction SilentlyContinue | Select-Object -First 40 -ExpandProperty FullName
+            throw "GNUstep Foundation.h or gnustep-base.lib was not found in the extracted archive"
           }
-          if (-not (Test-Path (Join-Path $toolchain "lib\gnustep-base.lib"))) {
-            throw "GNUstep Base import library was not found"
+          $include = $foundationHeader.Directory.Parent.FullName
+          $lib = $baseLibrary.Directory.FullName
+          $toolchain = Split-Path $lib -Parent
+          $bin = Join-Path $toolchain "bin"
+          if (-not (Test-Path (Join-Path $lib "gnustep-corebase.lib"))) {
+            throw "GNUstep CoreBase import library was not found in $lib"
           }
           "GNUstep release tag: $tag" | Tee-Object -FilePath "$env:GITHUB_WORKSPACE\xb4-toolchain-version.txt"
           "Release commit: $($release.target_commitish)" | Tee-Object -FilePath "$env:GITHUB_WORKSPACE\xb4-toolchain-version.txt" -Append
           "Asset: $($asset.name)" | Tee-Object -FilePath "$env:GITHUB_WORKSPACE\xb4-toolchain-version.txt" -Append
           Get-ChildItem (Join-Path $toolchain "bin") -Filter "*.dll" | Select-Object -First 5 | ForEach-Object { $_.Name }
           Add-Content -Path $env:GITHUB_ENV -Value "XB4_GNUSTEP_ROOT=$toolchain"
+          Add-Content -Path $env:GITHUB_ENV -Value "XB4_GNUSTEP_INCLUDE=$include"
+          Add-Content -Path $env:GITHUB_ENV -Value "XB4_GNUSTEP_LIB=$lib"
 
       - name: Compile and run Foundation and Objective-C runtime probes
         shell: pwsh
         run: |
           $root = $env:XB4_GNUSTEP_ROOT
-          $include = Join-Path $root "include"
-          $lib = Join-Path $root "lib"
+          $include = $env:XB4_GNUSTEP_INCLUDE
+          $lib = $env:XB4_GNUSTEP_LIB
           $bin = Join-Path $root "bin"
           $out = Join-Path $env:GITHUB_WORKSPACE "build\xb4\gnustep"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
