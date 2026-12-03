@@ -42,8 +42,15 @@ The workflow has an Ubuntu 24.04 runtime job that:
 - verifies the archive against the SHA-256 digest published by the GitHub Releases API;
 - selects the minimal CLI runtime package closure from the archive rather than installing the GUI-containing meta-package;
 - prints the selected package metadata before installation;
-- executes the compiled Mach-O fixture through Darling;
-- uploads the JSON observation even when the probe fails, when an observation file exists.
+- executes the compiled Mach-O fixture through Darling with `DSERVER_LOG_LEVEL=debug`;
+- collects host process, mount, FUSE-device, and Darling startup-log diagnostics even when the runtime probe fails;
+- uploads the JSON observation and startup diagnostics when available.
+
+Darling's debugging documentation identifies `dserver.log` under `${DARLING_PREFIX}/private/var/log/dserver.log` and documents `DSERVER_LOG_LEVEL` values including `debug`. The workflow checks the default user and root prefix locations after the probe. See https://docs.darlinghq.org/contributing/debugging.html.
+
+## Latest hosted-run observation
+
+Workflow run [47102001522](https://github.com/shton13275-2/XcodeBridge/actions/runs/47102001522) installed the pinned CLI package closure successfully, but `darling shell uname` timed out after 180 seconds. The harness reported `runtime_start_failed`; the Mach-O fixture was not executed. The job cleanup found remaining `darlingserver` and `mldr` processes. This establishes a startup hang on that hosted Ubuntu runner, but does not identify whether the blocker is Darling initialization, a host service/device/mount constraint, or another runtime issue. The next run captures Darling's debug log and host state to distinguish these possibilities.
 
 The archive is pinned by digest because the package set is a separately published build artifact. The tested archive contains Debian package version `0.1.20260609~noble`. The selected runtime closure is `darling-core`, `darling-system`, `darling-cli`, `darling-cli-gui-common`, and `darling-cli-python2-common`. The workflow selects package files by their Debian package names, passes them to APT as explicit local paths, and fails with an inventory listing if the expected names change.
 
