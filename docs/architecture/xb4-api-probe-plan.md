@@ -2,7 +2,7 @@
 
 ## Status
 
-- Stage: GNUstep Foundation, CoreBase, and Objective-C runtime probes passed on Windows x64; Swift Foundation compile setup under investigation
+- Stage: GNUstep Foundation, CoreBase, and Objective-C runtime probes passed on Windows x64; Swift Foundation compiles and links on Windows x64, but runtime loading currently fails with Windows status `0xC0000135` (DLL not found); exact missing DLL is not yet identified
 - Branch: `xb3/macho-parser`
 - Purpose: Build and run small, reproducible source/API compatibility tests on native Windows runners.
 - Non-goal: These tests do not load Apple frameworks, execute Apple-built binaries, or establish Xcode compatibility.
@@ -22,18 +22,18 @@
 | GNUstep Foundation | `tests/xb4/foundation_probe.m` | NSString UTF-8 creation/equality/length, NSArray creation/indexing, NSDictionary lookup, NSData bytes/length, NSError domain/code | `build-and-run` (run 47004828291; `FOUNDATION_PROBE_OK`) |
 | CoreBase | `tests/xb4/corefoundation_probe.c` | CFString create/read, CFArray create/count/index, CFRelease | `build-and-run` (run 47004828291; `COREFOUNDATION_PROBE_OK`) |
 | Objective-C runtime | `tests/xb4/objective_c_runtime_probe.m` | Local class lookup, selector registration, method lookup/dispatch, method metadata | `build-and-run` (run 47004828291; `OBJC_RUNTIME_PROBE_OK`, result 42) |
-| Swift Foundation | `tests/xb4/swift_foundation_probe.swift` | URL, Data, JSONDecoder, Locale, Calendar | Blocked: compiler could not load target standard library; environment setup fix queued for validation |
+| Swift Foundation | `tests/xb4/swift_foundation_probe.swift` | URL, Data, JSONDecoder, Locale, Calendar | `compile-and-link`; runtime blocked by `0xC0000135` (DLL name not yet identified) |
 
-These are narrow smoke tests. A passing result applies only to the tested APIs, exact toolchain versions, Windows runner architecture, and tested behavior. The GNUstep job has repeatedly compiled, linked, and run all three executables successfully: `FOUNDATION_PROBE_OK`, `OBJC_RUNTIME_PROBE_OK` (method result 42), and `COREFOUNDATION_PROBE_OK`. The Swift 6.4.3 installer succeeds, but the initial compile fails with `unable to load standard library for target 'x86_64-unknown-windows-msvc'`. This is a compiler environment/configuration failure, not evidence that the tested Foundation APIs are unsupported. The revised workflow now initializes Visual Studio's C++/Windows SDK environment, discovers the installed Swift `Windows.sdk`, sets `SDKROOT`, prints compiler target information, and passes `-sdk` explicitly. The revised workflow is awaiting CI validation. No Swift Foundation result is claimed until the executable prints its success marker.
+These are narrow smoke tests. A passing result applies only to the tested APIs, exact toolchain versions, Windows runner architecture, and tested behavior. The GNUstep job has repeatedly compiled, linked, and run all three executables successfully: `FOUNDATION_PROBE_OK`, `OBJC_RUNTIME_PROBE_OK` (method result 42), and `COREFOUNDATION_PROBE_OK`. The initial Swift 6.4.3 compile failure (`unable to load standard library for target 'x86_64-unknown-windows-msvc'`) was resolved by initializing Visual Studio's x64 developer environment, discovering the installed Swift `Windows.sdk`, setting `SDKROOT`, and passing `-sdk` explicitly. CI now confirms compilation and linking succeed. Execution then exits with `-1073741515` (`0xC0000135`, `STATUS_DLL_NOT_FOUND`). This establishes a Windows loader failure but does not identify the missing DLL or prove a Foundation API incompatibility. The workflow now reads `runtimeLibraryPaths` from `swiftc -print-target-info`, adds those compiler-reported directories to `PATH`, records the executable's imported DLL dependencies with `dumpbin /dependents`, and inventories DLLs in the reported runtime directories before execution. No Swift Foundation runtime success is claimed until `SWIFT_FOUNDATION_PROBE_OK` appears.
 
 ## Windows CI workflow
 
 Workflow: `.github/workflows/xb4-windows-api-probes.yml`
 
 - GNUstep job: Windows x64 runner, Visual Studio developer environment, LLVM/Clang, and GNUstep MSVC prebuilt release `release-20250219`.
-- Swift job: Windows x64 runner, initialized Visual Studio x64 developer environment, and Swift.org toolchain version `6.4.3`. The job discovers the installed Swift `Windows.sdk`, sets `SDKROOT`, checks the C++ linker/compiler environment, captures `swiftc -print-target-info`, and passes the discovered SDK explicitly with `-sdk`.
+- Swift job: Windows x64 runner, initialized Visual Studio x64 developer environment, and Swift.org toolchain version `6.4.3`. The job discovers the installed Swift `Windows.sdk`, sets `SDKROOT`, and passes the discovered SDK explicitly with `-sdk`. It then adds compiler-reported `runtimeLibraryPaths` to `PATH`, records `dumpbin /dependents`, and lists DLLs found in those runtime directories before execution.
 - The GNUstep workflow compiles Objective-C source with `-fobjc-runtime=gnustep-2.0`, links against the documented GNUstep import libraries, copies runtime DLLs beside the executables, and executes the probes.
-- The Swift workflow compiles and runs a standalone Windows Swift executable. SDK discovery is path-based and fails explicitly if the SDK or its standard-library directory is absent; it does not assume a hard-coded installation path.
+- The Swift workflow compiles, links, and attempts to run a standalone Windows Swift executable. SDK discovery and runtime DLL search paths are derived from the installed compiler output rather than assumed installation paths. The current runtime failure is `0xC0000135`; the specific missing DLL remains unconfirmed.
 - Both jobs upload build evidence even when a probe fails.
 
 The GNUstep toolchain release is pinned by tag to avoid silently changing the native runtime under test. Swift is pinned to the toolchain version requested from WinGet. The workflow logs compiler/toolchain version output; do not treat a successful install step as a successful API probe.
