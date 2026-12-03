@@ -11,17 +11,17 @@
 namespace {
 
 bool expect_pixel(cairo_surface_t* surface, int x, int y,
-                  std::uint8_t red, std::uint8_t green, std::uint8_t blue,
+                  uint8_t red, std::uint8_t green, std::uint8_t blue,
                   const char* label) {
     cairo_surface_flush(surface);
     unsigned char* data = cairo_image_surface_get_data(surface);
     const int stride = cairo_image_surface_get_stride(surface);
     if (data == nullptr || stride <= 0) {
-        std::fprintf(stderr, "%s: image surface data unavailable\n", label);
+        fprintf(stderr, "%s: image surface data unavailable\n", label);
         return false;
     }
 
-    std::uint32_t pixel = 0;
+    uint32_t pixel = 0;
     std::memcpy(&pixel, data + y * stride + x * 4, sizeof(pixel));
     const auto alpha = static_cast<std::uint8_t>((pixel >> 24) & 0xff);
     const auto actual_red = static_cast<std::uint8_t>((pixel >> 16) & 0xff);
@@ -38,7 +38,7 @@ bool expect_pixel(cairo_surface_t* surface, int x, int y,
         return false;
     }
 
-    std::printf("%s=ARGB(%u,%u,%u,%u)\n", label,
+    printf("%s=ARGB(%u,%u,%u,%u)\n", label,
                 static_cast<unsigned>(alpha), static_cast<unsigned>(actual_red),
                 static_cast<unsigned>(actual_green), static_cast<unsigned>(actual_blue));
     return true;
@@ -111,6 +111,6 @@ int main() {
         return 3;
     }
 
-    std::puts("CAIRO_BACKEND_PROBE_OK");
+    puts("CAIRO_BACKEND_PROBE_OK");
     return 0;
 }
