@@ -8,6 +8,9 @@ on:
       - "tests/xb4/objective_c_runtime_probe.m"
       - "tests/xb4/corefoundation_probe.c"
       - "tests/xb4/swift_foundation_probe.swift"
+      - "scripts/inspect_swift_runtime.py"
+      - "tests/test_inspect_swift_runtime.py"
+      - "docs/architecture/xb5-swift-runtime-inventory.md"
       - "tests/xb4/coregraphics_*.c"
       - "tests/xb4/coregraphics_*.cpp"
       - "tests/xb4/appkit_hwnd_lifecycle_probe.c"
@@ -161,6 +164,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
       # Swift's Windows compiler requires the Visual Studio C++ toolchain
       # and Windows SDK to be initialized in the job environment.
       - uses: ilammy/msvc-dev-cmd@v1
@@ -275,9 +282,14 @@ jobs:
         shell: pwsh
         run: |
           $swiftc = Join-Path $env:XB4_SWIFT_BIN "swiftc.exe"
+          $out = Join-Path $env:GITHUB_WORKSPACE "build\xb5\swift"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
           Write-Host "SDKROOT=$env:SDKROOT"
-          & $swiftc -print-target-info
+          & $swiftc --version | Tee-Object -FilePath "$out\swift-compiler-version.txt"
+          $targetInfo = & $swiftc -print-target-info 2>&1
           if ($LASTEXITCODE -ne 0) { throw "swiftc -print-target-info failed: $LASTEXITCODE" }
+          $targetInfo | Set-Content -Path "$out\swift-target-info.json" -Encoding utf8
+          $targetInfo | Write-Host
 
       - name: Compile and run Swift Foundation probe
         shell: pwsh
@@ -323,15 +335,20 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Swift Foundation probe compilation failed: $LASTEXITCODE" }
 
           $dumpbin = Get-Command dumpbin.exe -ErrorAction Stop
-          & $dumpbin.Source /dependents "$out\swift_foundation_probe.exe"
+          $dependencyOutput = & $dumpbin.Source /dependents "$out\swift_foundation_probe.exe" 2>&1
           if ($LASTEXITCODE -ne 0) { throw "dumpbin dependency inspection failed: $LASTEXITCODE" }
+          $dependencyOutput | Set-Content -Path "$out\swift-pe-dependencies.txt" -Encoding utf8
 
-          Write-Host "Swift runtime DLL inventory:"
-          foreach ($runtimePath in $runtimePaths) {
-            Get-ChildItem -Path $runtimePath -Filter "*.dll" -File -ErrorAction SilentlyContinue |
-              Select-Object -ExpandProperty Name |
-              Sort-Object -Unique
-          }
+          $runtimeDllNames = @(
+            foreach ($runtimePath in $runtimePaths) {
+              Get-ChildItem -Path $runtimePath -Filter "*.dll" -File -ErrorAction SilentlyContinue |
+                Select-Object -ExpandProperty Name
+            }
+          ) | Sort-Object -Unique
+          $runtimeDllNames | ConvertTo-Json | Set-Content -Path "$out\swift-runtime-dlls.json" -Encoding utf8
+
+          python scripts/inspect_swift_runtime.py --target-info "$out\swift-target-info.json" --dependencies "$out\swift-pe-dependencies.txt" --runtime-dlls "$out\swift-runtime-dlls.json" --output "$out\swift-runtime-inventory.json"
+          if ($LASTEXITCODE -ne 0) { throw "Swift runtime inventory generation failed: $LASTEXITCODE" }
 
           & "$out\swift_foundation_probe.exe"
           if ($LASTEXITCODE -ne 0) { throw "Swift Foundation probe runtime failed: $LASTEXITCODE" }
@@ -340,7 +357,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: xb4-swift-windows-probe
+          name: xb5-swift-runtime-inventory
           path: build/xb4/swift
           if-no-files-found: warn
 
