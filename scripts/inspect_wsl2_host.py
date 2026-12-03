@@ -128,19 +128,22 @@ def inspect_environment(prefix_root: Path | None = None, env=None, system=None,
         "x86_64": machine.lower() in {"x86_64", "amd64"},
         "kernel_5_or_newer": kernel is not None and tuple(kernel) >= (5, 0),
         "wsl2_detected": is_wsl2,
-        "fuse_character_device": fuse.get("is_character_device", False),
         "prefix_parent_exists": probe_parent.exists(),
-        "user_xattr_supported": xattrs["user_xattr"] == "supported",
         "darling_on_path": darling is not None,
     }
     blockers = [name for name, passed in checks.items() if not passed]
     if is_wsl and not is_wsl2:
         blockers.append("wsl1_or_unrecognized_wsl_mode")
-    if xattrs["trusted_xattr"] != "supported":
-        # Non-root WSL users commonly cannot prove trusted.* support by writing it.
-        # Keep this as an explicit unknown/limitation rather than mislabeling it unsupported.
-        if xattrs["trusted_xattr"] in {"unsupported", "permission_denied"}:
-            blockers.append("trusted_xattr_not_confirmed")
+    if xattrs["trusted_xattr"] == "unsupported":
+        blockers.append("trusted_xattr_unsupported")
+
+    warnings = []
+    if not fuse.get("is_character_device", False):
+        warnings.append("/dev/fuse was not confirmed as a character device; recorded for investigation, not treated as a Darling runtime blocker.")
+    if xattrs["trusted_xattr"] == "permission_denied":
+        warnings.append("trusted.* xattr write was permission-denied; filesystem support remains unconfirmed.")
+    elif xattrs["trusted_xattr"] != "supported":
+        warnings.append("trusted.* xattr support was not confirmed.")
 
     return {
         "host": {
@@ -163,6 +166,7 @@ def inspect_environment(prefix_root: Path | None = None, env=None, system=None,
         "fuse": fuse,
         "checks": checks,
         "blockers": sorted(set(blockers)),
+        "warnings": warnings,
         "status": "ready_for_macho_probe" if not blockers else "prerequisites_not_confirmed",
         "limitations": [
             "A WSL2 marker does not prove every WSL2 kernel or filesystem configuration is compatible.",
