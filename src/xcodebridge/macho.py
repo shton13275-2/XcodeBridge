@@ -246,6 +246,8 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
         elif cmd == 0x2:
             if cmdsize < 24:
                 raise MachOParseError("LC_SYMTAB is shorter than its fixed structure")
+            if symtab is not None:
+                raise MachOParseError("multiple LC_SYMTAB commands are not supported")
             symoff, nsyms, stroff, strsize = struct.unpack_from(endian + "IIII", data, cursor + 8)
             symtab = (symoff, nsyms, stroff, strsize)
             details.update(symbol_offset=symoff, symbol_count=nsyms, string_offset=stroff, string_size=strsize)
@@ -422,6 +424,8 @@ def parse_macho(data: bytes, *, max_commands: int = 100_000, max_architectures: 
 
 def parse_file(path: str | Path, *, max_file_size: int = 512 * 1024 * 1024) -> MachOFile:
     """Read and parse a bounded file. The file is never executed."""
+    if not isinstance(max_file_size, int) or isinstance(max_file_size, bool) or max_file_size < 0:
+        raise ValueError("max_file_size must be a non-negative integer")
     file_path = Path(path)
     size = file_path.stat().st_size
     if size > max_file_size:
