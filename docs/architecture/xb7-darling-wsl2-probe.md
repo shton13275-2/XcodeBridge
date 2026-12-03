@@ -87,6 +87,32 @@ Use the official Darling installation/build instructions for the selected Linux 
 
 A passing probe demonstrates only this small command-line execution path on the tested host and Darling build. It does not demonstrate Xcode IDE startup, SDK compatibility, Swift compiler functionality, code signing, AppKit GUI behavior, or a complete Xcode build workflow.
 
+## XB7-3: WSL2 host preflight diagnostics
+
+The separate WSL2 host preflight is implemented in `scripts/inspect_wsl2_host.py`. It does not install software, modify the Darling prefix, or launch Darling. It creates and removes a temporary directory under the existing prefix directory (or its nearest existing parent) to test extended-attribute operations.
+
+Run it from the WSL2 distribution, preferably with the Darling prefix on the WSL Linux filesystem:
+
+    python3 scripts/inspect_wsl2_host.py --prefix-root "$HOME/.darling"
+
+The JSON report records:
+- Linux architecture, kernel release, WSL environment markers, and distro name;
+- whether the `darling` executable is on PATH and the output of a short `darling --version` attempt;
+- the mount/filesystem information for the prefix directory or nearest existing parent;
+- whether `user.*` and `trusted.*` extended-attribute write/read/remove probes succeeded;
+- whether `/dev/fuse` is present and is a character device.
+
+A missing `/dev/fuse` is recorded as a warning, not treated as a proven blocker by this diagnostic. A `trusted.*` xattr permission error is reported as inconclusive, not as proof that the filesystem lacks support. Darling's documentation says its overlayfs upper filesystem must support creating `trusted.*` extended attributes and return valid `d_type` values from directory reads; it lists NFS, ZFS, and eCryptfs as unsupported cases. This script does not directly validate `d_type`, so that requirement remains an explicit untested item. See https://docs.darlinghq.org/common-issues.html.
+
+If the report says `ready_for_macho_probe`, download the `xb7-darling-x86_64-macho-fixture` artifact from the successful workflow run above, copy the executable into the WSL Linux filesystem, and run the existing runtime harness:
+
+    chmod +x ./darling-cli-probe
+    python3 scripts/probe_darling.py --macho ./darling-cli-probe
+
+A `ready_for_macho_probe` result is only a preflight result. The Mach-O probe must separately return `passed` to establish execution on that exact WSL2 host. Preserve both JSON reports when recording evidence. Do not describe the GitHub-hosted Ubuntu result as a WSL2 result.
+
+The automated unit tests cover WSL2 marker detection, WSL1 non-classification, architecture/kernel blockers, and report structure. They do not emulate the WSL2 kernel, overlayfs behavior, or actual Darling execution.
+
 ## Evidence boundary
 
 The Ubuntu runtime job validates the official package installation and actual command-line execution on that Linux runner. It does not establish that the same result has been reproduced under WSL2 until the local WSL2 probe is run. Darling's published known-working list includes Xcode command-line tools, but this fixture does not test those tools.
