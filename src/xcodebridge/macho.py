@@ -163,6 +163,16 @@ def _need_in_segment(
     _need(data, offset, size, label)
 
 
+def _validate_section_layout(
+    address: int, size: int, alignment: int, segment_address: int, segment_size: int, label: str
+) -> None:
+    if alignment > 31:
+        raise MachOParseError(f"{label} has an invalid alignment exponent")
+    segment_end = segment_address + segment_size
+    if address < segment_address or address > segment_end or size > segment_end - address:
+        raise MachOParseError(f"{label} is outside its containing virtual-memory segment")
+
+
 def _cstring(data: bytes, offset: int, limit: int, label: str) -> str:
     if offset < 0 or offset >= limit or limit > len(data):
         raise MachOParseError(f"invalid {label} string offset")
@@ -204,8 +214,8 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
     for index in range(ncmds):
         _need(data, cursor, 8, f"load command {index} header")
         cmd, cmdsize = struct.unpack_from(endian + "II", data, cursor)
-        if cmdsize < 8:
-            raise MachOParseError(f"load command {index} has invalid cmdsize")
+        if cmdsize < 8 or cmdsize % 4:
+            raise MachOParseError(f"load command {index} has invalid cmdsize or alignment")
         if cursor + cmdsize > command_end:
             raise MachOParseError(f"load command {index} exceeds sizeofcmds")
         details: dict[str, Any] = {}
@@ -267,6 +277,8 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
                 address, section_size, data_offset, alignment, _, _, section_flags, _, _ = struct.unpack_from(
                     endian + "IIIIIIIII", data, section_offset + 32
                 )
+                _validate_section_layout(address, section_size, alignment, vmaddr, vmsize, f"section {sectname}")
+                _validate_section_layout(address, section_size, alignment, vmaddr, vmsize, f"section {sectname}")
                 section_type = section_flags & 0xFF
                 if section_type not in {1, 0xC, 0x12} and section_size:
                     _need_in_segment(data, data_offset, section_size, fileoff, filesize, f"section {sectname} file range")
@@ -346,6 +358,10 @@ def parse_macho(data: bytes, *, max_commands: int = 100_000, max_architectures: 
     """Parse a Mach-O or FAT Mach-O byte string without executing it."""
     if not isinstance(data, bytes):
         raise TypeError("data must be bytes")
+    if not isinstance(max_commands, int) or isinstance(max_commands, bool) or max_commands < 0:
+        raise ValueError("max_commands must be a non-negative integer")
+    if not isinstance(max_architectures, int) or isinstance(max_architectures, bool) or max_architectures < 1:
+        raise ValueError("max_architectures must be a positive integer")
     _need(data, 0, 4, "file magic")
     magic = data[:4]
 
@@ -370,13 +386,23 @@ def parse_macho(data: bytes, *, max_commands: int = 100_000, max_architectures: 
     for index in range(architecture_count):
         offset = 8 + index * record_size
         if is_64:
-            cpu_type, cpu_subtype, slice_offset, slice_size, align, _ = struct.unpack_from(
+            cpu_type, cpu_subtype, slice_offset, slice_size, align, reserved = struct.unpack_from(
                 endian + "iiQQII", data, offset
             )
+            max_alignment_exponent = 63
+            if reserved != 0:
+                raise MachOParseError(f"FAT slice {index} has a non-zero reserved field")
         else:
             cpu_type, cpu_subtype, slice_offset, slice_size, align = struct.unpack_from(
                 endian + "iiIII", data, offset
             )
+            max_alignment_exponent = 31
+        if align > max_alignment_exponent:
+            raise MachOParseError(f"FAT slice {index} has an invalid alignment exponent")
+        if slice_size == 0:
+            raise MachOParseError(f"FAT slice {index} has an empty data range")
+        if slice_offset % (1 << align):
+            raise MachOParseError(f"FAT slice {index} offset does not satisfy its declared alignment")
         if slice_offset < 8 + table_size:
             raise MachOParseError(f"FAT slice {index} overlaps its architecture table")
         slice_end = slice_offset + slice_size
