@@ -2,7 +2,7 @@
 
 ## Status
 
-- Stage: first Windows-native 2D backend candidate probe added; CI validation pending.
+- Stage: Windows GDI+ backend-candidate probe compiled, linked, and ran successfully in CI run `47013282108` (job `143936314809`).
 - Branch: `xb4/coregraphics-probes`
 - Probe: `tests/xb4/coregraphics_gdiplus_backend_probe.cpp`
 - Backend: Windows GDI+ (Windows SDK, `gdiplus.lib`).
@@ -42,6 +42,10 @@ The executable prints `GDI_PLUS_BACKEND_PROBE_OK` only after every pixel asserti
 These correspondences describe possible implementation building blocks only. They do not establish equivalent coordinate conventions, ownership rules, callback behavior, pixel layouts, color management, clipping semantics, blend modes, PDF behavior, or ABI.
 
 ## CI
+
+- CI run `47013282108`: the Windows GDI+ job completed with `success`.
+- Confirmed log output: `BITMAP_FILL=ARGB(255,40,120,200)`, `TRANSFORMED_FILL=ARGB(255,30,180,90)`, `STROKED_PATH=ARGB(255,220,60,40)`, and `GDI_PLUS_BACKEND_PROBE_OK`.
+- This evidence applies only to the tested GDI+ operations on the Windows x64 runner; it is not CoreGraphics parity evidence.
 
 Workflow: `.github/workflows/xb4-windows-api-probes.yml`
 
