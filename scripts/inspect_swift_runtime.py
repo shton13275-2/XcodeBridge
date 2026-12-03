@@ -1,7 +1,7 @@
-"""Build a machine-readable inventory of a Windows Swift toolchain's runtime paths.
+"""Inventory and resolve PE dependencies against a native Windows Swift toolchain.
 
-This reports compiler-declared paths and observed PE import dependencies. It does
-not claim ABI compatibility with Apple's Swift runtime or Apple frameworks.
+The report describes the installed Windows toolchain only. It does not claim ABI
+compatibility with Apple's Darwin Swift runtime or Apple frameworks.
 """
 from __future__ import annotations
 
@@ -41,6 +41,38 @@ def _dependency_names(text: str) -> list[str]:
     return sorted(names)
 
 
+def _resolve_dependencies(names: list[str], runtime_paths: list[str]) -> list[dict[str, Any]]:
+    """Resolve imported DLL basenames only against existing compiler runtime paths."""
+    indexes: dict[str, list[str]] = {}
+    for raw_path in runtime_paths:
+        directory = Path(raw_path)
+        if not directory.is_dir():
+            continue
+        try:
+            for candidate in directory.iterdir():
+                if candidate.is_file() and candidate.suffix.lower() == ".dll":
+                    indexes.setdefault(candidate.name.lower(), []).append(str(candidate))
+        except OSError:
+            # An inaccessible path is not evidence that a dependency is absent.
+            continue
+
+    results = []
+    for name in names:
+        candidates = sorted(set(indexes.get(name.lower(), [])))
+        if candidates:
+            status = "found_in_swift_runtime_paths"
+        elif name.lower().startswith(("api-ms-win-", "ext-ms-win-")):
+            status = "windows_api_set_not_resolved_by_swift_inventory"
+        else:
+            status = "not_found_in_swift_runtime_paths"
+        results.append({
+            "name": name.lower(),
+            "status": status,
+            "candidates": candidates,
+        })
+    return results
+
+
 def build_report(
     target_info: dict[str, Any],
     dependency_text: str = "",
@@ -57,7 +89,9 @@ def build_report(
     if not isinstance(triple, str) or not triple:
         raise ValueError("Swift target info is missing target.triple")
 
-    runtime_paths = _path_entries(paths.get("runtimeLibraryPaths"), "paths.runtimeLibraryPaths")
+    raw_runtime_paths = paths.get("runtimeLibraryPaths")
+    runtime_paths = _path_entries(raw_runtime_paths, "paths.runtimeLibraryPaths")
+    runtime_path_strings = [entry["path"] for entry in runtime_paths]
     # swiftc -print-target-info currently spells this field
     # runtimeLibraryImportPaths. Accept the shorter legacy spelling too.
     import_path_values = paths.get("runtimeLibraryImportPaths")
@@ -72,8 +106,9 @@ def build_report(
         name.lower() for name in (runtime_dll_names or [])
         if isinstance(name, str) and name.lower().endswith(".dll")
     })
+    dependencies = _dependency_names(dependency_text)
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "compiler_version": target_info.get("compilerVersion"),
         "target_triple": triple,
         "runtime_library_paths": runtime_paths,
@@ -82,11 +117,13 @@ def build_report(
             {"path": resource_path, "exists": Path(resource_path).is_dir()}
             if resource_path else None
         ),
-        "pe_import_dependencies": _dependency_names(dependency_text),
+        "pe_import_dependencies": dependencies,
+        "pe_dependency_resolution": _resolve_dependencies(dependencies, runtime_path_strings),
         "runtime_dll_inventory": dll_names,
         "evidence_scope": (
-            "Windows Swift toolchain metadata and PE dependency inventory only; "
-            "not Apple Swift ABI or framework compatibility evidence."
+            "Windows Swift toolchain metadata and PE dependency resolution against "
+            "compiler-reported runtime library paths only; not Apple Swift ABI or "
+            "framework compatibility evidence."
         ),
     }
 
@@ -118,11 +155,16 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
+    resolved = sum(
+        item["status"] == "found_in_swift_runtime_paths"
+        for item in report["pe_dependency_resolution"]
+    )
     print(f"Swift runtime inventory written: {args.output}")
     print(f"Target triple: {report['target_triple']}")
     print(f"Existing runtime library paths: {sum(item['exists'] for item in report['runtime_library_paths'])}")
     print(f"Runtime import paths: {len(report['runtime_import_paths'])}")
     print(f"PE import dependencies: {len(report['pe_import_dependencies'])}")
+    print(f"PE imports found in Swift runtime paths: {resolved}")
     return 0
 
 
