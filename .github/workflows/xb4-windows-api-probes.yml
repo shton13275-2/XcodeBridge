@@ -359,7 +359,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: xb5-swift-runtime-inventory
-          path: build/xb4/swift
+          path: |
+            build/xb4/swift
+            build/xb5/swift
           if-no-files-found: warn
 
   coregraphics-gdiplus:
