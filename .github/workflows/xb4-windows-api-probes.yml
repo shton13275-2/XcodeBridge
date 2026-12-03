@@ -20,16 +20,13 @@ jobs:
         with:
           arch: x64
 
-      - name: Install LLVM
+      - name: Locate Visual Studio LLVM/Clang
         shell: pwsh
         run: |
-          choco install llvm --no-progress -y
-          $llvmBin = Join-Path $env:ProgramFiles "LLVM\bin"
-          if (-not (Test-Path (Join-Path $llvmBin "clang-cl.exe"))) {
-            throw "clang-cl.exe was not found after LLVM installation"
-          }
-          Add-Content -Path $env:GITHUB_PATH -Value $llvmBin
-          & (Join-Path $llvmBin "clang-cl.exe") --version
+          $clang = Get-Command clang-cl.exe -ErrorAction Stop
+          $clangBin = Split-Path $clang.Source -Parent
+          Add-Content -Path $env:GITHUB_PATH -Value $clangBin
+          & $clang.Source --version
 
       - name: Download pinned GNUstep MSVC toolchain release
         shell: pwsh
@@ -37,12 +34,12 @@ jobs:
           $tag = "release-20250219"
           $releaseUrl = "https://api.github.com/repos/gnustep/tools-windows-msvc/releases/tags/$tag"
           $release = Invoke-RestMethod -Headers @{ "User-Agent" = "XcodeBridge-CI" } -Uri $releaseUrl
-          $asset = $release.assets | Where-Object { $_.name -eq "GNUstep-Windows-MSVC-x64.zip" } | Select-Object -First 1
+          $asset = $release.assets | Where-Object { $_.name -eq "GNUstep-Windows-MSVC-x64-Release.zip" } | Select-Object -First 1
           if ($null -eq $asset) {
             throw "Pinned GNUstep x64 asset was not found in release $tag"
           }
           New-Item -ItemType Directory -Force -Path C:\GNUstep | Out-Null
-          $archive = Join-Path $env:RUNNER_TEMP "GNUstep-Windows-MSVC-x64.zip"
+          $archive = Join-Path $env:RUNNER_TEMP "GNUstep-Windows-MSVC-x64-Release.zip"
           Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $archive
           Expand-Archive -Path $archive -DestinationPath C:\GNUstep -Force
           $toolchain = "C:\GNUstep\x64\Release"
