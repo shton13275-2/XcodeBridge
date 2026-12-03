@@ -214,8 +214,38 @@ jobs:
           $swiftc = Join-Path $env:XB4_SWIFT_BIN "swiftc.exe"
           $out = Join-Path $env:GITHUB_WORKSPACE "build\xb4\swift"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
+
+          # Use the runtime DLL directories reported by this exact compiler install.
+          $targetInfoText = (& $swiftc -print-target-info | Out-String)
+          if ($LASTEXITCODE -ne 0) { throw "swiftc -print-target-info failed: $LASTEXITCODE" }
+          $targetInfo = $targetInfoText | ConvertFrom-Json
+          $runtimePaths = @($targetInfo.paths.runtimeLibraryPaths)
+          if ($runtimePaths.Count -eq 0) {
+            throw "Swift compiler did not report runtimeLibraryPaths"
+          }
+          foreach ($runtimePath in $runtimePaths) {
+            if (-not (Test-Path $runtimePath -PathType Container)) {
+              throw "Reported Swift runtime directory does not exist: $runtimePath"
+            }
+            Write-Host "Swift runtime directory: $runtimePath"
+            Add-Content -Path $env:GITHUB_PATH -Value $runtimePath
+          }
+          $env:PATH = (($runtimePaths -join ";") + ";" + $env:PATH)
+
           & $swiftc -sdk $env:SDKROOT -v "tests/xb4/swift_foundation_probe.swift" -o "$out\swift_foundation_probe.exe"
           if ($LASTEXITCODE -ne 0) { throw "Swift Foundation probe compilation failed: $LASTEXITCODE" }
+
+          $dumpbin = Get-Command dumpbin.exe -ErrorAction Stop
+          & $dumpbin.Source /dependents "$out\swift_foundation_probe.exe"
+          if ($LASTEXITCODE -ne 0) { throw "dumpbin dependency inspection failed: $LASTEXITCODE" }
+
+          Write-Host "Swift runtime DLL inventory:"
+          foreach ($runtimePath in $runtimePaths) {
+            Get-ChildItem -Path $runtimePath -Filter "*.dll" -File -ErrorAction SilentlyContinue |
+              Select-Object -ExpandProperty Name |
+              Sort-Object -Unique
+          }
+
           & "$out\swift_foundation_probe.exe"
           if ($LASTEXITCODE -ne 0) { throw "Swift Foundation probe runtime failed: $LASTEXITCODE" }
 
