@@ -12,6 +12,9 @@ on:
       - "scripts/compare_swift_abi_behavior.py"
       - "tests/test_compare_swift_abi_behavior.py"
       - "docs/architecture/xb5-abi-runtime-behavior.md"
+      - "scripts/inspect_swift_calling_convention_assembly.py"
+      - "tests/test_inspect_swift_calling_convention_assembly.py"
+      - "docs/architecture/xb5-calling-convention-assembly.md"
       - "scripts/compare_swift_abi_inventories.py"
       - "tests/test_compare_swift_abi_inventories.py"
       - "docs/architecture/xb5-abi-diff-analysis.md"
@@ -396,6 +399,16 @@ jobs:
           python -m json.tool "$out\swift-abi-behavior.json" | Out-Null
           if ($LASTEXITCODE -ne 0) { throw "Swift ABI behavior probe did not emit valid JSON" }
 
+      - name: Emit Swift calling-convention assembly
+        shell: pwsh
+        run: |
+          $swiftc = Join-Path $env:XB4_SWIFT_BIN "swiftc.exe"
+          $out = Join-Path $env:GITHUB_WORKSPACE "build\xb5\swift"
+          $assembly = Join-Path $out "swift-calling-convention-probe.s"
+          & $swiftc -sdk $env:SDKROOT -module-name XB5CallingConvention -emit-assembly -Onone "tests/xb5/swift_calling_convention_probe.swift" -o $assembly
+          if ($LASTEXITCODE -ne 0) { throw "Windows Swift calling-convention assembly emission failed: $LASTEXITCODE" }
+          if (-not (Test-Path -LiteralPath $assembly -PathType Leaf)) { throw "Swift assembly output was not produced" }
+
       - name: Upload Swift probe evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -483,6 +496,16 @@ jobs:
           arch -x86_64 "$out/swift_abi_behavior_probe" > "$out/swift-abi-behavior.json"
           python3 -m json.tool "$out/swift-abi-behavior.json" > /dev/null
 
+      - name: Emit Swift calling-convention assembly
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="build/xb5/darwin"
+          target="$(cat "$out/target-triple.txt")"
+          sdk="$(cat "$out/macos-sdk-path.txt")"
+          swiftc -target "$target" -sdk "$sdk" -module-name XB5CallingConvention -emit-assembly -Onone tests/xb5/swift_calling_convention_probe.swift -o "$out/swift-calling-convention-probe.s"
+          test -s "$out/swift-calling-convention-probe.s"
+
       - name: Upload Darwin Swift evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -561,6 +584,42 @@ jobs:
         with:
           name: xb5-swift-abi-behavior-comparison
           path: build/xb5/comparison/swift-abi-behavior-comparison.json
+          if-no-files-found: error
+
+  swift-calling-convention-assembly-diff:
+    name: Inspect Swift calling-convention assembly evidence
+    runs-on: ubuntu-latest
+    needs:
+      - swift-foundation
+      - swift-darwin-inventory
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Download Windows Swift assembly
+        uses: actions/download-artifact@v4
+        with:
+          name: xb5-swift-runtime-inventory
+          path: artifacts/windows
+
+      - name: Download Darwin Swift assembly
+        uses: actions/download-artifact@v4
+        with:
+          name: xb5-darwin-swift-inventory
+          path: artifacts/darwin
+
+      - name: Inspect paired assembly thunks
+        run: |
+          python scripts/inspect_swift_calling_convention_assembly.py --windows-assembly artifacts/windows/xb5/swift/swift-calling-convention-probe.s --darwin-assembly artifacts/darwin/swift-calling-convention-probe.s --windows-target x86_64-unknown-windows-msvc --darwin-target x86_64-apple-macosx13.0 --output build/xb5/comparison/swift-calling-convention-assembly.json
+
+      - name: Upload calling-convention assembly report
+        uses: actions/upload-artifact@v4
+        with:
+          name: xb5-swift-calling-convention-assembly
+          path: build/xb5/comparison/swift-calling-convention-assembly.json
           if-no-files-found: error
 
   coregraphics-gdiplus:
