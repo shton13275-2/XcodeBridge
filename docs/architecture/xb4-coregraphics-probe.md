@@ -2,7 +2,7 @@
 
 ## Status
 
-- Stage: Windows GDI+ backend-candidate probe compiled, linked, and ran successfully in CI run `47013282108` (job `143936314809`).
+- Stage: Windows GDI+ backend-candidate probe passed in CI run `47013282108`; a separate Cairo Windows backend-candidate probe has been added and awaits CI validation.
 - Branch: `xb4/coregraphics-probes`
 - Probe: `tests/xb4/coregraphics_gdiplus_backend_probe.cpp`
 - Backend: Windows GDI+ (Windows SDK, `gdiplus.lib`).
@@ -72,3 +72,42 @@ The existing GNUstep and Swift Foundation jobs remain separate. A failure in one
 - Microsoft GDI+ path operations: https://learn.microsoft.com/en-us/windows/win32/gdiplus/-gdiplus-paths-about
 - GNUstep Windows toolchain: https://github.com/gnustep/tools-windows-msvc
 - GNUstep GUI backend architecture: https://home.gnustep.org/resources/documentation/Developer/Gui/ProgrammingManual/AppKit/Introduction.html
+
+## Second backend candidate: Cairo
+
+Probe: `tests/xb4/coregraphics_cairo_backend_probe.c`
+
+The second experiment uses Cairo through the MSYS2 UCRT64 environment on a Windows x64 GitHub Actions runner. The workflow installs the UCRT64 GCC, Cairo, and pkgconf packages, reports the installed Cairo version, and checks that the installed Cairo headers advertise `CAIRO_HAS_WIN32_SURFACE`.
+
+The source-level probe uses a Cairo ARGB32 image surface and verifies:
+
+1. Solid rectangle fill and pixel readback.
+2. A translated rectangle after a 2D coordinate transform.
+3. A stroked line path.
+4. Final Cairo context and surface status.
+
+The probe prints `CAIRO_BACKEND_PROBE_OK` only when all assertions pass. It also prints `CAIRO_VERSION` and `CAIRO_HAS_WIN32_SURFACE=1` so the CI log records the selected library version and confirms that the package exposes the Win32 surface feature macro.
+
+The probe currently draws to an in-memory image surface. The Win32 feature macro check confirms build-time availability of Cairo's Windows surface backend, but this test does not create an HWND/HDC surface or verify actual window presentation. That should be a separate follow-up probe if needed.
+
+## GDI+ and Cairo: current comparison boundary
+
+| Area | GDI+ candidate | Cairo candidate |
+|---|---|---|
+| Windows API availability | Native Windows GDI+ | Cairo package built with Win32 surface feature |
+| In-memory raster surface | Tested | Tested by new probe; CI pending |
+| Solid fills and pixel readback | Tested | Tested by new probe; CI pending |
+| 2D translation | Tested | Tested by new probe; CI pending |
+| Path stroke | Tested | Tested by new probe; CI pending |
+| PDF output | Not tested in this probe | Cairo has a documented PDF surface API; not tested here |
+| CoreGraphics API/ABI | Not implemented | Not implemented |
+
+Cairo's documented feature set includes image, PDF, Win32, SVG, and other surface types, as well as paths and transformation matrices. Those capabilities make it a broader candidate for a future host-side rendering backend than this small probe demonstrates. It still does not implement Apple's CoreGraphics C ABI, type ownership rules, color-space semantics, Core Foundation integration, or macOS display/event/window services.
+
+## Additional references
+
+- Cairo 1.18.6 manual: https://www.cairographics.org/manual/
+- Cairo Win32 surfaces: https://www.cairographics.org/manual/cairo-Win32-Surfaces.html
+- Cairo transformations: https://www.cairographics.org/manual/cairo-Transformations.html
+- MSYS2 Cairo UCRT64 package: https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-cairo
+- MSYS2 GitHub Actions setup: https://github.com/msys2/setup-msys2
