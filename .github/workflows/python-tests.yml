@@ -6,8 +6,10 @@ on:
   pull_request:
     paths:
       - "src/**"
+      - "scripts/**"
       - "tests/**/*.py"
       - "docs/architecture/xb6-bundle-inventory.md"
+      - "docs/architecture/xb7-darling-wsl2-probe.md"
       - "README.md"
       - ".github/workflows/python-tests.yml"
   workflow_dispatch:
