@@ -132,10 +132,10 @@ class DarlingProbeTests(unittest.TestCase):
                 calls.append(command)
                 if len(calls) == 1:
                     raise subprocess.TimeoutExpired(
-                        command, kwargs["timeout"], output=b"Darwin\\n", stderr=b"prefix setup"
+                        command, kwargs["timeout"], output=b"Darwin\n", stderr=b"prefix setup"
                     )
                 return subprocess.CompletedProcess(
-                    command, EXPECTED_EXIT_CODE, SUCCESS_TOKEN + "\\n", ""
+                    command, EXPECTED_EXIT_CODE, SUCCESS_TOKEN + "\n", ""
                 )
 
             result = run_probe(fixture, "darling", runner=fake_runner, temp_root=root)
@@ -152,9 +152,9 @@ class DarlingProbeTests(unittest.TestCase):
             def fake_runner(command, **kwargs):
                 calls.append(command)
                 if len(calls) == 1:
-                    return subprocess.CompletedProcess(command, 0, "Darwin\\n", "")
+                    return subprocess.CompletedProcess(command, 0, "Darwin\n", "")
                 raise subprocess.TimeoutExpired(
-                    command, kwargs["timeout"], output=(SUCCESS_TOKEN + "\\n").encode(),
+                    command, kwargs["timeout"], output=(SUCCESS_TOKEN + "\n").encode(),
                     stderr=b"still running"
                 )
 
