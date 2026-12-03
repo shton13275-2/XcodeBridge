@@ -277,15 +277,31 @@ jobs:
           $targetInfoText = (& $swiftc -print-target-info | Out-String)
           if ($LASTEXITCODE -ne 0) { throw "swiftc -print-target-info failed: $LASTEXITCODE" }
           $targetInfo = $targetInfoText | ConvertFrom-Json
-          $runtimePaths = @($targetInfo.paths.runtimeLibraryPaths)
-          if ($runtimePaths.Count -eq 0) {
+          $reportedRuntimePaths = @($targetInfo.paths.runtimeLibraryPaths | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+          if ($reportedRuntimePaths.Count -eq 0) {
             throw "Swift compiler did not report runtimeLibraryPaths"
           }
-          foreach ($runtimePath in $runtimePaths) {
-            if (-not (Test-Path $runtimePath -PathType Container)) {
-              throw "Reported Swift runtime directory does not exist: $runtimePath"
+
+          # swiftc -print-target-info may include a conventional runtime directory
+          # that is not installed by this Windows toolchain package. Keep only
+          # directories that actually exist; do not fail before compiling merely
+          # because an optional reported path is absent.
+          $runtimePaths = @(
+            foreach ($runtimePath in $reportedRuntimePaths) {
+              if (Test-Path -LiteralPath $runtimePath -PathType Container) {
+                Write-Host "Using Swift runtime directory: $runtimePath"
+                $runtimePath
+              } else {
+                Write-Host "Skipping absent Swift runtime directory reported by compiler: $runtimePath"
+              }
             }
-            Write-Host "Swift runtime directory: $runtimePath"
+          ) | Select-Object -Unique
+
+          if ($runtimePaths.Count -eq 0) {
+            throw "None of the compiler-reported Swift runtime directories exist: $($reportedRuntimePaths -join '; ')"
+          }
+
+          foreach ($runtimePath in $runtimePaths) {
             Add-Content -Path $env:GITHUB_PATH -Value $runtimePath
           }
           $env:PATH = (($runtimePaths -join ";") + ";" + $env:PATH)
