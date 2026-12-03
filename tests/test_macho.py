@@ -1,7 +1,7 @@
 import struct
 import unittest
 
-from xcodebridge.macho import MachOParseError, parse_macho
+from xcodebridge.macho import MachOParseError, parse_file, parse_macho
 
 
 def thin64(commands=b"", ncmds=0, cpu_type=0x01000007, cpu_subtype=3):
@@ -186,6 +186,27 @@ class MachOParserTests(unittest.TestCase):
             parse_macho(thin64(), max_commands=-1)
         with self.assertRaises(ValueError):
             parse_macho(thin64(), max_architectures=0)
+
+    def test_32_bit_section_metadata_is_parsed(self):
+        section = struct.pack("<16s16sIIIIIIIII", b"__text", b"__TEXT", 0x1000, 4, 152, 2, 0, 0, 0x80000400, 0, 0)
+        segment_header = struct.pack("<II16sIIIIIIII", 0x1, 124, b"__TEXT", 0x1000, 4, 152, 4, 7, 5, 1, 0)
+        command = segment_header + section
+        header = struct.pack("<IiiIIII", 0xFEEDFACE, 7, 3, 2, 1, len(command), 0)
+        parsed = parse_macho(header + command + b"CODE")
+        parsed_section = parsed.slices[0].image.segments[0].sections[0]
+        self.assertEqual(parsed_section.name, "__text")
+        self.assertEqual(parsed_section.address, 0x1000)
+
+    def test_duplicate_symbol_table_commands_are_rejected(self):
+        command = struct.pack("<IIIIII", 0x2, 24, 56, 0, 56, 0)
+        with self.assertRaises(MachOParseError):
+            parse_macho(thin64(command + command, 2))
+
+    def test_parse_file_rejects_invalid_size_limit(self):
+        with self.assertRaises(ValueError):
+            parse_file("path-does-not-need-to-exist", max_file_size=-1)
+        with self.assertRaises(ValueError):
+            parse_file("path-does-not-need-to-exist", max_file_size=True)
 
 
 if __name__ == "__main__":
