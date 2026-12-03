@@ -1,0 +1,79 @@
+name: XB7 Darwin Mach-O native loader boundary
+
+on:
+  pull_request:
+    paths:
+      - "tests/xb7/**"
+      - "docs/architecture/xb7-native-loader-boundary.md"
+      - "README.md"
+      - ".github/workflows/xb7-native-loader-boundary.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xb7-loader-boundary
+  cancel-in-progress: true
+
+jobs:
+  build-darwin-probe:
+    name: Build and identify a minimal Darwin Mach-O probe
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile minimal Darwin executable
+        run: clang -Wall -Wextra -Werror tests/xb7/darwin_loader_probe.c -o darwin-loader-probe
+      - name: Verify Mach-O file type
+        run: |
+          file darwin-loader-probe
+          otool -hv darwin-loader-probe
+          python3 - <<'PY'
+          from pathlib import Path
+          magic = Path("darwin-loader-probe").read_bytes()[:4]
+          allowed = {b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf"}
+          if magic not in allowed:
+              raise SystemExit(f"unexpected Mach-O magic: {magic.hex()}")
+          print(f"verified_macho_magic={magic.hex()}")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xb7-darwin-macho-probe
+          path: darwin-loader-probe
+          if-no-files-found: error
+          retention-days: 7
+
+  observe-windows-native-loader:
+    name: Observe Windows native loader response
+    needs: build-darwin-probe
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: xb7-darwin-macho-probe
+          path: darwin-artifact
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Build Windows control and loader observer
+        shell: pwsh
+        run: |
+          cl /nologo /W4 /WX /Fe:pe-control.exe tests/xb7/windows_control.c
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cl /nologo /W4 /WX /Fe:loader-observer.exe tests/xb7/windows_loader_observer.c
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compare CreateProcessW behavior
+        shell: pwsh
+        run: |
+          $macho = (Resolve-Path "darwin-artifact/darwin-loader-probe").Path
+          $control = (Resolve-Path "pe-control.exe").Path
+          $result = & .\loader-observer.exe $macho $control
+          $exitCode = $LASTEXITCODE
+          $result | Set-Content -Encoding utf8 loader-observation.json
+          Get-Content loader-observation.json
+          if ($exitCode -ne 0) { exit $exitCode }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xb7-windows-loader-observation
+          path: loader-observation.json
+          if-no-files-found: error
+          retention-days: 7
