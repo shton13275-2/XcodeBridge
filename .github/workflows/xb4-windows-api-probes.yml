@@ -148,7 +148,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Swift toolchain
+      # Swift's Windows compiler requires the Visual Studio C++ toolchain
+      # and Windows SDK to be initialized in the job environment.
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install Swift toolchain and locate its Windows SDK
         shell: pwsh
         run: |
           winget install --id Swift.Toolchain -e --version 6.4.3 --source winget --accept-source-agreements --accept-package-agreements
@@ -159,10 +165,48 @@ jobs:
           if ($null -eq $swiftExe) {
             throw "Swift executable was not found after installation"
           }
+
           $swiftBin = $swiftExe.Directory.FullName
-          Add-Content -Path $env:GITHUB_PATH -Value $swiftBin
+          $swiftRoot = [System.IO.Path]::GetFullPath((Join-Path $swiftBin "..\..\..\.."))
+          $sdkSearchRoot = Join-Path $swiftRoot "Platforms"
+          if (-not (Test-Path $sdkSearchRoot)) {
+            throw "Swift platform SDK directory is missing: $sdkSearchRoot"
+          }
+
+          $sdk = Get-ChildItem -Path $sdkSearchRoot -Directory -Filter "Windows.sdk" -Recurse -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+          if ($null -eq $sdk) {
+            Get-ChildItem -Path $sdkSearchRoot -Force | Select-Object FullName
+            throw "Swift Windows.sdk was not found under $sdkSearchRoot"
+          }
+          if (-not (Test-Path (Join-Path $sdk.FullName "usr\lib\swift\windows"))) {
+            throw "Swift Windows SDK is missing its Swift standard-library directory: $($sdk.FullName)"
+          }
+
+          if ([string]::IsNullOrWhiteSpace($env:VCToolsInstallDir) -or
+              [string]::IsNullOrWhiteSpace($env:WindowsSdkDir)) {
+            throw "Visual Studio C++ tools or Windows SDK environment was not initialized"
+          }
+          Get-Command cl.exe -ErrorAction Stop | Select-Object Source
+          Get-Command link.exe -ErrorAction Stop | Select-Object Source
           & $swiftExe.FullName --version
+
+          Add-Content -Path $env:GITHUB_PATH -Value $swiftBin
           Add-Content -Path $env:GITHUB_ENV -Value "XB4_SWIFT_BIN=$swiftBin"
+          Add-Content -Path $env:GITHUB_ENV -Value "SDKROOT=$($sdk.FullName)"
+          "Swift root: $swiftRoot"
+          "Swift SDKROOT: $($sdk.FullName)"
+          "Visual Studio tools: $env:VCToolsInstallDir"
+          "Windows SDK: $env:WindowsSdkDir"
+
+      - name: Inspect Swift compiler target configuration
+        shell: pwsh
+        run: |
+          $swiftc = Join-Path $env:XB4_SWIFT_BIN "swiftc.exe"
+          Write-Host "SDKROOT=$env:SDKROOT"
+          & $swiftc -print-target-info
+          if ($LASTEXITCODE -ne 0) { throw "swiftc -print-target-info failed: $LASTEXITCODE" }
 
       - name: Compile and run Swift Foundation probe
         shell: pwsh
@@ -170,7 +214,7 @@ jobs:
           $swiftc = Join-Path $env:XB4_SWIFT_BIN "swiftc.exe"
           $out = Join-Path $env:GITHUB_WORKSPACE "build\xb4\swift"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
-          & $swiftc "tests/xb4/swift_foundation_probe.swift" "-o" "$out\swift_foundation_probe.exe"
+          & $swiftc -sdk $env:SDKROOT -v "tests/xb4/swift_foundation_probe.swift" -o "$out\swift_foundation_probe.exe"
           if ($LASTEXITCODE -ne 0) { throw "Swift Foundation probe compilation failed: $LASTEXITCODE" }
           & "$out\swift_foundation_probe.exe"
           if ($LASTEXITCODE -ne 0) { throw "Swift Foundation probe runtime failed: $LASTEXITCODE" }
