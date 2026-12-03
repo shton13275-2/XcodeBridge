@@ -1,0 +1,450 @@
+"""Read-only Mach-O metadata parser.
+
+This module never executes or maps code from the input file.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import struct
+import sys
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+
+class MachOParseError(ValueError):
+    """Raised when a Mach-O file is malformed or unsupported."""
+
+
+THIN_MAGICS = {
+    b"\xce\xfa\xed\xfe": ("<", False),
+    b"\xfe\xed\xfa\xce": (">", False),
+    b"\xcf\xfa\xed\xfe": ("<", True),
+    b"\xfe\xed\xfa\xcf": (">", True),
+}
+FAT_MAGICS = {
+    b"\xca\xfe\xba\xbe": (">", False),
+    b"\xbe\xba\xfe\xca": ("<", False),
+    b"\xca\xfe\xba\xbf": (">", True),
+    b"\xbf\xba\xfe\xca": ("<", True),
+}
+
+FILE_TYPES = {
+    1: "MH_OBJECT",
+    2: "MH_EXECUTE",
+    3: "MH_FVMLIB",
+    4: "MH_CORE",
+    5: "MH_PRELOAD",
+    6: "MH_DYLIB",
+    7: "MH_DYLINKER",
+    8: "MH_BUNDLE",
+    9: "MH_DYLIB_STUB",
+    10: "MH_DSYM",
+    11: "MH_KEXT_BUNDLE",
+}
+
+COMMAND_NAMES = {
+    0x1: "LC_SEGMENT",
+    0x2: "LC_SYMTAB",
+    0x5: "LC_UNIXTHREAD",
+    0xB: "LC_DYSYMTAB",
+    0xC: "LC_LOAD_DYLIB",
+    0xD: "LC_ID_DYLIB",
+    0xE: "LC_LOAD_DYLINKER",
+    0x18: "LC_LOAD_WEAK_DYLIB",
+    0x1B: "LC_UUID",
+    0x1D: "LC_CODE_SIGNATURE",
+    0x1F: "LC_REEXPORT_DYLIB",
+    0x20: "LC_LAZY_LOAD_DYLIB",
+    0x23: "LC_LOAD_UPWARD_DYLIB",
+    0x24: "LC_VERSION_MIN_MACOSX",
+    0x25: "LC_VERSION_MIN_IPHONEOS",
+    0x26: "LC_FUNCTION_STARTS",
+    0x28: "LC_MAIN",
+    0x2C: "LC_VERSION_MIN_TVOS",
+    0x2F: "LC_VERSION_MIN_WATCHOS",
+    0x32: "LC_BUILD_VERSION",
+    0x8000001C: "LC_RPATH",
+    0x19: "LC_SEGMENT_64",
+}
+
+DYLIB_COMMANDS = {0xC, 0xD, 0x18, 0x1F, 0x20, 0x23}
+
+
+@dataclass
+class Section:
+    name: str
+    segment_name: str
+    address: int
+    size: int
+    file_offset: int
+    alignment: int
+    flags: int
+
+
+@dataclass
+class Segment:
+    name: str
+    vm_address: int
+    vm_size: int
+    file_offset: int
+    file_size: int
+    max_protection: int
+    initial_protection: int
+    section_count: int
+    sections: list[Section] = field(default_factory=list)
+
+
+@dataclass
+class Symbol:
+    name: str
+    symbol_type: int
+    section_index: int
+    description: int
+    value: int
+
+
+@dataclass
+class LoadCommand:
+    command: int
+    name: str
+    size: int
+    details: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class ThinImage:
+    format: str
+    endian: str
+    cpu_type: int
+    cpu_subtype: int
+    file_type: int
+    file_type_name: str
+    command_count: int
+    command_bytes: int
+    flags: int
+    reserved: int | None
+    commands: list[LoadCommand]
+    segments: list[Segment]
+    symbols: list[Symbol]
+    dylibs: list[str]
+    rpaths: list[str]
+    build_version: dict[str, int] | None
+
+
+@dataclass
+class FatSlice:
+    cpu_type: int
+    cpu_subtype: int
+    offset: int
+    size: int
+    align: int
+    image: ThinImage
+
+
+@dataclass
+class MachOFile:
+    format: str
+    slices: list[FatSlice]
+
+
+def _need(data: bytes, offset: int, size: int, label: str) -> None:
+    if offset < 0 or size < 0 or offset > len(data) or size > len(data) - offset:
+        raise MachOParseError(f"{label} is outside the available file data")
+
+
+def _need_in_segment(
+    data: bytes, offset: int, size: int, segment_offset: int, segment_size: int, label: str
+) -> None:
+    segment_end = segment_offset + segment_size
+    if offset < segment_offset or offset > segment_end or size > segment_end - offset:
+        raise MachOParseError(f"{label} is outside its containing segment")
+    _need(data, offset, size, label)
+
+
+def _validate_section_layout(
+    address: int, size: int, alignment: int, segment_address: int, segment_size: int, label: str
+) -> None:
+    if alignment > 31:
+        raise MachOParseError(f"{label} has an invalid alignment exponent")
+    segment_end = segment_address + segment_size
+    if address < segment_address or address > segment_end or size > segment_end - address:
+        raise MachOParseError(f"{label} is outside its containing virtual-memory segment")
+
+
+def _cstring(data: bytes, offset: int, limit: int, label: str) -> str:
+    if offset < 0 or offset >= limit or limit > len(data):
+        raise MachOParseError(f"invalid {label} string offset")
+    end = data.find(b"\0", offset, limit)
+    if end < 0:
+        raise MachOParseError(f"unterminated {label} string")
+    return data[offset:end].decode("utf-8", errors="replace")
+
+
+def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
+    _need(data, 0, 4, "Mach-O magic")
+    magic = data[:4]
+    if magic not in THIN_MAGICS:
+        raise MachOParseError("unrecognized thin Mach-O magic")
+    endian, is_64 = THIN_MAGICS[magic]
+    header_size = 32 if is_64 else 28
+    _need(data, 0, header_size, "Mach-O header")
+    if is_64:
+        values = struct.unpack_from(endian + "IiiIIIII", data, 0)
+        _, cpu_type, cpu_subtype, file_type, ncmds, sizeofcmds, flags, reserved = values
+    else:
+        values = struct.unpack_from(endian + "IiiIIII", data, 0)
+        _, cpu_type, cpu_subtype, file_type, ncmds, sizeofcmds, flags = values
+        reserved = None
+
+    if ncmds > max_commands:
+        raise MachOParseError(f"load-command count exceeds limit ({max_commands})")
+    command_start = header_size
+    _need(data, command_start, sizeofcmds, "load-command area")
+    command_end = command_start + sizeofcmds
+    cursor = command_start
+    commands: list[LoadCommand] = []
+    segments: list[Segment] = []
+    dylibs: list[str] = []
+    rpaths: list[str] = []
+    build_version = None
+    symtab: tuple[int, int, int, int] | None = None
+
+    for index in range(ncmds):
+        _need(data, cursor, 8, f"load command {index} header")
+        cmd, cmdsize = struct.unpack_from(endian + "II", data, cursor)
+        if cmdsize < 8 or cmdsize % 4:
+            raise MachOParseError(f"load command {index} has invalid cmdsize or alignment")
+        if cursor + cmdsize > command_end:
+            raise MachOParseError(f"load command {index} exceeds sizeofcmds")
+        details: dict[str, Any] = {}
+        base_cmd = cmd & 0x7FFFFFFF
+        name = COMMAND_NAMES.get(cmd, COMMAND_NAMES.get(base_cmd, f"UNKNOWN_0x{cmd:08x}"))
+
+        if cmd in DYLIB_COMMANDS:
+            if cmdsize < 24:
+                raise MachOParseError(f"{name} is shorter than its fixed structure")
+            name_offset = struct.unpack_from(endian + "I", data, cursor + 8)[0]
+            if name_offset < 24 or name_offset >= cmdsize:
+                raise MachOParseError(f"{name} has an invalid name offset")
+            dylib_name = _cstring(data, cursor + name_offset, cursor + cmdsize, name)
+            details["path"] = dylib_name
+            if cmd != 0xD:
+                dylibs.append(dylib_name)
+
+        elif cmd == 0x8000001C:
+            if cmdsize < 12:
+                raise MachOParseError("LC_RPATH is shorter than its fixed structure")
+            path_offset = struct.unpack_from(endian + "I", data, cursor + 8)[0]
+            if path_offset < 12 or path_offset >= cmdsize:
+                raise MachOParseError("LC_RPATH has an invalid path offset")
+            path = _cstring(data, cursor + path_offset, cursor + cmdsize, "LC_RPATH")
+            details["path"] = path
+            rpaths.append(path)
+
+        elif cmd == 0x2:
+            if cmdsize < 24:
+                raise MachOParseError("LC_SYMTAB is shorter than its fixed structure")
+            if symtab is not None:
+                raise MachOParseError("multiple LC_SYMTAB commands are not supported")
+            symoff, nsyms, stroff, strsize = struct.unpack_from(endian + "IIII", data, cursor + 8)
+            symtab = (symoff, nsyms, stroff, strsize)
+            details.update(symbol_offset=symoff, symbol_count=nsyms, string_offset=stroff, string_size=strsize)
+
+        elif cmd == 0x32:
+            if cmdsize < 24:
+                raise MachOParseError("LC_BUILD_VERSION is shorter than its fixed structure")
+            platform, minos, sdk, ntools = struct.unpack_from(endian + "IIII", data, cursor + 8)
+            if 24 + ntools * 8 > cmdsize:
+                raise MachOParseError("LC_BUILD_VERSION tool list exceeds command size")
+            details.update(platform=platform, min_os=minos, sdk=sdk, tool_count=ntools)
+            build_version = {"platform": platform, "min_os": minos, "sdk": sdk, "tool_count": ntools}
+
+        elif cmd == 0x1:
+            if cmdsize < 56:
+                raise MachOParseError("LC_SEGMENT is shorter than its fixed structure")
+            segname = data[cursor + 8:cursor + 24].split(b"\0", 1)[0].decode("ascii", "replace")
+            vmaddr, vmsize, fileoff, filesize, maxprot, initprot, nsects, _ = struct.unpack_from(
+                endian + "IIIIIIII", data, cursor + 24
+            )
+            if 56 + nsects * 68 > cmdsize:
+                raise MachOParseError("32-bit segment section table exceeds command size")
+            _need(data, fileoff, filesize, f"segment {segname} file range")
+            sections = []
+            for section_index in range(nsects):
+                section_offset = cursor + 56 + section_index * 68
+                sectname = data[section_offset:section_offset + 16].split(b"\0", 1)[0].decode("ascii", "replace")
+                section_segment = data[section_offset + 16:section_offset + 32].split(b"\0", 1)[0].decode("ascii", "replace")
+                address, section_size, data_offset, alignment, _, _, section_flags, _, _ = struct.unpack_from(
+                    endian + "IIIIIIIII", data, section_offset + 32
+                )
+                _validate_section_layout(address, section_size, alignment, vmaddr, vmsize, f"section {sectname}")
+                section_type = section_flags & 0xFF
+                if section_type not in {1, 0xC, 0x12} and section_size:
+                    _need_in_segment(data, data_offset, section_size, fileoff, filesize, f"section {sectname} file range")
+                sections.append(Section(sectname, section_segment, address, section_size, data_offset, alignment, section_flags))
+            segments.append(Segment(segname, vmaddr, vmsize, fileoff, filesize, maxprot, initprot, nsects, sections))
+            details.update(segment=segname, section_count=nsects)
+
+        elif cmd == 0x19:
+            if cmdsize < 72:
+                raise MachOParseError("LC_SEGMENT_64 is shorter than its fixed structure")
+            segname = data[cursor + 8:cursor + 24].split(b"\0", 1)[0].decode("ascii", "replace")
+            vmaddr, vmsize, fileoff, filesize, maxprot, initprot, nsects, _ = struct.unpack_from(
+                endian + "QQQQIIII", data, cursor + 24
+            )
+            if 72 + nsects * 80 > cmdsize:
+                raise MachOParseError("64-bit segment section table exceeds command size")
+            _need(data, fileoff, filesize, f"segment {segname} file range")
+            sections = []
+            for section_index in range(nsects):
+                section_offset = cursor + 72 + section_index * 80
+                sectname = data[section_offset:section_offset + 16].split(b"\0", 1)[0].decode("ascii", "replace")
+                section_segment = data[section_offset + 16:section_offset + 32].split(b"\0", 1)[0].decode("ascii", "replace")
+                address, section_size, data_offset, alignment, _, _, section_flags, _, _, _ = struct.unpack_from(
+                    endian + "QQIIIIIIII", data, section_offset + 32
+                )
+                _validate_section_layout(address, section_size, alignment, vmaddr, vmsize, f"section {sectname}")
+                section_type = section_flags & 0xFF
+                if section_type not in {1, 0xC, 0x12} and section_size:
+                    _need_in_segment(data, data_offset, section_size, fileoff, filesize, f"section {sectname} file range")
+                sections.append(Section(sectname, section_segment, address, section_size, data_offset, alignment, section_flags))
+            segments.append(Segment(segname, vmaddr, vmsize, fileoff, filesize, maxprot, initprot, nsects, sections))
+            details.update(segment=segname, section_count=nsects)
+
+        commands.append(LoadCommand(cmd, name, cmdsize, details))
+        cursor += cmdsize
+
+    if cursor != command_end:
+        raise MachOParseError("load-command sizes do not match sizeofcmds")
+
+    symbols: list[Symbol] = []
+    if symtab is not None:
+        symoff, nsyms, stroff, strsize = symtab
+        entry_size = 16 if is_64 else 12
+        _need(data, symoff, nsyms * entry_size, "symbol table")
+        _need(data, stroff, strsize, "symbol string table")
+        for symbol_index in range(nsyms):
+            entry_offset = symoff + symbol_index * entry_size
+            if is_64:
+                string_index, symbol_type, section_index, description, value = struct.unpack_from(endian + "IBBHQ", data, entry_offset)
+            else:
+                string_index, symbol_type, section_index, description, value = struct.unpack_from(endian + "IBBHI", data, entry_offset)
+            if string_index >= strsize:
+                raise MachOParseError(f"symbol {symbol_index} has an invalid string-table index")
+            symbol_name = "" if string_index == 0 else _cstring(data, stroff + string_index, stroff + strsize, "symbol")
+            symbols.append(Symbol(symbol_name, symbol_type, section_index, description, value))
+
+    return ThinImage(
+        format="Mach-O 64-bit" if is_64 else "Mach-O 32-bit",
+        endian="little" if endian == "<" else "big",
+        cpu_type=cpu_type,
+        cpu_subtype=cpu_subtype,
+        file_type=file_type,
+        file_type_name=FILE_TYPES.get(file_type, f"UNKNOWN_{file_type}"),
+        command_count=ncmds,
+        command_bytes=sizeofcmds,
+        flags=flags,
+        reserved=reserved,
+        commands=commands,
+        segments=segments,
+        symbols=symbols,
+        dylibs=dylibs,
+        rpaths=rpaths,
+        build_version=build_version,
+    )
+
+
+def parse_macho(data: bytes, *, max_commands: int = 100_000, max_architectures: int = 128) -> MachOFile:
+    """Parse a Mach-O or FAT Mach-O byte string without executing it."""
+    if not isinstance(data, bytes):
+        raise TypeError("data must be bytes")
+    if not isinstance(max_commands, int) or isinstance(max_commands, bool) or max_commands < 0:
+        raise ValueError("max_commands must be a non-negative integer")
+    if not isinstance(max_architectures, int) or isinstance(max_architectures, bool) or max_architectures < 1:
+        raise ValueError("max_architectures must be a positive integer")
+    _need(data, 0, 4, "file magic")
+    magic = data[:4]
+
+    if magic in THIN_MAGICS:
+        return MachOFile("thin", [FatSlice(0, 0, 0, len(data), 0, _parse_thin(data, max_commands))])
+
+    if magic not in FAT_MAGICS:
+        raise MachOParseError("file is not a supported Mach-O or FAT Mach-O binary")
+
+    endian, is_64 = FAT_MAGICS[magic]
+    _need(data, 0, 8, "FAT header")
+    architecture_count = struct.unpack_from(endian + "I", data, 4)[0]
+    if architecture_count == 0 or architecture_count > max_architectures:
+        raise MachOParseError(f"invalid FAT architecture count ({architecture_count})")
+
+    record_size = 32 if is_64 else 20
+    table_size = architecture_count * record_size
+    _need(data, 8, table_size, "FAT architecture table")
+    slices: list[FatSlice] = []
+    slice_ranges: list[tuple[int, int]] = []
+
+    for index in range(architecture_count):
+        offset = 8 + index * record_size
+        if is_64:
+            cpu_type, cpu_subtype, slice_offset, slice_size, align, reserved = struct.unpack_from(
+                endian + "iiQQII", data, offset
+            )
+            max_alignment_exponent = 63
+            if reserved != 0:
+                raise MachOParseError(f"FAT slice {index} has a non-zero reserved field")
+        else:
+            cpu_type, cpu_subtype, slice_offset, slice_size, align = struct.unpack_from(
+                endian + "iiIII", data, offset
+            )
+            max_alignment_exponent = 31
+        if align > max_alignment_exponent:
+            raise MachOParseError(f"FAT slice {index} has an invalid alignment exponent")
+        if slice_size == 0:
+            raise MachOParseError(f"FAT slice {index} has an empty data range")
+        if slice_offset % (1 << align):
+            raise MachOParseError(f"FAT slice {index} offset does not satisfy its declared alignment")
+        if slice_offset < 8 + table_size:
+            raise MachOParseError(f"FAT slice {index} overlaps its architecture table")
+        slice_end = slice_offset + slice_size
+        for previous_start, previous_end in slice_ranges:
+            if slice_offset < previous_end and previous_start < slice_end:
+                raise MachOParseError(f"FAT slice {index} overlaps another architecture slice")
+        _need(data, slice_offset, slice_size, f"FAT slice {index}")
+        slice_ranges.append((slice_offset, slice_end))
+        image_data = data[slice_offset:slice_offset + slice_size]
+        image = _parse_thin(image_data, max_commands)
+        if image.cpu_type != cpu_type or image.cpu_subtype != cpu_subtype:
+            raise MachOParseError(f"FAT slice {index} CPU metadata does not match its inner header")
+        slices.append(FatSlice(cpu_type, cpu_subtype, slice_offset, slice_size, align, image))
+
+    return MachOFile("fat64" if is_64 else "fat32", slices)
+
+
+def parse_file(path: str | Path, *, max_file_size: int = 512 * 1024 * 1024) -> MachOFile:
+    """Read and parse a bounded file. The file is never executed."""
+    if not isinstance(max_file_size, int) or isinstance(max_file_size, bool) or max_file_size < 0:
+        raise ValueError("max_file_size must be a non-negative integer")
+    file_path = Path(path)
+    size = file_path.stat().st_size
+    if size > max_file_size:
+        raise MachOParseError(f"file exceeds configured size limit ({max_file_size} bytes)")
+    return parse_macho(file_path.read_bytes())
+
+
+def _main() -> int:
+    parser = argparse.ArgumentParser(description="Read-only Mach-O metadata inspector")
+    parser.add_argument("path", help="Mach-O or FAT Mach-O file to inspect")
+    args = parser.parse_args()
+    try:
+        result = parse_file(args.path)
+    except (OSError, MachOParseError) as exc:
+        print(json.dumps({"error": str(exc)}, ensure_ascii=False), file=sys.stderr)
+        return 2
+    print(json.dumps(asdict(result), ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_main())
