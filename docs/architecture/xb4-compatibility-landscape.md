@@ -74,7 +74,7 @@ The reviewed Windows GNUstep toolchain component list does not identify an Apple
 
 **Implication**
 
-CoreGraphics remains an unresolved compatibility area. XB4-2 first tested Windows GDI+ as a host-side drawing primitive for bitmap fills, a 2D translation, path stroking, and pixel readback; that probe passed CI. A second probe now evaluates Cairo on Windows, including its advertised Win32 surface feature and the same in-memory raster/transform/path subset; its CI result is pending. Both are backend-candidate experiments only: neither exposes CoreGraphics headers or symbols nor establishes matching coordinate, color-space, compositing, ownership, PDF, or ABI semantics. Do not equate a GUI backend or a drawing API with CoreGraphics compatibility. The next investigation should inventory the CoreGraphics symbols and data types required by representative Xcode components, then classify each as available, emulatable, or a blocker.
+CoreGraphics remains an unresolved compatibility area. XB4-2 first tested Windows GDI+ as a host-side drawing primitive for bitmap fills, a 2D translation, path stroking, and pixel readback; that probe passed CI. A second probe evaluates Cairo on Windows, including its advertised Win32 surface feature and the same in-memory raster/transform/path subset; CI passed on run `47013906706`. A follow-up now exercises `cairo_win32_surface_create` over an HDC-backed DIB section, with CI validation pending. Both are backend-candidate experiments only: neither exposes CoreGraphics headers or symbols nor establishes matching coordinate, color-space, compositing, ownership, PDF, or ABI semantics. Do not equate a GUI backend or a drawing API with CoreGraphics compatibility. The next investigation should inventory the CoreGraphics symbols and data types required by representative Xcode components, then classify each as available, emulatable, or a blocker.
 
 Sources:
 - Apple Core Graphics: https://developer.apple.com/documentation/coregraphics
@@ -122,7 +122,7 @@ The following is a research architecture, not an implementation commitment:
 
 1. Build a symbol-level Foundation/CoreFoundation inventory from public headers and identify overlaps among GNUstep Base, CoreBase, and Swift Corelibs Foundation.
 2. Inspect libobjc2's Windows ABI and compare only documented runtime contracts; do not infer Apple ABI compatibility from Objective-C language support.
-3. Expand the CoreGraphics/Quartz symbol inventory; compare GDI+ and Cairo against required path, transform, image, color, clipping, compositing, and PDF behavior. Current probes cover only a narrow raster/vector subset; Cairo CI validation is pending.
+3. Expand the CoreGraphics/Quartz symbol inventory; compare GDI+ and Cairo against required path, transform, image, color, clipping, compositing, and PDF behavior. Current probes cover only a narrow raster/vector subset. The in-memory Cairo probe passed, while the new HDC-backed Win32 surface integration probe is pending.
 4. Map AppKit dependencies and identify which gaps are framework gaps versus missing Darwin services.
 5. Create small, legally sourced, source-level compatibility probes. Record compiler, SDK, library versions, test output, and unsupported APIs.
 6. Keep the project status explicit: no Xcode launch, full framework compatibility, or Apple binary execution has been demonstrated.
@@ -136,3 +136,10 @@ The following is a research architecture, not an implementation commitment:
 - Swift source-code overview: https://www.swift.org/documentation/source-code/
 - Darling: https://github.com/darlinghq/darling
 - Darling known non-functional software: https://docs.darlinghq.org/known-nonfunctional-software.html
+
+
+### Cairo Win32 surface integration follow-up
+
+A dedicated probe now creates a Windows memory device context (HDC), selects a top-down 32-bit DIB section into it, and asks Cairo to create a Win32 surface over that HDC. It then checks pixel memory after Cairo performs a solid fill, an affine translation, and a path stroke. This closes the earlier gap where Cairo's Win32 surface support was only detected through a compile-time feature macro.
+
+This remains off-screen HDC integration evidence. It does not establish visible HWND presentation, desktop composition, input/event integration, CoreGraphics symbols, or AppKit compatibility. See `docs/architecture/xb4-coregraphics-probe.md` for the probe contract and CI status.
