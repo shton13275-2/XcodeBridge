@@ -273,12 +273,20 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "wsl2-experiment" | Out-Null
-          # Avoid capturing wslpath output through wsl.exe: PowerShell can receive
-          # that output with embedded NUL characters on hosted Windows runners.
-          # WSL's default automount maps the runner workspace drive to /mnt/<drive>.
+          # Avoid wslpath output capture: hosted Windows may return embedded NULs.
+          # WSL's default automount maps the workspace drive to /mnt/<drive>.
           $workspace = $env:GITHUB_WORKSPACE
           $driveRoot = [System.IO.Path]::GetPathRoot($workspace)
-          if ($driveRoot -notmatch '^([A-Za-z]):\\
+          if (-not $driveRoot -or $driveRoot.Length -lt 2 -or $driveRoot[1] -ne ':') {
+            throw "GITHUB_WORKSPACE is not on a drive-letter path: $workspace"
+          }
+          $drive = $driveRoot.Substring(0, 1).ToLowerInvariant()
+          $relativePath = $workspace.Substring($driveRoot.Length).Replace([char]92, [char]47)
+          $repoPath = "/mnt/$drive/$relativePath"
+          & wsl.exe --distribution Ubuntu --user root --exec /usr/bin/test -d $repoPath
+          if ($LASTEXITCODE -ne 0) {
+            throw "The WSL automount path does not exist: $repoPath"
+          }
           $script = @'
           set -euo pipefail
           REPO_PATH='__REPO_PATH__'
