@@ -20,13 +20,14 @@ Workflow path filters, per-PR concurrency cancellation, and stage-specific valid
 - XB5: Swift runtime and API evidence probes. Findings are limited to the exact tested toolchains, signatures, and behavior.
 - XB6: Bounded Xcode-style bundle inventory, Mach-O dependency analysis, bundle containment reporting, dyld path-token classification, and explicit evidence assessment. Synthetic fixtures only; no actual Xcode.app has been scanned.
 - XB7-1: Windows native-loader boundary probe. Confirmed that Windows rejects the tiny Darwin Mach-O fixture with ERROR_BAD_EXE_FORMAT, while the Windows PE control executes.
-- XB7-2: Darling Mach-O command-line runtime probe. CI builds an x86_64 Mach-O fixture, validates the Linux native-loader boundary, tests the harness, and attempts actual execution using a digest-pinned official Darling package archive on Ubuntu. A separate WSL2 host test remains distinct.
+- XB7-2: Darling Mach-O command-line runtime probe. CI builds an x86_64 Mach-O fixture, validates the Linux native-loader boundary, tests the harness, and executes the fixture using a digest-pinned official Darling package archive on Ubuntu.
+- XB7-3: WSL2 host preflight diagnostics for architecture, kernel, WSL markers, Darling presence, prefix filesystem, extended attributes, and FUSE observations. Actual WSL2 Mach-O execution still requires running the fixture harness on a real WSL2 host.
 
 See docs/architecture/xb6-evidence-assessment.md, docs/architecture/xb7-native-loader-boundary.md, and docs/architecture/xb7-darling-wsl2-probe.md.
 
 ## Next stage
 
-Confirm the actual Darling runtime CI result first. If it passes, expand to a small set of command-line toolchain checks, then Swift compiler behavior and framework initialization. GUI startup and Xcode-specific workflows remain separate later investigations. The Darling project currently states that the Xcode IDE itself does not run yet.
+Run the XB7-3 preflight and Mach-O fixture on an actual x86_64 WSL2 host. If that passes, expand to a small set of command-line toolchain checks, then Swift compiler behavior and framework initialization. GUI startup and Xcode-specific workflows remain separate later investigations.
 
 ## Explicit non-claims
 
