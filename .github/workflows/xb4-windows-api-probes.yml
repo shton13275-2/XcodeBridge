@@ -440,7 +440,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $out = Join-Path $env:GITHUB_WORKSPACE "build\\xb4\\appkit"
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb4/appkit"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           $compiler = Get-Command cl.exe -ErrorAction Stop
           $exe = Join-Path $out "appkit_hwnd_lifecycle_probe.exe"
@@ -450,7 +450,7 @@ jobs:
       - name: Run HWND lifecycle observation probe
         shell: pwsh
         run: |
-          $exe = Join-Path $env:GITHUB_WORKSPACE "build\\xb4\\appkit\\appkit_hwnd_lifecycle_probe.exe"
+          $exe = Join-Path $env:GITHUB_WORKSPACE "build/xb4/appkit/appkit_hwnd_lifecycle_probe.exe"
           if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
             throw "HWND lifecycle probe executable was not produced: $exe"
           }
