@@ -1,5 +1,9 @@
 #include <cairo.h>
 
+#ifndef CAIRO_HAS_WIN32_SURFACE
+#error "The selected Cairo build does not advertise Win32 surface support"
+#endif
+
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
