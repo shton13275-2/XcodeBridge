@@ -345,7 +345,8 @@ jobs:
                 Select-Object -ExpandProperty Name
             }
           ) | Sort-Object -Unique
-          $runtimeDllNames | ConvertTo-Json | Set-Content -Path "$out\swift-runtime-dlls.json" -Encoding utf8
+          $runtimeDllNamesJson = ConvertTo-Json -InputObject @($runtimeDllNames)
+          $runtimeDllNamesJson | Set-Content -Path "$out\swift-runtime-dlls.json" -Encoding utf8
 
           python scripts/inspect_swift_runtime.py --target-info "$out\swift-target-info.json" --dependencies "$out\swift-pe-dependencies.txt" --runtime-dlls "$out\swift-runtime-dlls.json" --output "$out\swift-runtime-inventory.json"
           if ($LASTEXITCODE -ne 0) { throw "Swift runtime inventory generation failed: $LASTEXITCODE" }
