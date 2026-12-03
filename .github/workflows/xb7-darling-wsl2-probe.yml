@@ -364,6 +364,8 @@ jobs:
           exit "$probe_exit"
           '@
           $script = $script.Replace("__REPO_PATH__", $repoPath.Replace("'", "'\''"))
+          # PowerShell here-strings use CRLF on Windows; normalize before piping to bash.
+          $script = $script -replace "`r`n", "`n"
           $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($script))
           Set-Content -NoNewline -Encoding ascii "wsl2-experiment/run-darling-probe.b64" $encoded
       - name: Install Darling and execute Mach-O inside WSL2
