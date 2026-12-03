@@ -1,0 +1,54 @@
+name: XB4 event propagation probe
+
+on:
+  pull_request:
+    paths:
+      - "tests/xb4/appkit_event_propagation_probe.c"
+      - ".github/workflows/xb4-event-propagation.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  event-propagation:
+    name: Host-independent event propagation
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile event propagation probe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb4/appkit"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $compiler = Get-Command cl.exe -ErrorAction Stop
+          $exe = Join-Path $out "appkit_event_propagation_probe.exe"
+          & $compiler.Source /nologo /W4 /WX /std:c11 /TC "tests/xb4/appkit_event_propagation_probe.c" "/Fe:$exe"
+          if ($LASTEXITCODE -ne 0) { throw "Event propagation probe compilation failed: $LASTEXITCODE" }
+      - name: Run event propagation probe
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:GITHUB_WORKSPACE "build/xb4/appkit/appkit_event_propagation_probe.exe"
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Probe executable was not produced: $exe" }
+          $probeOutput = & $exe 2>&1
+          $probeExitCode = $LASTEXITCODE
+          $probeOutput | ForEach-Object { Write-Host $_ }
+          if ($probeExitCode -ne 0) { throw "Event propagation probe failed: $probeExitCode" }
+          if (($probeOutput -join [Environment]::NewLine) -notmatch "XB4_EVENT_PROPAGATION_PROBE_OK") {
+            throw "Event propagation success marker was not emitted"
+          }
+      - name: Upload event propagation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xb4-appkit-event-propagation
+          path: build/xb4/appkit
+          if-no-files-found: warn

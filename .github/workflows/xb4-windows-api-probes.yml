@@ -1,10 +1,23 @@
 name: XB4 Windows API probes
 
 on:
-  push:
-    branches: ["xb3/**", "xb4/**"]
   pull_request:
+    paths:
+      - "src/**"
+      - "tests/xb4/foundation_probe.m"
+      - "tests/xb4/objective_c_runtime_probe.m"
+      - "tests/xb4/corefoundation_probe.c"
+      - "tests/xb4/swift_foundation_probe.swift"
+      - "tests/xb4/coregraphics_*.c"
+      - "tests/xb4/coregraphics_*.cpp"
+      - "tests/xb4/appkit_hwnd_lifecycle_probe.c"
+      - "tests/xb4/appkit_logical_view_tree_probe.c"
+      - "tests/xb4/appkit_input_normalization_probe.c"
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

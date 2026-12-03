@@ -20,7 +20,7 @@ Probe source: tests/xb4/appkit_input_view_dispatch_probe.c.
 
 Workflow: .github/workflows/xb4-input-view-dispatch.yml.
 
-The Windows CI job compiles the portable C probe with MSVC /W4 /WX /std:c11, runs deterministic assertions, and requires the marker XB4_INPUT_VIEW_DISPATCH_PROBE_OK.
+The Windows CI job compiles the portable C probe with MSVC /W4 /WX /std:c11, runs deterministic assertions, and requires the marker XB4_INPUT_VIEW_DISPATCH_PROBE_OK. The dedicated workflow (run 47025072839), Python suite (run 47025073008), Mach-O LLVM cross-check (run 47025072919), and full XB4 Windows API workflow (run 47025072945) all passed on PR head c95f65685d2bf2648be317a79f30df3bc712c66e.
 
 ## Explicit limitations
 
