@@ -8,6 +8,10 @@ on:
       - "tests/xb4/objective_c_runtime_probe.m"
       - "tests/xb4/corefoundation_probe.c"
       - "tests/xb4/swift_foundation_probe.swift"
+      - "tests/xb5/**"
+      - "scripts/compare_swift_abi_inventories.py"
+      - "tests/test_compare_swift_abi_inventories.py"
+      - "docs/architecture/xb5-abi-diff-analysis.md"
       - "scripts/inspect_swift_runtime.py"
       - "tests/test_inspect_swift_runtime.py"
       - "docs/architecture/xb5-swift-runtime-inventory.md"
@@ -357,6 +361,20 @@ jobs:
           & "$out\swift_foundation_probe.exe"
           if ($LASTEXITCODE -ne 0) { throw "Swift Foundation probe runtime failed: $LASTEXITCODE" }
 
+      - name: Build and inspect public Swift ABI probe
+        shell: pwsh
+        run: |
+          $swiftc = Join-Path $env:XB4_SWIFT_BIN "swiftc.exe"
+          $out = Join-Path $env:GITHUB_WORKSPACE "build\xb5\swift"
+          $library = Join-Path $out "XcodeBridgeABIProbe.dll"
+          & $swiftc -emit-library -module-name XcodeBridgeABIProbe "tests/xb5/swift_abi_probe.swift" -o $library
+          if ($LASTEXITCODE -ne 0) { throw "Swift ABI probe DLL compilation failed: $LASTEXITCODE" }
+          $dumpbin = Get-Command dumpbin.exe -ErrorAction Stop
+          & $dumpbin.Source /exports $library | Set-Content -Path "$out\swift-abi-exports.txt" -Encoding utf8
+          if ($LASTEXITCODE -ne 0) { throw "Swift ABI export inspection failed: $LASTEXITCODE" }
+          & $dumpbin.Source /headers $library | Set-Content -Path "$out\swift-abi-object-header.txt" -Encoding utf8
+          if ($LASTEXITCODE -ne 0) { throw "Swift ABI header inspection failed: $LASTEXITCODE" }
+
       - name: Upload Swift probe evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -418,6 +436,17 @@ jobs:
           )
           PY
 
+      - name: Build and inspect public Swift ABI probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="build/xb5/darwin"
+          target="$(cat "$out/target-triple.txt")"
+          sdk="$(cat "$out/macos-sdk-path.txt")"
+          swiftc -target "$target" -sdk "$sdk" -emit-library -module-name XcodeBridgeABIProbe tests/xb5/swift_abi_probe.swift -o "$out/libXcodeBridgeABIProbe.dylib"
+          nm -gU "$out/libXcodeBridgeABIProbe.dylib" > "$out/swift-abi-exports.txt"
+          otool -hv "$out/libXcodeBridgeABIProbe.dylib" > "$out/swift-abi-object-header.txt"
+
       - name: Upload Darwin Swift evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -425,6 +454,42 @@ jobs:
           name: xb5-darwin-swift-inventory
           path: build/xb5/darwin
           if-no-files-found: warn
+
+  swift-abi-diff:
+    name: Compare Windows and Darwin Swift ABI evidence
+    runs-on: ubuntu-latest
+    needs:
+      - swift-foundation
+      - swift-darwin-inventory
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Download Windows Swift evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: xb5-swift-runtime-inventory
+          path: artifacts/windows
+
+      - name: Download Darwin Swift evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: xb5-darwin-swift-inventory
+          path: artifacts/darwin
+
+      - name: Compare paired ABI evidence
+        run: |
+          python scripts/compare_swift_abi_inventories.py --windows artifacts/windows/xb5/swift --darwin artifacts/darwin --output build/xb5/comparison/swift-abi-comparison.json
+
+      - name: Upload Swift ABI comparison report
+        uses: actions/upload-artifact@v4
+        with:
+          name: xb5-swift-abi-comparison
+          path: build/xb5/comparison/swift-abi-comparison.json
+          if-no-files-found: error
 
   coregraphics-gdiplus:
     name: Windows GDI+ 2D backend candidate
