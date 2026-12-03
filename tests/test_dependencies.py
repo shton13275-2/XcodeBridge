@@ -12,7 +12,13 @@ def dylib_image(install_name=None, dependencies=(), cpu_type=0x01000007, cpu_sub
         if value is None:
             continue
         encoded = value.encode("utf-8") + b"\0"
-        commands.append(struct.pack("<IIIIII", command_id, 24 + len(encoded), 24, 0, 0, 0) + encoded)
+        command_size = (24 + len(encoded) + 3) & ~3
+        padding = b"\0" * (command_size - 24 - len(encoded))
+        commands.append(
+            struct.pack("<IIIIII", command_id, command_size, 24, 0, 0, 0)
+            + encoded
+            + padding
+        )
     command_bytes = b"".join(commands)
     header = struct.pack(
         "<IiiIIIII", 0xFEEDFACF, cpu_type, cpu_subtype, 6, len(commands),
