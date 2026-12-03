@@ -1,0 +1,49 @@
+name: XB4 input-to-view dispatch probe
+
+on:
+  push:
+    branches: ["xb4/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  input-view-dispatch:
+    name: Host-independent input-to-view dispatch
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile input-to-view dispatch probe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb4/appkit"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $compiler = Get-Command cl.exe -ErrorAction Stop
+          $exe = Join-Path $out "appkit_input_view_dispatch_probe.exe"
+          & $compiler.Source /nologo /W4 /WX /std:c11 /TC "tests/xb4/appkit_input_view_dispatch_probe.c" "/Fe:$exe"
+          if ($LASTEXITCODE -ne 0) { throw "Input-to-view dispatch probe compilation failed: $LASTEXITCODE" }
+      - name: Run input-to-view dispatch probe
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:GITHUB_WORKSPACE "build/xb4/appkit/appkit_input_view_dispatch_probe.exe"
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Probe executable was not produced: $exe" }
+          $probeOutput = & $exe 2>&1
+          $probeExitCode = $LASTEXITCODE
+          $probeOutput | ForEach-Object { Write-Host $_ }
+          if ($probeExitCode -ne 0) { throw "Input-to-view dispatch probe failed: $probeExitCode" }
+          if (($probeOutput -join [Environment]::NewLine) -notmatch "XB4_INPUT_VIEW_DISPATCH_PROBE_OK") {
+            throw "Input-to-view dispatch success marker was not emitted"
+          }
+      - name: Upload input-to-view dispatch evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xb4-appkit-input-view-dispatch
+          path: build/xb4/appkit
+          if-no-files-found: warn

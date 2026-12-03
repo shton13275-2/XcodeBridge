@@ -91,7 +91,7 @@ This is a deliberately small compatibility-model experiment. It does not impleme
 
 ### XB4-W3: input normalization
 
-**Implemented; Windows CI validation pending.**
+**Implemented and validated in PR CI run `47023565652` and push CI run `47023541250`; both workflow runs passed.**
 
 - Probe source: `tests/xb4/appkit_input_normalization_probe.c`.
 - Workflow job: `Win32 input normalization`.
@@ -102,6 +102,7 @@ This is a deliberately small compatibility-model experiment. It does not impleme
 - Represents `WM_CHAR` / `WM_SYSCHAR` as individual UTF-16 code units, not Unicode scalar values or complete text-input sessions.
 - Records focus gain/loss and preserves event order in a bounded event log.
 - Emits `XB4_INPUT_NORMALIZATION_PROBE_OK` only when all deterministic assertions pass.
+- Validation: both PR run `47023565652` and push run `47023541250` passed, including the dedicated input-normalization job.
 
 The probe does not implement NSEvent, AppKit event coalescing, text services, IME, dead-key composition, Unicode text-session handling, gestures, tablet/pressure, touch, accessibility, or NSResponder dispatch. Direct `SendMessageW` calls validate the normalization function against known message fields; they do not prove real hardware input delivery or full message-loop behavior.
 
