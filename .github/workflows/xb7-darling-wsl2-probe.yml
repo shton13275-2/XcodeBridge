@@ -5,6 +5,7 @@ on:
     paths:
       - "tests/xb7/**"
       - "scripts/probe_darling.py"
+      - "scripts/inspect_wsl2_host.py"
       - "tests/test_probe_darling.py"
       - "docs/architecture/xb7-darling-wsl2-probe.md"
       - "README.md"
