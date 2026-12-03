@@ -122,16 +122,23 @@ class DarlingProbeTests(unittest.TestCase):
             result = run_probe(fixture, "darling", runner=fake_runner, temp_root=root)
             self.assertEqual(result["status"], "fixture_execution_failed")
 
-    def test_probe_reports_start_timeout(self):
+    def test_probe_reports_start_timeout_and_partial_output(self):
         with tempfile.TemporaryDirectory() as directory:
             fixture = self.make_fixture(Path(directory))
 
             def fake_runner(command, **kwargs):
-                raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+                raise subprocess.TimeoutExpired(
+                    command,
+                    kwargs["timeout"],
+                    output=b"startup output",
+                    stderr=b"startup warning",
+                )
 
             result = run_probe(fixture, "darling", runner=fake_runner)
             self.assertEqual(result["status"], "runtime_start_failed")
-            self.assertIn("180", result["detail"])
+            self.assertEqual(result["timeout_seconds"], 180)
+            self.assertEqual(result["partial_stdout"], "startup output")
+            self.assertEqual(result["partial_stderr"], "startup warning")
 
 
 if __name__ == "__main__":
