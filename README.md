@@ -27,7 +27,7 @@ See docs/architecture/xb6-evidence-assessment.md, docs/architecture/xb7-native-l
 
 ## Next stage
 
-Inspect the WSL2 Darling runtime artifact and compare its result with the existing Ubuntu-hosted Darling run. If the minimal fixture passes in both environments, proceed to bounded command-line toolchain checks and then Swift compiler behavior and framework initialization. If it fails, use the uploaded WSL2 logs to isolate package, filesystem, or hosted-runner limitations before expanding scope. GUI startup and Xcode-specific workflows remain separate later investigations.
+Re-run the WSL2 Darling runtime job after the hosted Windows workspace-path mapping fix, then inspect its artifact and compare the result with the Ubuntu-hosted Darling run. If the minimal fixture passes in both environments, proceed to bounded command-line toolchain checks and then Swift compiler behavior and framework initialization. If it fails, use the uploaded WSL2 logs to isolate package, filesystem, or hosted-runner limitations before expanding scope. GUI startup and Xcode-specific workflows remain separate later investigations.
 
 ## Explicit non-claims
 
