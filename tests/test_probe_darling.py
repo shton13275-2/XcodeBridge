@@ -182,5 +182,80 @@ class DarlingProbeTests(unittest.TestCase):
             self.assertEqual(result["partial_stderr"], "startup warning")
 
 
+class Wsl2HostDiagnosticTests(unittest.TestCase):
+    def test_detects_wsl2_and_reports_environment_fields(self):
+        from scripts.inspect_wsl2_host import inspect_environment
+
+        with tempfile.TemporaryDirectory() as directory:
+            result = inspect_environment(
+                prefix_root=Path(directory),
+                env={"WSL_DISTRO_NAME": "Ubuntu"},
+                system="Linux",
+                machine="x86_64",
+                release="6.6.87.2-microsoft-standard-WSL2",
+                proc_version="6.6.87.2-microsoft-standard-WSL2",
+            )
+        self.assertTrue(result["host"]["wsl_detected"])
+        self.assertTrue(result["host"]["wsl2_detected"])
+        self.assertEqual(result["host"]["wsl_distro_name"], "Ubuntu")
+        self.assertIn("directory_entry_d_type", result["prefix_filesystem"])
+        self.assertIn("extended_attributes", result["prefix_filesystem"])
+
+    def test_does_not_classify_wsl1_as_wsl2(self):
+        from scripts.inspect_wsl2_host import inspect_environment
+
+        with tempfile.TemporaryDirectory() as directory:
+            result = inspect_environment(
+                prefix_root=Path(directory),
+                env={"WSL_DISTRO_NAME": "Ubuntu"},
+                system="Linux",
+                machine="x86_64",
+                release="5.10.16.3-microsoft-standard",
+                proc_version="5.10.16.3-microsoft-standard",
+            )
+        self.assertTrue(result["host"]["wsl_detected"])
+        self.assertFalse(result["host"]["wsl2_detected"])
+        self.assertNotEqual(result["status"], "ready_for_macho_probe")
+
+    def test_reports_architecture_and_kernel_blockers(self):
+        from scripts.inspect_wsl2_host import inspect_environment
+
+        with tempfile.TemporaryDirectory() as directory:
+            result = inspect_environment(
+                prefix_root=Path(directory),
+                env={},
+                system="Linux",
+                machine="aarch64",
+                release="4.19.0",
+                proc_version="4.19.0",
+            )
+        self.assertFalse(result["checks"]["x86_64"])
+        self.assertFalse(result["checks"]["kernel_5_or_newer"])
+        self.assertIn("x86_64", result["blockers"])
+        self.assertIn("kernel_5_or_newer", result["blockers"])
+
+
+    def test_uses_dprefix_environment_when_argument_is_omitted(self):
+        from scripts.inspect_wsl2_host import inspect_environment
+
+        with tempfile.TemporaryDirectory() as directory:
+            prefix = Path(directory) / "custom-prefix"
+            prefix.mkdir()
+            result = inspect_environment(
+                env={
+                    "DPREFIX": str(prefix),
+                    "WSL_DISTRO_NAME": "Ubuntu",
+                },
+                system="Linux",
+                machine="x86_64",
+                release="6.6.87.2-microsoft-standard-WSL2",
+                proc_version="6.6.87.2-microsoft-standard-WSL2",
+            )
+        self.assertEqual(
+            result["prefix_filesystem"]["requested_prefix_root"],
+            str(prefix),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
