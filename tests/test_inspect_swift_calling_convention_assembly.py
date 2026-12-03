@@ -6,17 +6,17 @@ from scripts.inspect_swift_calling_convention_assembly import (
 )
 
 DARWIN = """
-_xb5_cc_integer_pair:
+_xb5_cc_integer_pair: ## @xb5_cc_integer_pair
     movq %rdi, %rax
     callq $sSwiftPair
     retq
 .cfi_endproc
-_xb5_cc_mixed_fp:
+_xb5_cc_mixed_fp: ## @xb5_cc_mixed_fp
     movsd %xmm1, %xmm0
     callq $sSwiftMixed
     retq
 .cfi_endproc
-_xb5_cc_six_integer:
+_xb5_cc_six_integer: ## @xb5_cc_six_integer
     movq %r9, %rax
     callq $sSwiftSix
     retq
@@ -24,17 +24,17 @@ _xb5_cc_six_integer:
 """
 
 WINDOWS = """
-xb5_cc_integer_pair:
+xb5_cc_integer_pair: # @xb5_cc_integer_pair
     movq %rcx, %rax
     callq $sSwiftPair
     retq
 .seh_endproc
-xb5_cc_mixed_fp:
+xb5_cc_mixed_fp: # @xb5_cc_mixed_fp
     movsd %xmm1, %xmm0
     callq $sSwiftMixed
     retq
 .seh_endproc
-xb5_cc_six_integer:
+xb5_cc_six_integer: # @xb5_cc_six_integer
     movq %r9, %rax
     callq $sSwiftSix
     retq
@@ -56,13 +56,22 @@ class CallingConventionAssemblyTests(unittest.TestCase):
         self.assertEqual(report["verdict"], "assembly_evidence_captured_no_abi_equivalence_claim")
 
     def test_rejects_missing_symbol(self):
+        assembly = """
+main:
+ retq
+.cfi_endproc
+"""
         with self.assertRaisesRegex(ValueError, "label not found"):
-            extract_function("main:\n retq\n.cfi_endproc\n", "xb5_cc_integer_pair")
+            extract_function(assembly, "xb5_cc_integer_pair")
 
     def test_rejects_thunk_without_call(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "empty.s"
-            path.write_text("_xb5_cc_integer_pair:\n retq\n.cfi_endproc\n")
+            path.write_text("""
+_xb5_cc_integer_pair:
+ retq
+.cfi_endproc
+""")
             with self.assertRaisesRegex(ValueError, "no call instruction"):
                 inspect_assembly(path, "darwin", "x86_64-apple-macosx13.0")
 
