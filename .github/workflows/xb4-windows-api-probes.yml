@@ -1,0 +1,179 @@
+name: XB4 Windows API probes
+
+on:
+  push:
+    branches: ["xb3/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gnustep-objective-c:
+    name: GNUstep Foundation, CoreBase and Objective-C runtime
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install LLVM
+        shell: pwsh
+        run: |
+          choco install llvm --no-progress -y
+          $llvmBin = Join-Path $env:ProgramFiles "LLVM\bin"
+          if (-not (Test-Path (Join-Path $llvmBin "clang-cl.exe"))) {
+            throw "clang-cl.exe was not found after LLVM installation"
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $llvmBin
+          & (Join-Path $llvmBin "clang-cl.exe") --version
+
+      - name: Download pinned GNUstep MSVC toolchain release
+        shell: pwsh
+        run: |
+          $tag = "release-20250219"
+          $releaseUrl = "https://api.github.com/repos/gnustep/tools-windows-msvc/releases/tags/$tag"
+          $release = Invoke-RestMethod -Headers @{ "User-Agent" = "XcodeBridge-CI" } -Uri $releaseUrl
+          $asset = $release.assets | Where-Object { $_.name -eq "GNUstep-Windows-MSVC-x64.zip" } | Select-Object -First 1
+          if ($null -eq $asset) {
+            throw "Pinned GNUstep x64 asset was not found in release $tag"
+          }
+          New-Item -ItemType Directory -Force -Path C:\GNUstep | Out-Null
+          $archive = Join-Path $env:RUNNER_TEMP "GNUstep-Windows-MSVC-x64.zip"
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $archive
+          Expand-Archive -Path $archive -DestinationPath C:\GNUstep -Force
+          $toolchain = "C:\GNUstep\x64\Release"
+          if (-not (Test-Path (Join-Path $toolchain "include\Foundation\Foundation.h"))) {
+            throw "Expected GNUstep headers were not found under $toolchain"
+          }
+          if (-not (Test-Path (Join-Path $toolchain "lib\gnustep-base.lib"))) {
+            throw "GNUstep Base import library was not found"
+          }
+          "GNUstep release tag: $tag" | Tee-Object -FilePath "$env:GITHUB_WORKSPACE\xb4-toolchain-version.txt"
+          "Release commit: $($release.target_commitish)" | Tee-Object -FilePath "$env:GITHUB_WORKSPACE\xb4-toolchain-version.txt" -Append
+          "Asset: $($asset.name)" | Tee-Object -FilePath "$env:GITHUB_WORKSPACE\xb4-toolchain-version.txt" -Append
+          Get-ChildItem (Join-Path $toolchain "bin") -Filter "*.dll" | Select-Object -First 5 | ForEach-Object { $_.Name }
+          Add-Content -Path $env:GITHUB_ENV -Value "XB4_GNUSTEP_ROOT=$toolchain"
+
+      - name: Compile and run Foundation and Objective-C runtime probes
+        shell: pwsh
+        run: |
+          $root = $env:XB4_GNUSTEP_ROOT
+          $include = Join-Path $root "include"
+          $lib = Join-Path $root "lib"
+          $bin = Join-Path $root "bin"
+          $out = Join-Path $env:GITHUB_WORKSPACE "build\xb4\gnustep"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $env:PATH = "$bin;$env:PATH"
+
+          $objcFlags = @(
+            "-I", $include,
+            "-fobjc-runtime=gnustep-2.0",
+            "-Xclang", "-fexceptions",
+            "-Xclang", "-fobjc-exceptions",
+            "-fblocks",
+            "-Xclang", "-fobjc-arc",
+            "-DGNUSTEP",
+            "-DGNUSTEP_WITH_DLL",
+            "-DGNUSTEP_RUNTIME=1",
+            "-D_NONFRAGILE_ABI=1",
+            "-D_NATIVE_OBJC_EXCEPTIONS",
+            "/MD"
+          )
+
+          & clang-cl @objcFlags "/c" "tests/xb4/foundation_probe.m" "/Fo:$out\foundation_probe.obj"
+          if ($LASTEXITCODE -ne 0) { throw "Foundation probe compilation failed: $LASTEXITCODE" }
+          & clang-cl "$out\foundation_probe.obj" "gnustep-base.lib" "objc.lib" "dispatch.lib" "-fuse-ld=lld" "/MD" "/Fe:$out\foundation_probe.exe" "/link" "/LIBPATH:$lib"
+          if ($LASTEXITCODE -ne 0) { throw "Foundation probe link failed: $LASTEXITCODE" }
+
+          & clang-cl @objcFlags "/c" "tests/xb4/objective_c_runtime_probe.m" "/Fo:$out\objective_c_runtime_probe.obj"
+          if ($LASTEXITCODE -ne 0) { throw "Objective-C runtime probe compilation failed: $LASTEXITCODE" }
+          & clang-cl "$out\objective_c_runtime_probe.obj" "gnustep-base.lib" "objc.lib" "dispatch.lib" "-fuse-ld=lld" "/MD" "/Fe:$out\objective_c_runtime_probe.exe" "/link" "/LIBPATH:$lib"
+          if ($LASTEXITCODE -ne 0) { throw "Objective-C runtime probe link failed: $LASTEXITCODE" }
+
+          Copy-Item (Join-Path $bin "*.dll") -Destination $out -Force
+          Push-Location $out
+          try {
+            & ".\foundation_probe.exe"
+            if ($LASTEXITCODE -ne 0) { throw "Foundation probe runtime failed: $LASTEXITCODE" }
+            & ".\objective_c_runtime_probe.exe"
+            if ($LASTEXITCODE -ne 0) { throw "Objective-C runtime probe runtime failed: $LASTEXITCODE" }
+          } finally {
+            Pop-Location
+          }
+
+      - name: Compile and run CoreBase API probe
+        shell: pwsh
+        run: |
+          $root = $env:XB4_GNUSTEP_ROOT
+          $include = Join-Path $root "include"
+          $lib = Join-Path $root "lib"
+          $bin = Join-Path $root "bin"
+          $out = Join-Path $env:GITHUB_WORKSPACE "build\xb4\gnustep"
+          $env:PATH = "$bin;$env:PATH"
+
+          & clang-cl "-I" $include "/MD" "/c" "tests/xb4/corefoundation_probe.c" "/Fo:$out\corefoundation_probe.obj"
+          if ($LASTEXITCODE -ne 0) { throw "CoreBase probe compilation failed: $LASTEXITCODE" }
+          & clang-cl "$out\corefoundation_probe.obj" "gnustep-corebase.lib" "gnustep-base.lib" "objc.lib" "dispatch.lib" "-fuse-ld=lld" "/MD" "/Fe:$out\corefoundation_probe.exe" "/link" "/LIBPATH:$lib"
+          if ($LASTEXITCODE -ne 0) { throw "CoreBase probe link failed: $LASTEXITCODE" }
+          Push-Location $out
+          try {
+            & ".\corefoundation_probe.exe"
+            if ($LASTEXITCODE -ne 0) { throw "CoreBase probe runtime failed: $LASTEXITCODE" }
+          } finally {
+            Pop-Location
+          }
+
+      - name: Upload GNUstep probe evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xb4-gnustep-windows-probes
+          path: |
+            xb4-toolchain-version.txt
+            build/xb4/gnustep
+          if-no-files-found: warn
+
+  swift-foundation:
+    name: Swift Foundation on Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Swift toolchain
+        shell: pwsh
+        run: |
+          winget install --id Swift.Toolchain -e --version 6.4.3 --source winget --accept-source-agreements --accept-package-agreements
+          $swiftExe = Get-ChildItem "$env:ProgramFiles\Swift" -Filter "swift.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($null -eq $swiftExe) {
+            $swiftExe = Get-ChildItem "$env:LOCALAPPDATA\Programs\Swift" -Filter "swift.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          }
+          if ($null -eq $swiftExe) {
+            throw "Swift executable was not found after installation"
+          }
+          $swiftBin = $swiftExe.Directory.FullName
+          Add-Content -Path $env:GITHUB_PATH -Value $swiftBin
+          & $swiftExe.FullName --version
+          Add-Content -Path $env:GITHUB_ENV -Value "XB4_SWIFT_BIN=$swiftBin"
+
+      - name: Compile and run Swift Foundation probe
+        shell: pwsh
+        run: |
+          $swiftc = Join-Path $env:XB4_SWIFT_BIN "swiftc.exe"
+          $out = Join-Path $env:GITHUB_WORKSPACE "build\xb4\swift"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          & $swiftc "tests/xb4/swift_foundation_probe.swift" "-o" "$out\swift_foundation_probe.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Swift Foundation probe compilation failed: $LASTEXITCODE" }
+          & "$out\swift_foundation_probe.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Swift Foundation probe runtime failed: $LASTEXITCODE" }
+
+      - name: Upload Swift probe evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xb4-swift-windows-probe
+          path: build/xb4/swift
+          if-no-files-found: warn
