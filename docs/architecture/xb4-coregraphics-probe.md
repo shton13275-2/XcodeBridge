@@ -111,3 +111,30 @@ Cairo's documented feature set includes image, PDF, Win32, SVG, and other surfac
 - Cairo transformations: https://www.cairographics.org/manual/cairo-Transformations.html
 - MSYS2 Cairo UCRT64 package: https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-cairo
 - MSYS2 GitHub Actions setup: https://github.com/msys2/setup-msys2
+
+## Follow-up: real Cairo Win32 HDC surface
+
+Probe: `tests/xb4/coregraphics_cairo_win32_hdc_probe.c`
+
+The follow-up moves beyond Cairo's in-memory image surface. It creates a Windows memory device context (HDC), attaches a top-down 32-bit DIB section to that DC, and creates a Cairo surface with `cairo_win32_surface_create`. The probe then draws through that Cairo Win32 surface, flushes it, and checks the DIB section's pixel memory for:
+
+1. Solid rectangle fill.
+2. A translated rectangle.
+3. A stroked line path.
+
+The required success marker is `CAIRO_WIN32_HDC_PROBE_OK`. This is a real Cairo-to-Win32-HDC surface integration test, but it is still an off-screen memory DC backed by a DIB. It does not create a visible HWND, present frames to a desktop window, test input/event handling, or validate AppKit behavior.
+
+The workflow job is `cairo-win32-hdc` in `.github/workflows/xb4-windows-api-probes.yml`. Its result must be checked before treating this integration path as validated.
+
+### Updated boundary
+
+| Capability | Evidence |
+|---|---|
+| Cairo in-memory image surface | CI probe passed (run 47013906706) |
+| Cairo Win32 surface feature compiled into package | `CAIRO_HAS_WIN32_SURFACE=1` observed in CI |
+| Cairo surface created over a Windows HDC | New HDC probe; CI validation pending |
+| Pixel readback from HDC-backed DIB after Cairo drawing | New HDC probe; CI validation pending |
+| Visible HWND presentation / desktop window | Not tested |
+| CoreGraphics API/ABI compatibility | Not implemented or established |
+
+Next after this probe: test a controlled HWND presentation path, then expand the symbol-level CoreGraphics requirements matrix for representative Xcode components. Keep window creation/presentation, event handling, and CoreGraphics API emulation as separate claims.
