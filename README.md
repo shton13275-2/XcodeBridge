@@ -9,10 +9,10 @@ Research project exploring the feasibility of running genuine macOS development 
 - XB1: Darling architecture research — documented in the project history.
 - XB2: Windows / WSL2 feasibility research — documented in the project history.
 - XB3-A/B: Read-only Mach-O metadata parser with section and symbol-table inspection.
-- XB3-C: Parser boundary hardening and LLVM comparison tooling. The comparison helper now normalizes and compares supported fields instead of relying only on successful tool exit codes.
+- XB3-C: Parser boundary hardening and LLVM comparison tooling. The comparison helper normalizes and compares supported fields instead of relying only on successful tool exit codes.
 - XB3-D: Static dependency inventory for explicitly supplied Mach-O files, with architecture-aware resolution, ambiguity reporting, FAT slice matching, and cycle detection.
-- XB3-E: Adversarial parser validation for load-command alignment, section virtual-memory ranges, section alignment exponents, FAT slice alignment/size/reserved fields, parser-limit arguments, duplicate symbol-table rejection, and file-size limit validation. The expanded Python suite passes 42 tests on GitHub Actions run 47002813227; the LLVM cross-check on run 47002813122 also passed with supported fields matched for the thin ARM64 fixture.
-- XB4: Compatibility-layer research. Initial findings identify a Windows MSVC/Clang GNUstep toolchain with Foundation/CoreFoundation equivalents and libobjc2; its optional AppKit implementation is explicitly experimental. See [XB4 Compatibility Landscape](docs/architecture/xb4-compatibility-landscape.md).
+- XB3-E: Adversarial parser validation. The expanded Python suite passed all 42 tests on GitHub Actions run 47003568442; LLVM cross-check run 47003568528 also passed with supported fields matched for the thin ARM64 fixture.
+- XB4: Compatibility-layer research. Initial findings identify a Windows GNUstep toolchain with Foundation/CoreFoundation-oriented components and libobjc2. Optional GNUstep GUI/AppKit support is experimental; CoreGraphics and Apple runtime ABI compatibility remain unresolved. See [XB4 Compatibility Landscape](docs/architecture/xb4-compatibility-landscape.md) and [XB4 API Probe Plan](docs/architecture/xb4-api-probe-plan.md).
 
 ## Mach-O parser (XB3-A/B/C)
 
@@ -22,33 +22,33 @@ It is deliberately read-only: it does not load code into memory, execute binarie
 
 ### Run tests
 
-\`\`\`powershell
+```powershell
 $env:PYTHONPATH = "src"
 python -m unittest discover -s tests -v
-\`\`\`
+```
 
 On Linux / WSL2:
 
-\`\`\`bash
+```bash
 PYTHONPATH=src python -m unittest discover -s tests -v
-\`\`\`
+```
 
 ### Inspect a file
 
-\`\`\`bash
+```bash
 PYTHONPATH=src python -m xcodebridge.macho /path/to/sample
-\`\`\`
+```
 
 The command prints JSON metadata. It does not execute the input file.
 
 ### Compare against LLVM
 
-\`\`\`powershell
+```powershell
 $env:PYTHONPATH = "src"
-python scripts/compare_macho_llvm.py .\\path\\to\\sample.dylib --output .\\comparison-report.json
-\`\`\`
+python scripts/compare_macho_llvm.py .\path\to\sample.dylib --output .\comparison-report.json
+```
 
-The helper records the input SHA-256, XcodeBridge metadata, LLVM version and raw output, then compares normalized header, section, symbol, segment, and build-version fields when available. Each field is marked \`matched\`, \`mismatch\`, or \`unsupported\`. The overall result is \`matched\`, \`mismatch\`, \`partial\`, or \`not-run\`.
+The helper records the input SHA-256, XcodeBridge metadata, LLVM version and raw output, then compares normalized header, section, symbol, segment, and build-version fields when available. Each field is marked `matched`, `mismatch`, or `unsupported`. The overall result is `matched`, `mismatch`, `partial`, or `not-run`.
 
 Automatic field comparison currently supports thin Mach-O files. FAT files are still parsed, but automatic LLVM field parity is not claimed for them. A partial result is not proof of full parser parity.
 
@@ -56,18 +56,18 @@ Automatic field comparison currently supports thin Mach-O files. FAT files are s
 
 Pass the exact files to inspect; the tool does not scan directories or follow paths embedded in binaries:
 
-\`\`\`powershell
+```powershell
 $env:PYTHONPATH = "src"
-python -m xcodebridge.dependencies .\\App .\\Frameworks\\Example.framework\\Example --output .\\dependencies.json
-\`\`\`
+python -m xcodebridge.dependencies .\App .\Frameworks\Example.framework\Example --output .\dependencies.json
+```
 
 Linux / WSL2:
 
-\`\`\`bash
+```bash
 PYTHONPATH=src python -m xcodebridge.dependencies ./App ./libExample.dylib --output ./dependencies.json
-\`\`\`
+```
 
-The report lists each image slice, its \`LC_ID_DYLIB\` install name, rpaths, and load dependencies. It resolves only exact install-name matches among the explicitly supplied files with matching CPU type/subtype. A unique basename match for an \`@rpath\` dependency is labeled candidate-only because dyld's ordered rpath search is not implemented. System paths are classified but never opened.
+The report lists each image slice, its `LC_ID_DYLIB` install name, rpaths, and load dependencies. It resolves only exact install-name matches among the explicitly supplied files with matching CPU type/subtype. A unique basename match for an `@rpath` dependency is labeled candidate-only because dyld's ordered rpath search is not implemented. System paths are classified but never opened.
 
 This is a static inventory, not a dyld implementation and not proof that a binary can load or run.
 
@@ -75,6 +75,7 @@ This is a static inventory, not a dyld implementation and not proof that a binar
 
 - [Mach-O Parser Design](docs/architecture/macho-parser.md)
 - [XB4 Compatibility Landscape](docs/architecture/xb4-compatibility-landscape.md)
+- [XB4 API Probe Plan](docs/architecture/xb4-api-probe-plan.md)
 
 ## Development principles
 
