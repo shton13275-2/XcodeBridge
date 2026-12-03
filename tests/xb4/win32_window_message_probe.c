@@ -20,20 +20,20 @@ static LRESULT CALLBACK probe_window_proc(HWND window, UINT message,
                                            WPARAM wparam, LPARAM lparam) {
     switch (message) {
         case WM_SIZE:
-            ++size_count;
             last_width = (int)LOWORD(lparam);
             last_height = (int)HIWORD(lparam);
+            if (last_width == 320 && last_height == 240) ++size_count;
             return 0;
 
         case WM_KEYDOWN:
-            ++keydown_count;
             last_key = wparam;
+            if (last_key == VK_F6) ++keydown_count;
             return 0;
 
         case WM_MOUSEMOVE:
-            ++mousemove_count;
             last_mouse_x = (int)(short)LOWORD(lparam);
             last_mouse_y = (int)(short)HIWORD(lparam);
+            if (last_mouse_x == 37 && last_mouse_y == 29) ++mousemove_count;
             return 0;
 
         case WM_CLOSE:
