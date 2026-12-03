@@ -155,3 +155,25 @@ The following run [47226726033](https://github.com/actions/runs/47226726033) got
 
 
 The next hosted attempt [47228777586](https://github.com/actions/runs/47228777586) confirmed that the WSL2 kernel booted, the official Darling release archive passed its SHA-256 check, and the minimal CLI packages installed. The independent Ubuntu 24.04 Darling runtime job also passed on the same workflow run. However, the WSL2-specific job failed before running the probe: Bash reported `set: pipefail\r: invalid option name`. The generated Bash script was encoded from a PowerShell here-string retaining Windows CRLF line endings, so Bash interpreted the carriage return as part of the option name. The workflow now normalizes the generated script from CRLF to LF before UTF-8/base64 encoding. This fixes the observed script-parsing error; actual Darling execution inside WSL2 remains unverified until a new hosted run passes the fixture marker and exit-code checks.
+
+
+## Verified WSL2 Darling runtime result
+
+Workflow run [47229406036](https://github.com/actions/runs/47229406036) completed successfully on the GitHub-hosted Windows 2025 runner. Its dependent WSL2 job booted Ubuntu and reported an x86_64 WSL2 kernel (`6.18.58.1-microsoft-standard-WSL2`), installed the pinned official Darling CLI package closure, and executed the Mach-O fixture through Darling.
+
+The uploaded `xb7-darling-runtime-wsl2-observation` artifact contains the following runtime result:
+
+- `host.wsl2_detected`: `true`;
+- `host.supported_host`: `true`;
+- `probe.darling_uname`: `Darwin`;
+- `probe.macho_magic`: `cffaedfe`;
+- `probe.stdout`: `XCODEBRIDGE_DARLING_PROBE_OK`;
+- `probe.success_token_seen`: `true`;
+- `probe.expected_exit_code`: `23`;
+- `probe.fixture_exit_code`: `23`;
+- `probe.status`: `passed`;
+- the WSL2 runtime job and all its steps: `success`.
+
+The separate `darling shell uname` client still timed out after emitting `Darwin`; the harness recorded `darling_uname_command_timed_out: true`. This did not prevent the fixture from completing with the required success token and exact exit code.
+
+This is the first verified execution of this minimal x86_64 Darwin Mach-O CLI fixture through the pinned Darling release inside WSL2 on the tested GitHub-hosted Windows 2025 environment. It does not demonstrate Xcode.app startup, Xcode GUI rendering, SDK availability, Swift compiler support, code signing, AppKit behavior, or a complete Xcode build.
