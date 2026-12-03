@@ -75,7 +75,7 @@ The test uses synchronous Win32 operations and an explicit `WM_CLOSE` message; i
 
 ### XB4-W2: logical view tree
 
-**Implementation added; Windows CI validation pending.**
+**Implemented and validated in Windows CI run `47022303454`; the dedicated job passed.**
 
 - Probe source: `tests/xb4/appkit_logical_view_tree_probe.c`.
 - Workflow job: `Host-independent logical view tree`.
