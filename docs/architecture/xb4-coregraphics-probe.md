@@ -2,7 +2,7 @@
 
 ## Status
 
-- Stage: Windows GDI+ and Cairo in-memory backend-candidate probes passed. The Cairo Win32 HDC integration probe has not passed CI yet. Run `47016946292` failed because the checked-out workflow still contained two trailing backslashes after the `pkg-config` command; the linker reported `cannot find \\`. Commit `560be6f7640617b2d788cfb02648134066245aeb` corrects the HDC command to exactly one continuation backslash and retains explicit `-lgdi32` linkage. The corrected workflow is awaiting CI validation.
+- Stage: GDI+, Cairo in-memory, and Cairo Win32 HDC-backed DIB probes passed CI. A separate visible-HWND presentation probe has now been added; its CI result is pending.
 - Branch: `xb4/coregraphics-probes`
 - Probe: `tests/xb4/coregraphics_gdiplus_backend_probe.cpp`
 - Backend: Windows GDI+ (Windows SDK, `gdiplus.lib`).
@@ -88,17 +88,17 @@ The source-level probe uses a Cairo ARGB32 image surface and verifies:
 
 The probe prints `CAIRO_BACKEND_PROBE_OK` only when all assertions pass. It also prints `CAIRO_VERSION` and `CAIRO_HAS_WIN32_SURFACE=1` so the CI log records the selected library version and confirms that the package exposes the Win32 surface feature macro.
 
-The probe currently draws to an in-memory image surface. The Win32 feature macro check confirms build-time availability of Cairo's Windows surface backend, but this test does not create an HWND/HDC surface or verify actual window presentation. That should be a separate follow-up probe if needed.
+The in-memory probe draws to a Cairo image surface. Separate follow-ups now test a Cairo Win32 surface over an HDC-backed DIB and Cairo drawing during a real HWND WM_PAINT cycle; the visible-HWND probe is tracked independently below.
 
 ## GDI+ and Cairo: current comparison boundary
 
 | Area | GDI+ candidate | Cairo candidate |
 |---|---|---|
 | Windows API availability | Native Windows GDI+ | Cairo package built with Win32 surface feature |
-| In-memory raster surface | Tested | Tested by new probe; CI pending |
-| Solid fills and pixel readback | Tested | Tested by new probe; CI pending |
-| 2D translation | Tested | Tested by new probe; CI pending |
-| Path stroke | Tested | Tested by new probe; CI pending |
+| In-memory raster surface | Tested | CI passed (run 47013906706) |
+| Solid fills and pixel readback | Tested | CI passed (run 47013906706) |
+| 2D translation | Tested | CI passed (run 47013906706) |
+| Path stroke | Tested | CI passed (run 47013906706) |
 | PDF output | Not tested in this probe | Cairo has a documented PDF surface API; not tested here |
 | CoreGraphics API/ABI | Not implemented | Not implemented |
 
@@ -124,7 +124,7 @@ The follow-up moves beyond Cairo's in-memory image surface. It creates a Windows
 
 The required success marker is `CAIRO_WIN32_HDC_PROBE_OK`. This is a real Cairo-to-Win32-HDC surface integration test, but it is still an off-screen memory DC backed by a DIB. It does not create a visible HWND, present frames to a desktop window, test input/event handling, or validate AppKit behavior.
 
-The workflow job is `cairo-win32-hdc` in `.github/workflows/xb4-windows-api-probes.yml`. The first run (`47015229678`) failed because the shell received a literal backslash argument. A later attempt (`47015971664`) reached the linker but exposed missing Win32 GDI symbols, so `-lgdi32` was added. The subsequent run (`47016303196`) still failed at compile/link setup: inspection of its exact log showed that the `pkg-config` line still ended in two backslashes, and the linker reported `cannot find \\`. Commit `eb23ea66f401c6981e11a68fcebc2426b715e88a` now leaves exactly one continuation backslash before the explicit `-lgdi32` argument. CI validation of this latest correction is pending.
+The workflow job is `cairo-win32-hdc` in `.github/workflows/xb4-windows-api-probes.yml`. After correcting the shell continuation and adding explicit `-lgdi32` linkage, CI run `47017618701` completed successfully. Its HDC job emitted `CAIRO_WIN32_HDC_PROBE_OK` and recorded Cairo 1.18.6, the HDC-backed DIB surface, three expected RGB samples, and successful pixel readback.
 
 ### Updated boundary
 
@@ -132,9 +132,30 @@ The workflow job is `cairo-win32-hdc` in `.github/workflows/xb4-windows-api-prob
 |---|---|
 | Cairo in-memory image surface | CI probe passed (run 47013906706) |
 | Cairo Win32 surface feature compiled into package | `CAIRO_HAS_WIN32_SURFACE=1` observed in CI |
-| Cairo surface created over a Windows HDC | Probe implemented; latest line-continuation fix awaiting CI |
-| Pixel readback from HDC-backed DIB after Cairo drawing | Probe implemented; CI validation pending |
+| Cairo surface created over a Windows HDC | Passed in CI run 47017618701 |
+| Pixel readback from HDC-backed DIB after Cairo drawing | Passed in CI run 47017618701 |
 | Visible HWND presentation / desktop window | Not tested |
 | CoreGraphics API/ABI compatibility | Not implemented or established |
 
 Next after this probe: test a controlled HWND presentation path, then expand the symbol-level CoreGraphics requirements matrix for representative Xcode components. Keep window creation/presentation, event handling, and CoreGraphics API emulation as separate claims.
+
+
+## Follow-up: visible Windows HWND presentation
+
+Probe: `tests/xb4/coregraphics_cairo_win32_hwnd_probe.c`
+
+This probe creates a real Win32 top-level window with `CreateWindowExW`, makes it visible with `ShowWindow`, and forces a paint cycle with `UpdateWindow`. During `WM_PAINT`, it obtains the paint DC through `BeginPaint`, creates a Cairo Win32 surface over that HDC, and draws a solid fill, a translated fill, and a stroked path. After the paint handler returns, the probe reads the corresponding client-area pixels through `GetDC` / `GetPixel`, checks that the HWND is visible, and requires a successful `WM_PAINT` invocation.
+
+The required success marker is `CAIRO_WIN32_HWND_PROBE_OK`. The workflow job is `cairo-win32-hwnd`. This is a visible top-level HWND and a real paint-DC path, unlike the off-screen HDC/DIB test. The CI runner's ability to create and read back this window is what the test measures; it does not establish interactive desktop usability, user input/event semantics, DWM behavior, AppKit, or CoreGraphics compatibility. CI result is pending.
+
+### Evidence boundary
+
+| Capability | Evidence |
+|---|---|
+| Off-screen Cairo Win32 HDC surface | Passed in CI run 47017618701 |
+| Real visible HWND creation and WM_PAINT path | Probe implemented; CI pending |
+| Cairo drawing through the HWND paint HDC | Probe implemented; CI pending |
+| Pixel readback from HWND client area | Probe implemented; CI pending |
+| AppKit or CoreGraphics API/ABI compatibility | Not implemented or established |
+
+A successful HWND probe will establish only that this tested Cairo drawing path can paint and read back pixels in a visible Win32 window on the CI runner. It will not establish a compatible macOS window server or Xcode GUI support.
