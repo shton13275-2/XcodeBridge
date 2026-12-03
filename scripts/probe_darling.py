@@ -82,8 +82,26 @@ def run_probe(macho_path: Path, darling_executable: str,
     }
     try:
         version = runner([darling_executable, "shell", "uname"], **options)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return {"status": "runtime_start_failed", "detail": str(exc)}
+    except subprocess.TimeoutExpired as exc:
+        def decode_partial(value):
+            if value is None:
+                return ""
+            if isinstance(value, bytes):
+                return value.decode("utf-8", errors="replace").strip()
+            return str(value).strip()
+
+        return {
+            "status": "runtime_start_failed",
+            "detail": f"Darling shell startup timed out after {DARLING_COMMAND_TIMEOUT_SECONDS} seconds.",
+            "timeout_seconds": DARLING_COMMAND_TIMEOUT_SECONDS,
+            "partial_stdout": decode_partial(exc.stdout),
+            "partial_stderr": decode_partial(exc.stderr),
+        }
+    except OSError as exc:
+        return {
+            "status": "runtime_start_failed",
+            "detail": f"Unable to start Darling command: {exc}",
+        }
     uname_output = (version.stdout or "").strip()
     if version.returncode != 0 or "Darwin" not in uname_output.splitlines():
         return {
