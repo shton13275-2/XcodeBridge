@@ -2,7 +2,7 @@
 
 ## Status
 
-- Stage: Windows GDI+ and Cairo in-memory backend-candidate probes passed. The Cairo Win32 HDC integration probe has not passed CI yet. Run `47016303196` failed during compilation because the linker command still contained two trailing backslashes before `-lgdi32`, causing the shell to pass a literal `\\` argument to the linker. The workflow now has exactly one continuation backslash and explicitly links `gdi32`; the new commit is awaiting CI validation.
+- Stage: Windows GDI+ and Cairo in-memory backend-candidate probes passed. The Cairo Win32 HDC integration probe has not passed CI yet. Run `47016946292` failed because the checked-out workflow still contained two trailing backslashes after the `pkg-config` command; the linker reported `cannot find \\`. Commit `560be6f7640617b2d788cfb02648134066245aeb` corrects the HDC command to exactly one continuation backslash and retains explicit `-lgdi32` linkage. The corrected workflow is awaiting CI validation.
 - Branch: `xb4/coregraphics-probes`
 - Probe: `tests/xb4/coregraphics_gdiplus_backend_probe.cpp`
 - Backend: Windows GDI+ (Windows SDK, `gdiplus.lib`).
