@@ -31,7 +31,7 @@ The official known-working list includes Xcode command-line tools:
 2. CI verifies its Mach-O magic and architecture and publishes it as an artifact.
 3. A Linux control confirms that the native Linux loader rejects the Mach-O fixture with `ENOEXEC`, while a Linux ELF control runs.
 4. The local runtime harness checks for a supported Linux x86_64 host, kernel version, and installed `darling` command.
-5. The harness runs `darling shell uname` and requires the emulated result to identify as Darwin.
+5. The harness runs `darling shell uname` and requires Darwin output. If the command times out after producing that output, the harness records the timeout and still attempts the fixture rather than treating the partial result as a complete command failure.
 6. It places the fixture in a temporary host directory, accesses it through `/Volumes/SystemRoot`, and requires the exact success token and exit code 23.
 7. Each Darling command has a 180-second timeout to allow for first-run prefix initialization.
 
@@ -52,7 +52,7 @@ Darling's debugging documentation identifies `dserver.log` under `${DARLING_PREF
 
 Workflow run [47104482018](https://github.com/shton13275-2/XcodeBridge/actions/runs/47104482018) installed the pinned CLI package closure successfully, but `darling shell uname` timed out after 180 seconds. The harness reported `runtime_start_failed`; the Mach-O fixture was not executed. The diagnostics recorded an x86_64 Ubuntu 24.04 host with kernel `7.0.0-1020-azure`, `/dev/fuse` present, and the root filesystem mounted as ext4. A `darlingserver` process remained after the timeout; the runner cleanup also found `mldr`. These observations do not establish a root cause or prove that FUSE permissions, mounts, or the hosted kernel caused the timeout.
 
-The startup harness now preserves any partial stdout and stderr attached to Python's `TimeoutExpired` exception, along with the configured timeout. This makes future timeout observations more informative without changing the timeout duration or claiming that the fixture ran. A unit test verifies that byte-string partial output is decoded and included in the JSON result.
+The startup harness preserves partial stdout and stderr attached to Python's `TimeoutExpired` exception. In run 47108827853, the timed-out `darling shell uname` command had partial stdout `Darwin` and partial stderr `Setting up a new Darling prefix at /home/runner/.darling`. This proves that Darwin output was produced before the client command timed out; it does not prove that the client exited cleanly or that the fixture ran. The harness now distinguishes these cases: when Darwin output is present despite a timeout, it continues to the fixture command and records that the uname command timed out. If the fixture command also times out, partial output and token presence are recorded, but the result is never marked `passed` without the expected exit code 23. Unit tests cover both cases.
 
 The archive is pinned by digest because the package set is a separately published build artifact. The tested archive contains Debian package version `0.1.20260609~noble`. The selected runtime closure is `darling-core`, `darling-system`, `darling-cli`, `darling-cli-gui-common`, and `darling-cli-python2-common`. The workflow selects package files by their Debian package names, passes them to APT as explicit local paths, and fails with an inventory listing if the expected names change.
 
@@ -71,7 +71,8 @@ Use the official Darling installation/build instructions for the selected Linux 
 - `passed`: Darling's shell identified as Darwin and executed this exact x86_64 Mach-O fixture with the expected output and exit code.
 - `blocked_host`: host architecture, kernel, or WSL mode does not meet the documented requirements.
 - `blocked_missing_darling`: Darling is not installed or not on PATH.
-- `runtime_start_failed`: Darling could not be started or timed out.
+- `runtime_start_failed`: Darling could not be started, or timed out without producing confirmed Darwin output.
+- `fixture_execution_timed_out`: the fixture command timed out; partial output is retained, but successful execution is not claimed without exit code 23.
 - `runtime_not_ready`: Darling did not start a usable Darwin shell.
 - `fixture_execution_failed`: the Mach-O command did not produce the expected result.
 
