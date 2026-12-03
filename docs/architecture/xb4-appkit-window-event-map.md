@@ -61,7 +61,7 @@ The Windows entries are candidate primitives only. Similar names or overlapping 
 
 ### XB4-W1: HWND lifecycle observation
 
-**Implementation added; Windows CI validation pending.**
+**Implemented and validated in Windows CI run `47021488317`.**
 
 - Probe source: `tests/xb4/appkit_hwnd_lifecycle_probe.c`.
 - Workflow job: `Win32 two-window lifecycle observation`.
@@ -75,14 +75,19 @@ The test uses synchronous Win32 operations and an explicit `WM_CLOSE` message; i
 
 ### XB4-W2: logical view tree
 
-Implement a host-independent test model with nested rectangular nodes. Verify:
-- parent/child attachment and removal;
-- local-to-parent and local-to-window coordinate conversion;
-- hit testing with overlapping siblings and defined z-order;
-- clipping intersection;
-- invalidation propagation to ancestors.
+**Implemented and validated in Windows CI run `47022303454`; the dedicated job passed.**
 
-This models selected NSView-like responsibilities without pretending to implement NSView.
+- Probe source: `tests/xb4/appkit_logical_view_tree_probe.c`.
+- Workflow job: `Host-independent logical view tree`.
+- Uses a host-independent C model: one root node with nested rectangular logical nodes; it creates no HWNDs and has no AppKit dependency.
+- Checks parent/child attachment, duplicate-parent rejection, cycle rejection, and child removal.
+- Checks nested local-to-window and window-to-local coordinate conversion.
+- Checks hit testing with overlapping siblings; the last-added sibling is treated as frontmost.
+- Checks parent-bounds clipping so a child extending outside its parent is not hit outside the parent's bounds.
+- Checks dirty-rectangle clipping, coordinate translation, propagation to ancestors, and union of repeated invalidations.
+- Emits `XB4_LOGICAL_VIEW_TREE_PROBE_OK` only when all assertions pass.
+
+This is a deliberately small compatibility-model experiment. It does not implement NSView, Auto Layout, flipped coordinate systems, CALayer/backing stores, drawing, accessibility, or the AppKit responder chain. Its coordinate and z-order rules are explicit test-model choices, not a claim that all AppKit semantics have been reproduced.
 
 ### XB4-W3: input normalization
 

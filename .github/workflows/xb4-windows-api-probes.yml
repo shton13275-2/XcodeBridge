@@ -472,6 +472,52 @@ jobs:
           path: build/xb4/appkit
           if-no-files-found: warn
 
+  logical-view-tree:
+    name: Host-independent logical view tree
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Compile logical view tree probe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb4/appkit"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $compiler = Get-Command cl.exe -ErrorAction Stop
+          $exe = Join-Path $out "appkit_logical_view_tree_probe.exe"
+          & $compiler.Source /nologo /W4 /WX /std:c11 /TC "tests/xb4/appkit_logical_view_tree_probe.c" "/Fe:$exe"
+          if ($LASTEXITCODE -ne 0) { throw "Logical view tree probe compilation failed: $LASTEXITCODE" }
+
+      - name: Run logical view tree probe
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:GITHUB_WORKSPACE "build/xb4/appkit/appkit_logical_view_tree_probe.exe"
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+            throw "Logical view tree probe executable was not produced: $exe"
+          }
+          $probeOutput = & $exe 2>&1
+          $probeExitCode = $LASTEXITCODE
+          $probeOutput | ForEach-Object { Write-Host $_ }
+          if ($probeExitCode -ne 0) {
+            throw "Logical view tree probe failed: $probeExitCode"
+          }
+          if (($probeOutput -join "`n") -notmatch "XB4_LOGICAL_VIEW_TREE_PROBE_OK") {
+            throw "Logical view tree probe success marker was not emitted"
+          }
+
+      - name: Upload logical view tree evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xb4-appkit-logical-view-tree
+          path: build/xb4/appkit
+          if-no-files-found: warn
+
   cairo-win32-hwnd:
     name: Cairo visible HWND presentation
     runs-on: windows-latest

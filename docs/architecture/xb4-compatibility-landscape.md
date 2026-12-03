@@ -174,11 +174,11 @@ The HWND probe establishes a narrow host capability: Cairo 1.18.6 can draw throu
 
 It does not establish an AppKit implementation. In particular, a top-level HWND is only a candidate host primitive for an NSWindow-like object; it is not an NSWindow replacement. A Win32 message is only a possible source for an NSEvent-like record; it is not an NSEvent implementation. A logical view tree must be designed and tested independently of HWND creation.
 
-### Next controlled experiments
+### Controlled experiments and current status
 
-1. **Window lifecycle probe:** create two top-level HWNDs; record create/show/hide/move/resize/focus/close messages and verify lifecycle ordering. Do not claim NSWindow parity.
-2. **Logical view-tree probe:** build a non-AppKit parent/child rectangle tree, test coordinate conversion and hit-testing with nested offsets, and verify clipping/invalidation calculations.
-3. **Input normalization probe:** record a small deterministic set of mouse, key, character, and focus messages; compare raw Win32 observations with a documented internal event record. Text input/IME and accessibility remain out of scope initially.
+1. **Window lifecycle probe — passed:** two top-level HWNDs were exercised for create/show/hide/move/resize/focus/paint/close/destroy notifications. Windows CI run `47021488317` passed the dedicated job. This is Win32 host-primitive evidence only; it does not establish NSWindow parity.
+2. **Logical view-tree probe — passed:** a host-independent parent/child rectangle model tests attachment/removal, cycle rejection, nested coordinate conversion, overlapping-sibling hit testing, parent clipping, and dirty-rectangle propagation. The dedicated job passed in Windows CI run `47022303454` and emitted `XB4_LOGICAL_VIEW_TREE_PROBE_OK`. See `tests/xb4/appkit_logical_view_tree_probe.c` and `docs/architecture/xb4-appkit-window-event-map.md`. The model creates no HWND per logical view and is not an NSView implementation.
+3. **Input normalization probe — next:** record a small deterministic set of mouse, key, character, and focus messages; compare raw Win32 observations with a documented internal event record. Text input/IME and accessibility remain out of scope initially.
 4. **Integration boundary:** only after these isolated probes pass, define an explicit compatibility shim contract. Do not call it AppKit-compatible until API coverage and behavior tests exist.
 
 No experiment in this section launches Xcode, loads Apple frameworks, or proves Apple ABI compatibility.
