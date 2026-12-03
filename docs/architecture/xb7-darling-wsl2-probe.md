@@ -9,7 +9,7 @@ Prepare a controlled test that can be run in an environment where Darling is alr
 The Darling project documents:
 - 64-bit x86 Linux as the required host architecture;
 - Linux kernel 5.0 or newer;
-- WSL2 as supported, while WSL1 is not supported;
+- WSL2 as supported; WSL1 is not currently working;
 - a minimum of 4 GB RAM for building Darling;
 - a Darling shell that reports the emulated environment through uname;
 - the Linux host filesystem mounted inside Darling at /Volumes/SystemRoot.
@@ -19,17 +19,21 @@ References:
 - https://docs.darlinghq.org/wsl-build.html
 - https://docs.darlinghq.org/darling-shell.html
 
-The current Darling README explicitly notes that Xcode itself does not run yet. It documents using an older Xcode toolchain to compile a simple command-line program, which is narrower than launching the Xcode IDE:
+The Darling README documents installing Xcode and using its toolchain to compile and run a command-line program, but explicitly notes that the Xcode GUI itself does not run:
 - https://github.com/darlinghq/darling
+
+The official known-working list also includes Xcode command-line tools:
+- https://docs.darlinghq.org/known-working-software.html
 
 ## Probe design
 
-1. A macOS CI runner cross-compiles a tiny x86_64 Darwin executable.
+1. A macOS CI runner cross-compiles a tiny x86_64 Darwin executable with a 10.11 minimum deployment target. This avoids inheriting the runner's current macOS SDK deployment target as the test binary's minimum OS.
 2. CI verifies its Mach-O magic and architecture and publishes it as an artifact.
 3. A Linux CI control confirms that the native Linux loader rejects the Mach-O fixture with ENOEXEC, while a Linux ELF control runs.
 4. scripts/probe_darling.py is the local runtime harness. It checks for a supported Linux x86_64 host, kernel version, and an installed darling command.
 5. The harness first runs darling shell uname and requires the emulated result to identify as Darwin.
 6. It then places the fixture in a temporary host directory, accesses it through Darling's documented /Volumes/SystemRoot mount, and requires both the exact success token and exit code 23.
+7. Each Darling command has a 180-second timeout to allow for first-run prefix initialization on slower hosts.
 
 ## Running in WSL2
 
@@ -37,7 +41,7 @@ After installing and initializing Darling in an x86_64 WSL2 distribution, downlo
 
     python3 scripts/probe_darling.py --macho ./darling-cli-probe
 
-The script does not install or build Darling automatically. Use the official Darling build instructions for the selected Linux distribution. Keep the fixture in the WSL Linux filesystem rather than a Windows-mounted drive for this experiment.
+The script does not install or build Darling automatically. Use the official Darling build instructions for the selected Linux distribution. Keep the fixture in the WSL Linux filesystem rather than a Windows-mounted drive for this experiment. Darling's WSL2 documentation says to follow the standard Linux build instructions.
 
 ## Result interpretation
 

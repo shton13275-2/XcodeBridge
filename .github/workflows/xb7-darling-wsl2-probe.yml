@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Compile a minimal x86_64 Darwin executable
-        run: clang -arch x86_64 -Wall -Wextra -Werror tests/xb7/darling_cli_probe.c -o darling-cli-probe
+        run: clang -arch x86_64 -mmacosx-version-min=10.11 -Wall -Wextra -Werror tests/xb7/darling_cli_probe.c -o darling-cli-probe
       - name: Verify architecture and Mach-O format
         run: |
           file darling-cli-probe

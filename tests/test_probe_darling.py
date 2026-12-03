@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from scripts.probe_darling import (
+    DARLING_COMMAND_TIMEOUT_SECONDS,
     EXPECTED_EXIT_CODE,
     SUCCESS_TOKEN,
     inspect_host,
@@ -77,9 +78,11 @@ class DarlingProbeTests(unittest.TestCase):
             root = Path(directory)
             fixture = self.make_fixture(root)
             calls = []
+            timeouts = []
 
             def fake_runner(command, **kwargs):
                 calls.append(command)
+                timeouts.append(kwargs["timeout"])
                 if len(calls) == 1:
                     return subprocess.CompletedProcess(command, 0, "Darwin\n", "")
                 return subprocess.CompletedProcess(
@@ -91,6 +94,7 @@ class DarlingProbeTests(unittest.TestCase):
             self.assertEqual(len(calls), 2)
             self.assertEqual(calls[0], ["darling", "shell", "uname"])
             self.assertIn("/Volumes/SystemRoot", calls[1][2])
+            self.assertEqual(timeouts, [DARLING_COMMAND_TIMEOUT_SECONDS] * 2)
 
     def test_probe_rejects_non_darwin_shell(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -117,6 +121,17 @@ class DarlingProbeTests(unittest.TestCase):
 
             result = run_probe(fixture, "darling", runner=fake_runner, temp_root=root)
             self.assertEqual(result["status"], "fixture_execution_failed")
+
+    def test_probe_reports_start_timeout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self.make_fixture(Path(directory))
+
+            def fake_runner(command, **kwargs):
+                raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+            result = run_probe(fixture, "darling", runner=fake_runner)
+            self.assertEqual(result["status"], "runtime_start_failed")
+            self.assertIn("180", result["detail"])
 
 
 if __name__ == "__main__":

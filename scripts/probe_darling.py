@@ -12,12 +12,13 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Callable, Mapping
+from typing import Callable
 
 X86_64_MACHO_64_MAGIC = bytes.fromhex("cffaedfe")
 X86_64_CPU_TYPE = 0x01000007
 SUCCESS_TOKEN = "XCODEBRIDGE_DARLING_PROBE_OK"
 EXPECTED_EXIT_CODE = 23
+DARLING_COMMAND_TIMEOUT_SECONDS = 180
 
 
 def inspect_host(system=None, machine=None, release=None, env=None):
@@ -73,7 +74,12 @@ def run_probe(macho_path: Path, darling_executable: str,
     valid, magic_or_error = validate_macho(macho_path)
     if not valid:
         return {"status": "invalid_fixture", "detail": magic_or_error}
-    options = {"capture_output": True, "text": True, "timeout": 45, "check": False}
+    options = {
+        "capture_output": True,
+        "text": True,
+        "timeout": DARLING_COMMAND_TIMEOUT_SECONDS,
+        "check": False,
+    }
     try:
         version = runner([darling_executable, "shell", "uname"], **options)
     except (OSError, subprocess.TimeoutExpired) as exc:
