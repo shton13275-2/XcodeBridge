@@ -1,0 +1,105 @@
+name: XB7 Darling WSL2 probe fixture
+
+on:
+  pull_request:
+    paths:
+      - "tests/xb7/**"
+      - "scripts/probe_darling.py"
+      - "tests/test_probe_darling.py"
+      - "docs/architecture/xb7-darling-wsl2-probe.md"
+      - "README.md"
+      - ".github/workflows/xb7-darling-wsl2-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xb7-darling-probe
+  cancel-in-progress: true
+
+jobs:
+  build-darwin-fixture:
+    name: Build x86_64 Darwin CLI fixture
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile a minimal x86_64 Darwin executable
+        run: clang -arch x86_64 -Wall -Wextra -Werror tests/xb7/darling_cli_probe.c -o darling-cli-probe
+      - name: Verify architecture and Mach-O format
+        run: |
+          file darling-cli-probe
+          lipo -info darling-cli-probe
+          otool -hv darling-cli-probe
+          python3 - <<'PY'
+          from pathlib import Path
+          magic = Path("darling-cli-probe").read_bytes()[:4]
+          if magic != bytes.fromhex("cffaedfe"):
+              raise SystemExit(f"expected little-endian 64-bit Mach-O, got {magic.hex()}")
+          print(f"verified_macho_magic={magic.hex()}")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xb7-darling-x86_64-macho-fixture
+          path: darling-cli-probe
+          if-no-files-found: error
+          retention-days: 14
+
+  linux-native-loader-control:
+    name: Confirm Linux native loader boundary
+    needs: build-darwin-fixture
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: xb7-darling-x86_64-macho-fixture
+          path: fixture
+      - name: Run Linux ELF control and test Mach-O rejection
+        run: |
+          gcc -Wall -Wextra -Werror tests/xb7/linux_control.c -o linux-control
+          control_exit=0
+          ./linux-control || control_exit=$?
+          test "$control_exit" -eq 42
+          chmod +x fixture/darling-cli-probe
+          python3 - <<'PY'
+          import errno
+          import json
+          import subprocess
+          from pathlib import Path
+
+          fixture = Path("fixture/darling-cli-probe").resolve()
+          try:
+              subprocess.run([str(fixture)], check=False, capture_output=True, text=True)
+          except OSError as error:
+              if error.errno != errno.ENOEXEC:
+                  raise
+              result = {
+                  "linux_macho_started": False,
+                  "linux_macho_errno": error.errno,
+                  "linux_macho_error": "ENOEXEC",
+                  "linux_elf_control_started": True,
+                  "linux_elf_control_exit_code": 42,
+              }
+          else:
+              raise SystemExit("Linux unexpectedly executed the Darwin fixture without a compatibility handler")
+          Path("linux-loader-observation.json").write_text(json.dumps(result, indent=2) + "\n")
+          print(json.dumps(result, indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xb7-linux-native-loader-observation
+          path: linux-loader-observation.json
+          if-no-files-found: error
+          retention-days: 14
+
+  python-tests:
+    name: Validate the local Darling probe harness
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run probe harness tests
+        run: python -m unittest discover -s tests -p 'test_probe_darling.py' -v
