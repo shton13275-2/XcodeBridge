@@ -86,7 +86,7 @@ def inspect_environment(prefix_root: Path | None = None, env=None, system=None,
     except (ValueError, IndexError):
         kernel = None
 
-    target = prefix_root or (Path.home() / ".darling")
+    target = prefix_root or Path(env.get("DPREFIX", str(Path.home() / ".darling"))).expanduser()
     target = target.expanduser().absolute()
     probe_parent = target
     while not probe_parent.exists() and probe_parent != probe_parent.parent:
@@ -179,7 +179,7 @@ def inspect_environment(prefix_root: Path | None = None, env=None, system=None,
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--prefix-root", type=Path, default=Path.home() / ".darling",
+    parser.add_argument("--prefix-root", type=Path, default=None,
                         help="Darling prefix path whose filesystem should be inspected")
     args = parser.parse_args(argv)
     report = inspect_environment(prefix_root=args.prefix_root)
