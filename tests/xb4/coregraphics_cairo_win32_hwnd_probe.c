@@ -126,7 +126,7 @@ int main(void) {
     window_class.lpfnWndProc = probe_window_proc;
     window_class.hInstance = instance;
     window_class.lpszClassName = WINDOW_CLASS_NAME;
-    window_class.hCursor = LoadCursorW(NULL, IDC_ARROW);
+    window_class.hCursor = LoadCursorW(NULL, MAKEINTRESOURCEW(32512));
 
     if (RegisterClassExW(&window_class) == 0) {
         fprintf(stderr, "RegisterClassExW failed: %lu\n", GetLastError());
