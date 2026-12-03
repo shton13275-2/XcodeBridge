@@ -21,13 +21,13 @@ Workflow path filters, per-PR concurrency cancellation, and stage-specific valid
 - XB6: Bounded Xcode-style bundle inventory, Mach-O dependency analysis, bundle containment reporting, dyld path-token classification, and explicit evidence assessment. Synthetic fixtures only; no actual Xcode.app has been scanned.
 - XB7-1: Windows native-loader boundary probe. Confirmed that Windows rejects the tiny Darwin Mach-O fixture with ERROR_BAD_EXE_FORMAT, while the Windows PE control executes.
 - XB7-2: Darling Mach-O command-line runtime probe. CI builds an x86_64 Mach-O fixture, validates the Linux native-loader boundary, tests the harness, and executes the fixture using a digest-pinned official Darling package archive on Ubuntu.
-- XB7-3: WSL2 host preflight diagnostics plus an experimental GitHub-hosted Windows 2025 job that attempts to boot Ubuntu under WSL2. The hosted-runner job is diagnostic only; Darling execution inside WSL2 remains pending.
+- XB7-3: WSL2 host preflight diagnostics plus GitHub-hosted Windows 2025 jobs that boot Ubuntu under WSL2 and attempt the same pinned Darling Mach-O CLI probe inside that WSL2 guest. The runtime result is accepted only when the harness reports the expected success token and exit code.
 
 See docs/architecture/xb6-evidence-assessment.md, docs/architecture/xb7-native-loader-boundary.md, and docs/architecture/xb7-darling-wsl2-probe.md.
 
 ## Next stage
 
-First inspect the GitHub-hosted Windows WSL2 experiment artifact. If Ubuntu boots with a confirmed WSL2 kernel, extend that job to run the Darling Mach-O fixture inside WSL2; otherwise retain Ubuntu-hosted Darling execution and document the hosted Windows virtualization limitation. Then expand to command-line toolchain checks, Swift compiler behavior, and framework initialization. GUI startup and Xcode-specific workflows remain separate later investigations.
+Inspect the WSL2 Darling runtime artifact and compare its result with the existing Ubuntu-hosted Darling run. If the minimal fixture passes in both environments, proceed to bounded command-line toolchain checks and then Swift compiler behavior and framework initialization. If it fails, use the uploaded WSL2 logs to isolate package, filesystem, or hosted-runner limitations before expanding scope. GUI startup and Xcode-specific workflows remain separate later investigations.
 
 ## Explicit non-claims
 
