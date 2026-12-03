@@ -378,11 +378,11 @@ jobs:
           mkdir -p "$out"
           xcodebuild -version | tee "$out/xcode-version.txt"
           swiftc --version | tee "$out/swift-compiler-version.txt"
-          printf 'Host architecture: %s\\n' "$(uname -m)" | tee "$out/host-architecture.txt"
+          printf 'Host architecture: %s\n' "$(uname -m)" | tee "$out/host-architecture.txt"
           sdk="$(xcrun --sdk macosx --show-sdk-path)"
-          printf '%s\\n' "$sdk" | tee "$out/macos-sdk-path.txt"
+          printf '%s\n' "$sdk" | tee "$out/macos-sdk-path.txt"
           target="x86_64-apple-macosx13.0"
-          printf '%s\\n' "$target" | tee "$out/target-triple.txt"
+          printf '%s\n' "$target" | tee "$out/target-triple.txt"
           swiftc -target "$target" -sdk "$sdk" -print-target-info > "$out/swift-target-info.json"
 
       - name: Compile and inspect matching Swift Foundation probe
@@ -392,9 +392,7 @@ jobs:
           out="build/xb5/darwin"
           sdk="$(cat "$out/macos-sdk-path.txt")"
           target="$(cat "$out/target-triple.txt")"
-          swiftc -target "$target" -sdk "$sdk" -v \\
-            tests/xb4/swift_foundation_probe.swift \\
-            -o "$out/swift_foundation_probe"
+          swiftc -target "$target" -sdk "$sdk" -v tests/xb4/swift_foundation_probe.swift -o "$out/swift_foundation_probe"
           otool -L "$out/swift_foundation_probe" > "$out/swift-darwin-dependencies.txt"
           nm -gU "$out/swift_foundation_probe" > "$out/swift-darwin-global-symbols.txt"
           python3 - <<'PY'
@@ -413,7 +411,7 @@ jobs:
                   entry["dylibs"] = sorted(p.name for p in path.glob("*.dylib") if p.is_file())
               report.append(entry)
           (out / "swift-darwin-runtime-paths.json").write_text(
-              json.dumps(report, indent=2) + "\\n"
+              json.dumps(report, indent=2) + "\n"
           )
           PY
 
