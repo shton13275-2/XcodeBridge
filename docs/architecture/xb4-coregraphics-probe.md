@@ -2,7 +2,7 @@
 
 ## Status
 
-- Stage: GDI+, Cairo in-memory, and Cairo Win32 HDC-backed DIB probes passed CI. A separate visible-HWND presentation probe has now been added; its CI result is pending.
+- Stage: GDI+, Cairo in-memory, Cairo Win32 HDC-backed DIB, and visible-HWND presentation probes passed CI. The HWND PR job emitted `CAIRO_WIN32_HWND_PROBE_OK` in run `47018711456`.
 - Branch: `xb4/coregraphics-probes`
 - Probe: `tests/xb4/coregraphics_gdiplus_backend_probe.cpp`
 - Backend: Windows GDI+ (Windows SDK, `gdiplus.lib`).
@@ -146,16 +146,19 @@ Probe: `tests/xb4/coregraphics_cairo_win32_hwnd_probe.c`
 
 This probe creates a real Win32 top-level window with `CreateWindowExW`, makes it visible with `ShowWindow`, and forces a paint cycle with `UpdateWindow`. During `WM_PAINT`, it obtains the paint DC through `BeginPaint`, creates a Cairo Win32 surface over that HDC, and draws a solid fill, a translated fill, and a stroked path. After the paint handler returns, the probe reads the corresponding client-area pixels through `GetDC` / `GetPixel`, checks that the HWND is visible, and requires a successful `WM_PAINT` invocation.
 
-The required success marker is `CAIRO_WIN32_HWND_PROBE_OK`. The workflow job is `cairo-win32-hwnd`. This is a visible top-level HWND and a real paint-DC path, unlike the off-screen HDC/DIB test. The CI runner's ability to create and read back this window is what the test measures; it does not establish interactive desktop usability, user input/event semantics, DWM behavior, AppKit, or CoreGraphics compatibility. The first CI attempt (run `47018278446`, job `143953208229`) failed at compile time because MinGW's `IDC_ARROW` macro was typed as a narrow string while the code called `LoadCursorW`. Commit `e878303345e58e07ca2436bd4872f115bd8d6186` switches to the explicit Unicode resource identifier `MAKEINTRESOURCEW(32512)`. The corrected CI run is pending.
+The required success marker is `CAIRO_WIN32_HWND_PROBE_OK`. The workflow job is `cairo-win32-hwnd`. This is a visible top-level HWND and a real paint-DC path, unlike the off-screen HDC/DIB test. The CI runner's ability to create and read back this window is what the test measures; it does not establish interactive desktop usability, user input/event semantics, DWM behavior, AppKit, or CoreGraphics compatibility. The first CI attempt (run `47018278446`, job `143953208229`) failed at compile time because MinGW's `IDC_ARROW` macro was typed as a narrow string while the code called `LoadCursorW`. Commit `e878303345e58e07ca2436bd4872f115bd8d6186` switches to the explicit Unicode resource identifier `MAKEINTRESOURCEW(32512)`. The corrected probe passed in push run `47018709161` and PR run `47018711456`. The PR job emitted `CAIRO_WIN32_HWND_PROBE_OK`; uploaded artifact ID: `15677658654`.
 
 ### Evidence boundary
 
 | Capability | Evidence |
 |---|---|
 | Off-screen Cairo Win32 HDC surface | Passed in CI run 47017618701 |
-| Real visible HWND creation and WM_PAINT path | Probe implemented; initial compile failed on Unicode cursor resource; corrected in e878303345e58e07ca2436bd4872f115bd8d6186, rerun pending |
-| Cairo drawing through the HWND paint HDC | Probe implemented; CI pending |
-| Pixel readback from HWND client area | Probe implemented; CI pending |
+| Real visible HWND creation and WM_PAINT path | Passed in CI run 47018711456; `CAIRO_WIN32_HWND_PROBE_OK` |
+| Cairo drawing through the HWND paint HDC | Passed in CI run 47018711456 |
+| Pixel readback from HWND client area | Passed in CI run 47018711456 |
 | AppKit or CoreGraphics API/ABI compatibility | Not implemented or established |
 
 A successful HWND probe will establish only that this tested Cairo drawing path can paint and read back pixels in a visible Win32 window on the CI runner. It will not establish a compatible macOS window server or Xcode GUI support.
+
+
+The separate Win32 window-message dispatch probe is documented in [XB4 Window Message Probe](xb4-windowing-event-probe.md). It is not part of this Cairo drawing probe and has an independent CI result.
