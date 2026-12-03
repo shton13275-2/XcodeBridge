@@ -74,7 +74,12 @@ The reviewed Windows GNUstep toolchain component list does not identify an Apple
 
 **Implication**
 
-CoreGraphics remains an unresolved research area. Do not equate a GUI backend or a drawing API with CoreGraphics compatibility. The next investigation should inventory the CoreGraphics symbols and data types required by representative Xcode components, then classify each as available, emulatable, or a blocker.
+CoreGraphics remains an unresolved compatibility area. A new XB4-2 experiment tests Windows GDI+ as a host-side drawing primitive for bitmap fills, a 2D translation, path stroking, and pixel readback. This is only a backend-candidate experiment: it does not expose CoreGraphics headers or symbols and does not establish matching coordinate, color-space, compositing, ownership, PDF, or ABI semantics. Do not equate a GUI backend or a drawing API with CoreGraphics compatibility. The next investigation should inventory the CoreGraphics symbols and data types required by representative Xcode components, then classify each as available, emulatable, or a blocker.
+
+Sources:
+- Apple Core Graphics: https://developer.apple.com/documentation/coregraphics
+- Windows GDI+: https://learn.microsoft.com/en-us/windows/win32/gdiplus/-gdiplus-gdi-start
+- XcodeBridge XB4-2 probe plan: docs/architecture/xb4-coregraphics-probe.md
 
 Sources:
 - GNUstep Windows MSVC toolchain: https://github.com/gnustep/tools-windows-msvc
@@ -110,14 +115,14 @@ The following is a research architecture, not an implementation commitment:
 | CoreFoundation | GNUstep CoreBase listed in Windows toolchain | Candidate; ABI and behavioral parity unverified |
 | Objective-C runtime | libobjc2 with GNUstep 2.0 runtime; Windows CI/toolchain support | Objective-C source support exists; Apple runtime ABI parity unverified |
 | AppKit | Optional GNUstep GUI build | Explicitly experimental; unsuitable to assume Xcode GUI support |
-| CoreGraphics | No drop-in Windows implementation confirmed in reviewed sources | Unresolved research item |
+| CoreGraphics | Windows GDI+ is available as a native 2D drawing API; XB4-2 adds a limited backend-candidate probe | Host-side raster/vector primitive only; no CoreGraphics API/ABI compatibility established |
 | Darwin services / Mach | Darling reimplements these on Linux, not as a Windows-native runtime | Separate OS compatibility problem |
 
 ## Next research tasks
 
 1. Build a symbol-level Foundation/CoreFoundation inventory from public headers and identify overlaps among GNUstep Base, CoreBase, and Swift Corelibs Foundation.
 2. Inspect libobjc2's Windows ABI and compare only documented runtime contracts; do not infer Apple ABI compatibility from Objective-C language support.
-3. Inventory CoreGraphics/Quartz APIs used by Xcode-related frameworks and identify the first minimal graphics test surface.
+3. Expand the CoreGraphics/Quartz symbol inventory; compare GDI+ and Cairo against required path, transform, image, color, clipping, compositing, and PDF behavior. The current GDI+ test covers only a narrow raster/vector subset.
 4. Map AppKit dependencies and identify which gaps are framework gaps versus missing Darwin services.
 5. Create small, legally sourced, source-level compatibility probes. Record compiler, SDK, library versions, test output, and unsupported APIs.
 6. Keep the project status explicit: no Xcode launch, full framework compatibility, or Apple binary execution has been demonstrated.
