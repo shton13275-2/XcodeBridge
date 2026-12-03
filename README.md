@@ -10,7 +10,8 @@ Research project exploring the feasibility of running genuine macOS development 
 - XB2: Windows / WSL2 feasibility research — documented in the project history.
 - XB3-A/B: Read-only Mach-O metadata parser with section and symbol-table inspection.
 - XB3-C: Parser boundary hardening and LLVM comparison tooling. The comparison helper now normalizes and compares supported fields instead of relying only on successful tool exit codes.
-- XB3-D: Static dependency inventory for explicitly supplied Mach-O files, with architecture-aware resolution, ambiguity reporting, FAT slice matching, and cycle detection. All 31 Python unit tests pass; the latest macOS LLVM cross-check is queued.
+- XB3-D: Static dependency inventory for explicitly supplied Mach-O files, with architecture-aware resolution, ambiguity reporting, FAT slice matching, and cycle detection.
+- XB3-E: Adversarial parser validation for load-command alignment, section virtual-memory ranges, section alignment exponents, FAT slice alignment/size/reserved fields, and parser-limit arguments. Validation is pending GitHub Actions.
 
 ## Mach-O parser (XB3-A/B/C)
 
