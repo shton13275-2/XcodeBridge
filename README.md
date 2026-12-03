@@ -4,6 +4,10 @@ Research project exploring the feasibility of running genuine macOS development 
 
 > **Current status:** Research prototype. This project does not run Xcode or execute macOS binaries.
 
+## CI efficiency policy
+
+Workflow path filters, per-PR concurrency cancellation, and the stage-specific validation policy are documented in [docs/architecture/ci-efficiency.md](docs/architecture/ci-efficiency.md). This avoids duplicate push/PR runs and skips unrelated regression workflows while retaining manual dispatch and applicable tests.
+
 ## Current stage
 
 - XB1: Darling architecture research — documented in the project history.
