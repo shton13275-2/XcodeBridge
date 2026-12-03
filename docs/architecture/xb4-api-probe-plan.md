@@ -2,7 +2,7 @@
 
 ## Status
 
-- Stage: GNUstep Foundation, CoreBase, and Objective-C runtime probes passed on Windows x64; Swift 6.4.3 installation and SDK discovery pass, and the Swift Foundation source previously compiled and linked. The latest CI run stops before compilation because `swiftc -print-target-info` reports an optional runtime directory that is absent from the installed package. The workflow now filters absent reported paths and keeps existing runtime directories; this fix is awaiting CI validation.
+- Stage: GNUstep Foundation, CoreBase, Objective-C runtime, and Swift Foundation probes all compiled, linked, and ran successfully on Windows x64 in CI run `47012468874`.
 - Branch: `xb3/macho-parser`
 - Purpose: Build and run small, reproducible source/API compatibility tests on native Windows runners.
 - Non-goal: These tests do not load Apple frameworks, execute Apple-built binaries, or establish Xcode compatibility.
@@ -22,10 +22,9 @@
 | GNUstep Foundation | `tests/xb4/foundation_probe.m` | NSString UTF-8 creation/equality/length, NSArray creation/indexing, NSDictionary lookup, NSData bytes/length, NSError domain/code | `build-and-run` (run 47004828291; `FOUNDATION_PROBE_OK`) |
 | CoreBase | `tests/xb4/corefoundation_probe.c` | CFString create/read, CFArray create/count/index, CFRelease | `build-and-run` (run 47004828291; `COREFOUNDATION_PROBE_OK`) |
 | Objective-C runtime | `tests/xb4/objective_c_runtime_probe.m` | Local class lookup, selector registration, method lookup/dispatch, method metadata | `build-and-run` (run 47004828291; `OBJC_RUNTIME_PROBE_OK`, result 42) |
-| Swift Foundation | `tests/xb4/swift_foundation_probe.swift` | URL, Data, JSONDecoder, Locale, Calendar | Previous revision: compile-and-link; latest revision: blocked before compile by an absent optional runtime path reported by `swiftc`; path-filter fix awaiting CI |
+| Swift Foundation | `tests/xb4/swift_foundation_probe.swift` | URL, Data, JSONDecoder, Locale, Calendar | `build-and-run` (run `47012468874`; `SWIFT_FOUNDATION_PROBE_OK`) |
 
-These are narrow smoke tests. A passing result applies only to the tested APIs, exact toolchain versions, Windows runner architecture, and tested behavior. The GNUstep job has repeatedly compiled, linked, and run all three executables successfully: `FOUNDATION_PROBE_OK`, `OBJC_RUNTIME_PROBE_OK` (method result 42), and `COREFOUNDATION_PROBE_OK`. The initial Swift 6.4.3 compile failure (`unable to load standard library for target 'x86_64-unknown-windows-msvc'`) was resolved by initializing Visual Studio's x64 developer environment, discovering the installed Swift `Windows.sdk`, setting `SDKROOT`, and passing `-sdk` explicitly. CI confirms that the official installer, SHA-256 verification, Swift executable discovery, Windows SDK discovery, and target-info inspection succeed. In the latest recorded run (47011520183), the Swift probe step stops before compilation: `swiftc -print-target-info` reports two runtime directories that exist (under the installed `Toolchains` and `Runtimes` roots), but also reports `C:\Users\runneradmin\AppData\Local\Programs\Swift\Toolchains\6.4.3+Asserts\usr\lib\swift\windows`, which does not exist in that installation. The previous workflow treated every reported path as mandatory and threw before reaching the compile, link, dependency inspection, or executable launch commands. This latest failure is therefore a workflow path-validation error; it is not evidence of a DLL loader failure or a Foundation API incompatibility. The workflow now retains only reported runtime directories that actually exist, logs skipped optional paths, and fails only if none of the reported directories exist. The next CI run must establish whether compilation, linking, DLL inspection, and execution complete. No Swift Foundation runtime success is claimed until `SWIFT_FOUNDATION_PROBE_OK` appears.
-
+These are narrow smoke tests. A passing result applies only to the tested APIs, exact toolchain versions, Windows runner architecture, and tested behavior. In CI run `47012468874`, the GNUstep Foundation, Objective-C runtime, and CoreBase probes all compiled, linked, and ran successfully. The Swift Foundation job also completed successfully: the official Swift 6.4.3 installer SHA-256 was verified; Swift and Windows SDK discovery succeeded; and the runtime path filter retained the existing `Toolchains\\6.4.3+Asserts\\usr\\bin` and `Runtimes\\6.4.3\\usr\\bin` directories while skipping the absent optional `Toolchains\\6.4.3+Asserts\\usr\\lib\\swift\\windows` directory. The probe then compiled and linked, `dumpbin /dependents` completed, and the executable ran successfully. The log contains `SWIFT_FOUNDATION_PROBE_OK` and the values `URL.host=example.com`, `JSON.value=42`, `Locale.id=en_US`, and `Calendar.year=1970`. This confirms the tested Swift Foundation APIs on this exact Windows x64 runner/toolchain configuration; it does not establish Apple Foundation ABI compatibility, broad Foundation coverage, or Xcode compatibility.
 ## Windows CI workflow
 
 Workflow: `.github/workflows/xb4-windows-api-probes.yml`
@@ -35,6 +34,7 @@ Workflow: `.github/workflows/xb4-windows-api-probes.yml`
 - The GNUstep workflow compiles Objective-C source with `-fobjc-runtime=gnustep-2.0`, links against the documented GNUstep import libraries, copies runtime DLLs beside the executables, and executes the probes.
 - The Swift workflow compiles, links, and attempts to run a standalone Windows Swift executable. SDK discovery and runtime DLL search paths are derived from the installed compiler output rather than assumed installation paths. Absent optional runtime paths reported by the compiler are logged and skipped; at least one existing runtime path is required. The updated path-filter behavior still needs a fresh CI run.
 - Both jobs upload build evidence even when a probe fails.
+- CI run `47012468874`: both Windows jobs completed with `success`; the Swift job emitted `SWIFT_FOUNDATION_PROBE_OK`.
 
 The GNUstep toolchain release is pinned by tag to avoid silently changing the native runtime under test. Swift installation is pinned to the official Swift 6.4.3 Windows x64 installer URL and its expected SHA-256; the workflow verifies the downloaded installer hash before running the installer. The workflow logs compiler/toolchain version output; do not treat a successful install step as a successful API probe. The direct-installer workflow revision still requires a CI run to validate the complete installation and SDK-discovery path.
 
@@ -71,7 +71,7 @@ A failed CI step must be investigated before assigning a final status. Do not co
 - [x] Run the Objective-C runtime probe with separate dispatch and selector-metadata checks.
 - [x] Run the CoreBase probe and record compile/link/runtime output.
 - [x] Validate official Swift installer, SHA-256 verification, Swift executable discovery, Windows SDK discovery, and explicit SDK selection.
-- [ ] Validate runtime path filtering, then run the Swift Foundation probe or classify any remaining failure with exact compiler/runtime evidence.
+- [x] Validate runtime path filtering and run the Swift Foundation probe; CI run `47012468874` emitted `SWIFT_FOUNDATION_PROBE_OK`.
 - [ ] Publish per-API results without extrapolating from a single successful API.
 - [ ] Keep GUI/AppKit and CoreGraphics outside this first probe set.
 
