@@ -57,12 +57,12 @@ class CallingConventionAssemblyTests(unittest.TestCase):
 
     def test_rejects_missing_symbol(self):
         with self.assertRaisesRegex(ValueError, "label not found"):
-            extract_function("main:\\n retq\\n.cfi_endproc\\n", "xb5_cc_integer_pair")
+            extract_function("main:\n retq\n.cfi_endproc\n", "xb5_cc_integer_pair")
 
     def test_rejects_thunk_without_call(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "empty.s"
-            path.write_text("_xb5_cc_integer_pair:\\n retq\\n.cfi_endproc\\n")
+            path.write_text("_xb5_cc_integer_pair:\n retq\n.cfi_endproc\n")
             with self.assertRaisesRegex(ValueError, "no call instruction"):
                 inspect_assembly(path, "darwin", "x86_64-apple-macosx13.0")
 
