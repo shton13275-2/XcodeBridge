@@ -36,7 +36,7 @@ Workflow: `.github/workflows/xb4-windows-api-probes.yml`
 - The Swift workflow compiles, links, and attempts to run a standalone Windows Swift executable. SDK discovery and runtime DLL search paths are derived from the installed compiler output rather than assumed installation paths. The current runtime failure is `0xC0000135`; the specific missing DLL remains unconfirmed.
 - Both jobs upload build evidence even when a probe fails.
 
-The GNUstep toolchain release is pinned by tag to avoid silently changing the native runtime under test. Swift is pinned to the toolchain version requested from WinGet. The workflow logs compiler/toolchain version output; do not treat a successful install step as a successful API probe.
+The GNUstep toolchain release is pinned by tag to avoid silently changing the native runtime under test. Swift installation is pinned to the official Swift 6.4.3 Windows x64 installer URL and its expected SHA-256; the workflow verifies the downloaded installer hash before running the installer. The workflow logs compiler/toolchain version output; do not treat a successful install step as a successful API probe. The direct-installer workflow revision still requires a CI run to validate the complete installation and SDK-discovery path.
 
 ## Result classification
 
