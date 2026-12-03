@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
 #include <stdio.h>
+#include <string.h>
 
 @interface XB4RuntimeProbe : NSObject
 - (NSInteger)probeValue;
@@ -23,13 +24,21 @@ int main(void) {
         }
 
         XB4RuntimeProbe *instance = [[XB4RuntimeProbe alloc] init];
-        if ([instance probeValue] != 42 || method_getName(method) != selector) {
-            fprintf(stderr, "FAIL: Objective-C method dispatch/metadata\n");
+        NSInteger actualValue = [instance probeValue];
+        const char *metadataSelectorName = sel_getName(method_getName(method));
+        if (actualValue != 42) {
+            fprintf(stderr, "FAIL: Objective-C method dispatch returned %ld, expected 42\n",
+                    (long)actualValue);
+            return 1;
+        }
+        if (metadataSelectorName == NULL || strcmp(metadataSelectorName, "probeValue") != 0) {
+            fprintf(stderr, "FAIL: Objective-C method metadata selector name mismatch\n");
             return 1;
         }
 
         printf("OBJC_RUNTIME_PROBE_OK\n");
-        printf("class=%s selector=%s\n", class_getName(localClass), sel_getName(selector));
+        printf("class=%s selector=%s result=%ld\n",
+               class_getName(localClass), metadataSelectorName, (long)actualValue);
     }
     return 0;
 }
