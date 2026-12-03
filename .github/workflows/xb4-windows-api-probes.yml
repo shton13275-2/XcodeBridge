@@ -378,3 +378,50 @@ jobs:
           name: xb4-coregraphics-gdiplus-windows
           path: build/xb4/coregraphics
           if-no-files-found: warn
+
+  cairo-windows:
+    name: Cairo Windows 2D backend candidate
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cairo
+            mingw-w64-ucrt-x86_64-pkgconf
+
+      - uses: actions/checkout@v4
+
+      - name: Inspect Cairo package and Win32 backend
+        run: |
+          set -euo pipefail
+          pkg-config --modversion cairo
+          pkg-config --cflags --libs cairo
+          grep -E '^#define CAIRO_HAS_WIN32_SURFACE 1' /ucrt64/include/cairo/cairo-features.h
+
+      - name: Compile Cairo backend candidate probe
+        run: |
+          set -euo pipefail
+          mkdir -p build/xb4/coregraphics
+          gcc -std=c11 -Wall -Wextra -Werror \
+            tests/xb4/coregraphics_cairo_backend_probe.c \
+            -o build/xb4/coregraphics/coregraphics_cairo_backend_probe.exe \
+            $(pkg-config --cflags --libs cairo)
+
+      - name: Run Cairo backend candidate probe
+        run: |
+          set -euo pipefail
+          ./build/xb4/coregraphics/coregraphics_cairo_backend_probe.exe
+
+      - name: Upload Cairo probe evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xb4-coregraphics-cairo-windows
+          path: build/xb4/coregraphics
+          if-no-files-found: warn
