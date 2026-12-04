@@ -36,7 +36,7 @@ See docs/architecture/xb6-evidence-assessment.md, docs/architecture/xb7-native-l
 
 ## Next stage
 
-XB7-7 next probe: compile a minimal x86_64 Darwin-target C object with the preinstalled Windows and Ubuntu Clang compilers, without an Apple SDK. Verify Mach-O magic and CPU type only; do not infer linkability or framework support. See `docs/architecture/xb7-host-toolchain-inventory.md`. Host compilation must remain separate from in-Darling compilation. Do not download Apple's developer tools or SDKs. Keep host compilation, in-Darling compilation, `xcodebuild`, and Xcode GUI availability as separate claims.
+XB7-7 host Clang object probe: both Windows 2025 Clang 20.1.8 and Ubuntu 24.04 Clang 18.1.3 successfully emitted an x86_64 Darwin Mach-O object for `x86_64-apple-macosx13.0` without an Apple SDK; CI [#47259502427](https://github.com/actions/runs/47259502427) verified Mach-O magic and CPU type in both outputs. This is compile-only evidence, not application linking or execution. See `docs/architecture/xb7-host-toolchain-inventory.md`. Host compilation must remain separate from in-Darling compilation. Do not download Apple's developer tools or SDKs. Keep host compilation, in-Darling compilation, `xcodebuild`, and Xcode GUI availability as separate claims.
 
 ## Explicit non-claims
 
