@@ -256,3 +256,63 @@ Under the exact pinned Darling release and package closure used by these CI jobs
 ### Next investigation: XB7-6
 
 Before changing the package installation set, inspect the pinned archive's remaining CLI-related package metadata and file lists as read-only evidence. In particular, do not infer that a package named for a development environment supplies Apple's Clang or Swift compiler. Keep Apple's separately licensed developer tools out of automated CI and do not download or install them as part of this investigation. If the pinned archive contains no compiler payload, document that boundary and consider a separately scoped host-toolchain/SDK investigation rather than repeatedly invoking missing Darling shims.
+
+
+## XB7-6: Read-only compiler, linker, and SDK package inventory
+
+### Purpose
+
+XB7-5 showed that the selected Clang compiler target is absent in both tested Darling environments. XB7-6 checks the complete pinned release archive before considering any package-set change. It searches every extracted `.deb` archive package, not only the packages currently installed by the CI probe.
+
+### Inventory behavior
+
+`scripts/inspect_darling_toolchain_packages.py`:
+
+- Reads package name, version, and dependency metadata with `dpkg-deb -f`.
+- Reads archive file lists with `dpkg-deb --contents`.
+- Records candidate compiler and linker entry points, including Clang, LLVM tools, linker binaries, Swift compiler tools, `xcrun`, and `xcodebuild`.
+- Records selected macOS/iOS SDK directory names and representative C/Apple framework headers and library names when present.
+- Produces structured JSON for review.
+
+The script is inspection-only. It does not extract package payloads into the system, install packages, modify the existing Darling package closure, or download Apple developer tools. The same inventory runs against the pinned archive in Ubuntu and WSL2. The WSL2 JSON report is included in the existing observation artifact.
+
+### Validation
+
+The package inventory is covered by Python unit tests for compiler/linker/SDK matching, metadata extraction, irrelevant-file filtering, and an empty archive. The CI run is required before drawing conclusions about the pinned archive. A package-name match is only a file-list observation; it does not prove that a tool is executable, compatible with Darling, or usable with a complete SDK.
+
+### Evidence boundary
+
+This stage can establish whether the pinned release archive contains file entries with expected toolchain/SDK names. It cannot establish that a candidate binary launches, that a complete compiler driver and linker work together, that headers and libraries form a usable Apple SDK, or that Xcode can build an application. Any follow-up execution test must remain separately scoped and must not silently install additional packages.
+
+
+## XB7-6 validation result — CI run #47256335791 (2026-12-04)
+
+Run: https://github.com/actions/runs/47256335791
+
+All six jobs completed successfully. The run includes the Darwin fixture build, local harness validation, Linux native-loader boundary, Ubuntu-hosted Darling execution, WSL2 startup, and Darling execution inside WSL2. The WSL2 Darling job uploaded the JSON package inventory as part of `xb7-darling-runtime-wsl2-observation`; the separate Ubuntu toolchain observation and other diagnostic artifacts were also uploaded. The WSL2 runtime observation artifact is available until 2026-12-18 and has SHA-256 digest `b98bb1d31756e2f3ac215d8d8e84551828fdbd7471e0d9c2c4c096790227b736`.
+
+Both environments inspected the same pinned Darling release archive and reported 21 Debian packages. The Ubuntu log explicitly records version `0.1.20260609~noble` for the inspected Darling packages; the WSL2 job generated the inventory JSON from its downloaded copy of the pinned archive. The expanded package listing shows that:
+
+- `darling-cli` contains ten candidate command entries: `clang`, `clang++`, `ld`, `llvm-g++`, `llvm-gcc`, `swift`, `swiftc`, `xcodebuild`, and two `xcrun` locations.
+- The listed command entries are package payload paths only. Earlier runtime diagnostics identify the installed `clang` and `swiftc` commands as Mach-O shims that delegate to selected developer-directory targets.
+- No `swift-driver` or `swift-frontend` compiler backend was observed in the inspected CLI/runtime package set.
+- The selected targets `/Library/Developer/DarlingCLT/usr/bin/clang` and `/Library/Developer/DarlingCLT/usr/bin/swiftc` are absent in both tested Darling environments. Neither compiler completed a source compile/run test.
+- The inventory did not establish a usable macOS/iOS SDK payload. Candidate filename matches, where present, must not be interpreted as proof of a complete or usable SDK.
+
+The WSL2 job also completed the prebuilt Darwin Mach-O fixture test successfully. That fixture was built on a macOS runner; it does not demonstrate compilation inside Darling. CI success here validates the inventory and test harness, not Xcode, Swift, Clang, SDK, or GUI support.
+
+### XB7-6 conclusion
+
+For the exact pinned Darling archive and installation configuration tested in CI run #47256335791, the package inventory exposes command shims but does not establish an executable Swift or Clang compiler toolchain or a usable Apple SDK. The result is bounded to the inspected archive and this CI setup; it is not a claim about every Darling build or a separately provisioned host toolchain.
+
+### Next stage: XB7-7 host-toolchain and SDK boundary investigation
+
+Do not keep expanding the Darling package closure based only on command names or package names. XB7-7 should separately investigate whether a host-side compiler and a legally and technically available SDK can support a narrowly defined build path, while keeping the following boundaries explicit:
+
+1. Host compiler execution is not the same as running Apple's compiler inside Darling.
+2. A compiler accepting source is not proof that the required Apple SDK headers, libraries, frameworks, or ABI are complete.
+3. A minimal command-line fixture is not proof of Objective-C, SwiftUI, AppKit, simulator, signing, or full Xcode compatibility.
+4. Do not automatically download or install Apple's developer tools or SDKs. Document licensing and source requirements before any such experiment.
+5. Preserve the existing Darling Mach-O fixture as a separate runtime test and report every compile, link, and execution result independently.
+
+XB7-7 should begin with a read-only capability and provenance inventory of tools and SDKs already available on the CI host, then define a minimal, reproducible compile/link/run fixture only if its prerequisites are present. No change to the Darling package installation set is justified by XB7-6 alone.
