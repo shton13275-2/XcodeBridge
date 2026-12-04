@@ -57,6 +57,26 @@ if command -v swiftc >/dev/null 2>&1; then
     done
     printf 'XCODEBRIDGE_TOOLCHAIN|swiftc_path_diagnostics_end\n'
 
+    printf 'XCODEBRIDGE_TOOLCHAIN|swiftc_target_diagnostics_begin\n'
+    developer_dir=$(xcode-select --print-path 2>/dev/null)
+    printf 'selected_developer_dir=%s\n' "$developer_dir"
+    if [ -n "$developer_dir" ]; then
+        swiftc_target="$developer_dir/usr/bin/swiftc"
+        printf 'selected_swiftc_target=%s\n' "$swiftc_target"
+        if [ -e "$swiftc_target" ]; then
+            printf 'swiftc_target_exists=yes\n'
+            ls -ld "$swiftc_target" 2>&1
+            file "$swiftc_target" 2>&1
+        else
+            printf 'swiftc_target_exists=no\n'
+            printf 'missing_swiftc_target=%s\n' "$swiftc_target"
+        fi
+    else
+        printf 'swiftc_target_exists=unknown\n'
+        printf '%s\n' 'xcode-select did not return a developer directory'
+    fi
+    printf 'XCODEBRIDGE_TOOLCHAIN|swiftc_target_diagnostics_end\n'
+
     printf 'XCODEBRIDGE_TOOLCHAIN|swiftc_version_begin\n'
     swiftc --version 2>&1
     printf 'XCODEBRIDGE_TOOLCHAIN|swiftc_version_end\n'
@@ -99,6 +119,8 @@ def parse_observation(stdout: str, stderr: str = "", timed_out: bool = False) ->
     swift_version_lines = []
     xcodebuild_version_lines = []
     swiftc_path_diagnostic_lines = []
+    swiftc_target_diagnostic_lines = []
+    swiftc_target_exists = None
     section = None
     compile_exit = None
     run_exit = None
@@ -111,6 +133,10 @@ def parse_observation(stdout: str, stderr: str = "", timed_out: bool = False) ->
             elif marker == "swiftc_path_diagnostics_begin":
                 section = "swiftc_path_diagnostics"
             elif marker == "swiftc_path_diagnostics_end":
+                section = None
+            elif marker == "swiftc_target_diagnostics_begin":
+                section = "swiftc_target_diagnostics"
+            elif marker == "swiftc_target_diagnostics_end":
                 section = None
             elif marker == "swiftc_version_begin":
                 section = "swift"
@@ -128,6 +154,12 @@ def parse_observation(stdout: str, stderr: str = "", timed_out: bool = False) ->
             swift_version_lines.append(line)
         elif section == "swiftc_path_diagnostics":
             swiftc_path_diagnostic_lines.append(line)
+        elif section == "swiftc_target_diagnostics":
+            swiftc_target_diagnostic_lines.append(line)
+            if line == "swiftc_target_exists=yes":
+                swiftc_target_exists = True
+            elif line == "swiftc_target_exists=no":
+                swiftc_target_exists = False
         elif section == "xcodebuild":
             xcodebuild_version_lines.append(line)
 
@@ -139,6 +171,8 @@ def parse_observation(stdout: str, stderr: str = "", timed_out: bool = False) ->
         status = "incomplete"
     elif not swiftc_present:
         status = "swiftc_not_installed"
+    elif swiftc_target_exists is False:
+        status = "swiftc_toolchain_missing"
     elif "Failed to execute program" in stdout or "Failed to execute program" in stderr:
         status = "swiftc_launch_failed"
     elif compile_exit != 0:
@@ -157,6 +191,8 @@ def parse_observation(stdout: str, stderr: str = "", timed_out: bool = False) ->
         "tools": tools,
         "swiftc_version": "\n".join(swift_version_lines) or None,
         "swiftc_path_diagnostics": "\n".join(swiftc_path_diagnostic_lines) or None,
+        "swiftc_target_diagnostics": "\n".join(swiftc_target_diagnostic_lines) or None,
+        "swiftc_target_exists": swiftc_target_exists,
         "swiftc_compile_exit_code": compile_exit,
         "swiftc_run_exit_code": run_exit,
         "swiftc_success_token_seen": "XCODEBRIDGE_SWIFT_EXECUTION_OK" in stdout,
@@ -220,6 +256,7 @@ def main(argv=None) -> int:
         "darling_start_failed",
         "incomplete",
         "swiftc_launch_failed",
+        "swiftc_toolchain_missing",
         "swiftc_compile_failed",
         "swiftc_compile_unconfirmed",
         "swiftc_run_failed",
