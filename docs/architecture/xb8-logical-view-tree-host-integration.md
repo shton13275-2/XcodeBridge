@@ -107,3 +107,24 @@ The logical-tree host probe now checks a bounded partial repaint:
 - The existing full-window resize, input, focus, dirty propagation, and teardown checks remain in the same executable.
 
 This is a deterministic update-region test on the Win32/Cairo host. It does not establish a general retained-mode compositor, occlusion handling, arbitrary overlapping damage-region scheduling, or AppKit/CoreGraphics equivalence.
+
+
+## XB8-4 CI result — run #47276250071 (2026-12-04)
+
+Run: https://github.com/actions/runs/47276250071
+
+All five workflows associated with the PR head commit `271dbef8cc11e16ee0d5b6f762f6908cab67e56d` completed successfully. The dedicated Windows/Cairo job compiled both host probes with GCC C11 and `-Wall -Wextra -Werror`, then emitted both required markers:
+
+- `XB8_HOST_UI_INTEGRATION_OK`
+- `XB8_LOGICAL_VIEW_TREE_HOST_OK`
+
+The partial-update assertions passed:
+
+- Win32 reported the bounded update rectangle requested by the probe.
+- The pixel outside the update region remained `0x030201`.
+- The pixel inside the updated button region was repainted as `0x50A028`.
+- The pre-existing resize, pointer routing, focus, keyboard dispatch, dirty propagation, and teardown assertions also passed.
+
+Evidence artifact: [`xb8-integrated-win32-cairo-host-ui`](https://github.com/actions/runs/47276250071/artifacts/15813047703) (expires 2026-12-18).
+
+This is evidence only for the tested Win32/Cairo update-region path. It does not demonstrate a general compositor, occlusion handling, arbitrary damage-region scheduling, AppKit/CoreGraphics compatibility, or Xcode compatibility.
