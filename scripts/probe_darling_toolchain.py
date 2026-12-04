@@ -97,6 +97,54 @@ XCODEBRIDGE_SWIFT
     rm -f "$source_file" "$output_file"
 fi
 
+if command -v clang >/dev/null 2>&1; then
+    clang_path=$(command -v clang)
+    printf 'XCODEBRIDGE_TOOLCHAIN|clang_path_diagnostics_begin\n'
+    printf 'resolved_path=%s\n' "$clang_path"
+    ls -ld "$clang_path" 2>&1
+    file "$clang_path" 2>&1
+    developer_dir=$(xcode-select --print-path 2>/dev/null)
+    printf 'selected_developer_dir=%s\n' "$developer_dir"
+    if [ -n "$developer_dir" ]; then
+        clang_target="$developer_dir/usr/bin/clang"
+        printf 'selected_clang_target=%s\n' "$clang_target"
+        if [ -e "$clang_target" ]; then
+            printf 'clang_target_exists=yes\n'
+            ls -ld "$clang_target" 2>&1
+            file "$clang_target" 2>&1
+        else
+            printf 'clang_target_exists=no\n'
+            printf 'missing_clang_target=%s\n' "$clang_target"
+        fi
+    else
+        printf 'clang_target_exists=unknown\n'
+    fi
+    printf 'XCODEBRIDGE_TOOLCHAIN|clang_path_diagnostics_end\n'
+
+    printf 'XCODEBRIDGE_TOOLCHAIN|clang_version_begin\n'
+    clang --version 2>&1
+    printf 'XCODEBRIDGE_TOOLCHAIN|clang_version_end\n'
+
+    source_file="/tmp/xcodebridge-clang-probe-$.c"
+    output_file="/tmp/xcodebridge-clang-probe-$"
+    cat > "$source_file" <<'XCODEBRIDGE_C'
+#include <stdio.h>
+int main(void) {
+    puts("XCODEBRIDGE_CLANG_EXECUTION_OK");
+    return 0;
+}
+XCODEBRIDGE_C
+    clang "$source_file" -o "$output_file"
+    compile_status=$?
+    printf 'XCODEBRIDGE_TOOLCHAIN|clang_compile_exit|%s\n' "$compile_status"
+    if [ "$compile_status" -eq 0 ]; then
+        "$output_file"
+        run_status=$?
+        printf 'XCODEBRIDGE_TOOLCHAIN|clang_run_exit|%s\n' "$run_status"
+    fi
+    rm -f "$source_file" "$output_file"
+fi
+
 if command -v xcodebuild >/dev/null 2>&1; then
     printf 'XCODEBRIDGE_TOOLCHAIN|xcodebuild_version_begin\n'
     xcodebuild -version 2>&1
@@ -112,6 +160,11 @@ fi
 def parse_observation(stdout: str, stderr: str = "", timed_out: bool = False) -> dict:
     tools = {name: None for name in TOOLS}
     swift_version_lines = []
+    clang_version_lines = []
+    clang_path_diagnostic_lines = []
+    clang_target_exists = None
+    clang_compile_exit = None
+    clang_run_exit = None
     xcodebuild_version_lines = []
     swiftc_path_diagnostic_lines = []
     swiftc_target_diagnostic_lines = []
@@ -137,6 +190,18 @@ def parse_observation(stdout: str, stderr: str = "", timed_out: bool = False) ->
                 section = "swift"
             elif marker == "swiftc_version_end":
                 section = None
+            elif marker == "clang_path_diagnostics_begin":
+                section = "clang_path_diagnostics"
+            elif marker == "clang_path_diagnostics_end":
+                section = None
+            elif marker == "clang_version_begin":
+                section = "clang"
+            elif marker == "clang_version_end":
+                section = None
+            elif marker == "clang_compile_exit" and len(fields) >= 3:
+                clang_compile_exit = int(fields[2])
+            elif marker == "clang_run_exit" and len(fields) >= 3:
+                clang_run_exit = int(fields[2])
             elif marker == "xcodebuild_version_begin":
                 section = "xcodebuild"
             elif marker == "xcodebuild_version_end":
@@ -147,6 +212,14 @@ def parse_observation(stdout: str, stderr: str = "", timed_out: bool = False) ->
                 run_exit = int(fields[2])
         elif section == "swift":
             swift_version_lines.append(line)
+        elif section == "clang":
+            clang_version_lines.append(line)
+        elif section == "clang_path_diagnostics":
+            clang_path_diagnostic_lines.append(line)
+            if line == "clang_target_exists=yes":
+                clang_target_exists = True
+            elif line == "clang_target_exists=no":
+                clang_target_exists = False
         elif section == "swiftc_path_diagnostics":
             swiftc_path_diagnostic_lines.append(line)
         elif section == "swiftc_target_diagnostics":
@@ -179,8 +252,33 @@ def parse_observation(stdout: str, stderr: str = "", timed_out: bool = False) ->
     else:
         status = "swiftc_compile_and_run_passed"
 
+    clang_present = tools["clang"] is not None
+    if not discovery_complete:
+        clang_status = "incomplete"
+    elif not clang_present:
+        clang_status = "clang_not_installed"
+    elif clang_target_exists is False:
+        clang_status = "clang_toolchain_missing"
+    elif "Failed to execute program" in "\\n".join(clang_version_lines) or "Failed to execute program" in stdout:
+        clang_status = "clang_launch_failed"
+    elif clang_compile_exit != 0:
+        clang_status = "clang_compile_failed" if clang_compile_exit is not None else "clang_compile_unconfirmed"
+    elif clang_run_exit != 0:
+        clang_status = "clang_run_failed" if clang_run_exit is not None else "clang_run_unconfirmed"
+    elif "XCODEBRIDGE_CLANG_EXECUTION_OK" not in stdout:
+        clang_status = "clang_output_unconfirmed"
+    else:
+        clang_status = "clang_compile_and_run_passed"
+
     return {
         "status": status,
+        "clang_status": clang_status,
+        "clang_version": "\\n".join(clang_version_lines) or None,
+        "clang_path_diagnostics": "\\n".join(clang_path_diagnostic_lines) or None,
+        "clang_target_exists": clang_target_exists,
+        "clang_compile_exit_code": clang_compile_exit,
+        "clang_run_exit_code": clang_run_exit,
+        "clang_success_token_seen": "XCODEBRIDGE_CLANG_EXECUTION_OK" in stdout,
         "timed_out": timed_out,
         "discovery_complete": discovery_complete,
         "tools": tools,
@@ -256,6 +354,12 @@ def main(argv=None) -> int:
         "swiftc_run_failed",
         "swiftc_run_unconfirmed",
         "swiftc_output_unconfirmed",
+        "clang_launch_failed",
+        "clang_compile_failed",
+        "clang_compile_unconfirmed",
+        "clang_run_failed",
+        "clang_run_unconfirmed",
+        "clang_output_unconfirmed",
     } else 0
 
 
