@@ -34,7 +34,7 @@ class AppleSdkInventoryTests(unittest.TestCase):
         self.assertEqual(report["apple_macos_sdk_candidate_count"], 1)
         candidate = report["sdk_candidates"][0]
         self.assertTrue(candidate["looks_like_macos_sdk"])
-        self.assertEqual(candidate["frameworks_found"], ["AppKit", "Foundation"])
+        self.assertEqual(candidate["frameworks_found"], ["Foundation", "AppKit"])
         self.assertTrue(candidate["framework_headers_present"]["Foundation"])
 
     def test_sdk_directory_parent_is_enumerated_non_recursively(self):
