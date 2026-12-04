@@ -38,6 +38,16 @@ class HostToolchainInventoryTests(unittest.TestCase):
         found = {item["path"]: item for item in report["sdk_path_candidates"]}
         self.assertTrue(found[str(sdk)]["exists"])
 
+    def test_windows_defaults_include_standard_sdk_roots(self):
+        report = inventory.inventory_host(
+            which=lambda _name: None,
+            env={},
+            system="Windows",
+        )
+        paths = {item["path"] for item in report["sdk_path_candidates"]}
+        self.assertIn("C:/Program Files (x86)/Windows Kits/10/Include", paths)
+        self.assertIn("C:/Program Files (x86)/Windows Kits/10/Lib", paths)
+
     def test_version_probe_timeout_is_reported(self):
         def timeout_runner(*_args, **_kwargs):
             raise inventory.subprocess.TimeoutExpired("clang", 8)
