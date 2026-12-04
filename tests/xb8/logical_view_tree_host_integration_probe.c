@@ -321,8 +321,11 @@ static LRESULT CALLBACK host_proc(HWND hwnd, UINT message,
     case WM_ERASEBKGND:
         return 1;
     case WM_SIZE:
-        if (!layout_host(host, (int)LOWORD(lparam), (int)HIWORD(lparam)))
+        if (!layout_host(host, (int)LOWORD(lparam), (int)HIWORD(lparam))) {
             host->paint_ok = false;
+        } else {
+            InvalidateRect(hwnd, NULL, FALSE);
+        }
         return 0;
     case WM_LBUTTONDOWN: {
         int x = GET_X_LPARAM(lparam);
