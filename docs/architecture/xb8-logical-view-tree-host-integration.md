@@ -1,0 +1,44 @@
+# XB8-2: Logical view tree integrated with the Win32/Cairo host
+
+## Purpose
+
+XB8-2 connects the project-owned logical view tree, pointer/key event routing, focus policy, and dirty-state invalidation to an actual Win32 host window and Cairo paint path. The implementation is intentionally a bounded compatibility-model experiment; it does not implement AppKit or claim semantic equivalence.
+
+## Integrated probe
+
+Source: `tests/xb8/logical_view_tree_host_integration_probe.c`.
+
+The probe creates one visible Win32 host window and attaches a logical tree:
+
+- root window node
+- nested panel
+- two visible focusable button nodes
+- one hidden focusable node used to verify traversal filtering
+
+The same tree drives both drawing and input:
+
+- `WM_PAINT` traverses the tree and paints each node with Cairo using nested local coordinates and clipping.
+- Pixel readback checks the rendered leaf, panel, and root regions.
+- `WM_LBUTTONDOWN` is converted into a logical hit test. The target receives the pointer event, followed by ancestor bubbling.
+- A pointer hit assigns logical focus to a focusable target.
+- `WM_KEYDOWN/VK_TAB` advances through an explicitly supplied focus order and skips the hidden node.
+- `WM_KEYDOWN/VK_SPACE` dispatches a keyboard event from the focused node through its ancestors.
+- A child dirty rectangle is translated and clipped while propagating through its ancestors. The host is invalidated and repainted, after which the model dirty flags are cleared.
+
+The workflow compiles with GCC C11, `-Wall -Wextra -Werror`, Cairo Win32 surface support, and Win32 system libraries. It requires the success marker `XB8_LOGICAL_VIEW_TREE_HOST_OK` and uploads both probe logs.
+
+## Validation boundaries
+
+This validates only the project's own small tree/event/focus policy operating inside the tested Windows runner. Pointer and keyboard messages are injected with `SendMessageW`; this is not physical input. Focus traversal order is supplied explicitly rather than inferred from native accessibility or AppKit rules. Cairo drawing is not CoreGraphics or Quartz. The probe does not test AppKit, NSView, NSResponder, NSWindow, Auto Layout, Core Animation, accessibility, IME, DPI scaling, or Xcode.
+
+## Pass criteria
+
+1. The logical hierarchy attaches successfully.
+2. Cairo paints the tree and the three selected pixel samples match.
+3. A host mouse message hits the intended leaf and bubbles in leaf-to-root order.
+4. Logical focus is assigned, Tab skips a hidden view, and focus gain/loss counters update.
+5. A keyboard event bubbles from the focused leaf through its ancestors.
+6. Dirty state propagates to the root and is consumed by the host repaint.
+7. The host window closes and the executable emits the required marker.
+
+No Apple SDK, Xcode, or Apple developer tool is downloaded, installed, or used.
