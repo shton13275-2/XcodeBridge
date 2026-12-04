@@ -56,7 +56,9 @@ if command -v xcodebuild >/dev/null 2>&1; then
 fi
 
 if command -v xcrun >/dev/null 2>&1; then
-    xcrun --version 2>&1
+    printf 'XCODEBRIDGE_TOOLCHAIN|xcrun_find_swiftc_begin\\n'
+    xcrun --find swiftc 2>&1
+    printf 'XCODEBRIDGE_TOOLCHAIN|xcrun_find_swiftc_end\\n'
 fi
 if command -v xcode-select >/dev/null 2>&1; then
     xcode-select --print-path 2>&1
@@ -68,6 +70,7 @@ def parse_observation(stdout: str, stderr: str = "", timed_out: bool = False) ->
     tools = {name: None for name in TOOLS}
     swift_version_lines = []
     xcodebuild_version_lines = []
+    swiftc_path_diagnostic_lines = []
     section = None
     compile_exit = None
     run_exit = None
@@ -77,6 +80,10 @@ def parse_observation(stdout: str, stderr: str = "", timed_out: bool = False) ->
             marker = fields[1] if len(fields) > 1 else ""
             if marker == "tool" and len(fields) >= 4:
                 tools[fields[2]] = None if fields[3] == "MISSING" else fields[3]
+            elif marker == "swiftc_path_diagnostics_begin":
+                section = "swiftc_path_diagnostics"
+            elif marker == "swiftc_path_diagnostics_end":
+                section = None
             elif marker == "swiftc_version_begin":
                 section = "swift"
             elif marker == "swiftc_version_end":
@@ -91,6 +98,8 @@ def parse_observation(stdout: str, stderr: str = "", timed_out: bool = False) ->
                 run_exit = int(fields[2])
         elif section == "swift":
             swift_version_lines.append(line)
+        elif section == "swiftc_path_diagnostics":
+            swiftc_path_diagnostic_lines.append(line)
         elif section == "xcodebuild":
             xcodebuild_version_lines.append(line)
 
@@ -102,6 +111,8 @@ def parse_observation(stdout: str, stderr: str = "", timed_out: bool = False) ->
         status = "incomplete"
     elif not swiftc_present:
         status = "swiftc_not_installed"
+    elif "Failed to execute program" in stdout or "Failed to execute program" in stderr:
+        status = "swiftc_launch_failed"
     elif compile_exit != 0:
         status = "swiftc_compile_failed" if compile_exit is not None else "swiftc_compile_unconfirmed"
     elif run_exit != 0:
@@ -179,6 +190,7 @@ def main(argv=None) -> int:
     return 1 if status in {
         "darling_start_failed",
         "incomplete",
+        "swiftc_launch_failed",
         "swiftc_compile_failed",
         "swiftc_compile_unconfirmed",
         "swiftc_run_failed",
