@@ -148,13 +148,13 @@ int main(void) {
         pixel_matches(host.hwnd,115,65,overflow_color,"OVERFLOW_INSIDE_PARENT_PIXEL") &&
         pixel_matches(host.hwnd,125,65,root_color,"OVERFLOW_CLIPPED_OUTSIDE_PARENT_PIXEL"),
         "parent clip contains overflowing child drawing");
-    ok &= check(pixel_matches(host.hwnd,75,55,front_color,"OVERLAP_TOPMOST_PIXEL"),
+    ok &= check(pixel_matches(host.hwnd,75,65,front_color,"OVERLAP_TOPMOST_PIXEL"),
         "later sibling is painted above the earlier sibling");
-    ok &= check(hit_test(&root,75,55)==&front,
+    ok &= check(hit_test(&root,75,65)==&front,
         "hit testing selects the topmost overlapping sibling");
     ok &= check(hit_test(&root,125,65)==&root,
         "hit testing rejects a child outside its parent clip");
-    RECT update={72,52,78,58};
+    RECT update={72,62,78,68};
     ok &= check(set_pixel(host.hwnd,5,5,sentinel),"writes sentinel outside the partial update");
     ok &= check(InvalidateRect(host.hwnd,&update,FALSE)!=FALSE,
         "invalidates only the overlap area");
@@ -164,7 +164,7 @@ int main(void) {
         host.last_paint.height==update.bottom-update.top,
         "partial paint receives the requested bounded update rectangle");
     ok &= check(pixel_matches(host.hwnd,5,5,sentinel,"Z_ORDER_OUTSIDE_UPDATE_SENTINEL") &&
-        pixel_matches(host.hwnd,75,55,front_color,"Z_ORDER_PARTIAL_REDRAW_TOPMOST_PIXEL"),
+        pixel_matches(host.hwnd,75,65,front_color,"Z_ORDER_PARTIAL_REDRAW_TOPMOST_PIXEL"),
         "partial redraw preserves outside pixels and topmost ordering");
     SendMessageW(host.hwnd,WM_CLOSE,0,0);
     ok &= check(!IsWindow(host.hwnd),"z-order host closes cleanly");
