@@ -204,3 +204,27 @@ The pinned Darling release archive provides command-name shims, but the inspecte
 ### Next bounded probe: XB7-5
 
 Test `clang` independently rather than assuming its command shim works because the Mach-O fixture passed. The fixture used in XB7-3b was compiled on a macOS runner, not inside Darling. XB7-5 should inspect the selected Clang target and, only when launch prerequisites exist, compile and execute a tiny C program using the standard C library. Keep package installation unchanged and report command discovery, compiler launch, compilation, and execution as separate observations.
+
+## XB7-5: Darling Clang CLI compile/run probe
+
+### Purpose
+
+XB7-5 tests the `clang` command independently of the existing Mach-O fixture. That fixture is produced on a macOS GitHub runner and only demonstrates that the resulting Mach-O executable can run through Darling; it does not demonstrate that Darling itself can compile C source.
+
+### Probe behavior
+
+- Record the discovered `clang` command path.
+- Query the developer directory selected by `xcode-select` and check whether its `usr/bin/clang` target exists.
+- Record `clang --version` output.
+- If `clang` is discoverable, compile a tiny C program that includes `stdio.h` and prints `XCODEBRIDGE_CLANG_EXECUTION_OK`.
+- Execute the resulting program and record compile and run exit codes independently.
+- Record `clang_status` separately from the Swift `status`, so one tool's failure cannot be mistaken for the other tool's result.
+
+Possible Clang outcomes include `clang_not_installed`, `clang_toolchain_missing`, `clang_launch_failed`, `clang_compile_failed`, `clang_run_failed`, and `clang_compile_and_run_passed`. Missing selected compiler targets are informational observations; a discovered compiler that launches but fails compilation or execution is a probe failure.
+
+The probe does not install additional Darling packages, download Apple developer tools, or change the existing package closure. It runs in both the Ubuntu-hosted Darling job and the Windows-hosted WSL2 Darling job.
+
+### Evidence boundary
+
+A passing C fixture would demonstrate only this minimal C standard-library compile/run path in the exact pinned Darling environment. It would not establish Objective-C, AppKit, Foundation, Xcode SDK completeness, `xcodebuild`, signing, simulator tooling, Xcode GUI launch, or a complete Xcode build workflow.
+
