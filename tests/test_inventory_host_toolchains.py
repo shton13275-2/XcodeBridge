@@ -8,7 +8,7 @@ from scripts import inventory_host_toolchains as inventory
 class HostToolchainInventoryTests(unittest.TestCase):
     def test_records_discovered_commands_and_version_output(self):
         def fake_which(name):
-            return f"/tools/{name}" if name in {"clang", "swiftc"} else None
+            return f"/tools/{name}" if name in {"clang", "swiftc", "ld64.lld"} else None
 
         def fake_runner(args, **kwargs):
             return type("Result", (), {"returncode": 0, "stdout": "tool version", "stderr": ""})()
@@ -22,6 +22,7 @@ class HostToolchainInventoryTests(unittest.TestCase):
         self.assertEqual(report["commands"]["clang"]["path"], "/tools/clang")
         self.assertEqual(report["commands"]["clang"]["version_probe"]["output"], "tool version")
         self.assertTrue(report["commands"]["swiftc"]["available"])
+        self.assertTrue(report["commands"]["ld64.lld"]["available"])
         self.assertFalse(report["commands"]["gcc"]["available"])
         self.assertTrue(report["read_only"])
 
