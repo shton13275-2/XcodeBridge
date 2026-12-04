@@ -1,0 +1,63 @@
+name: XB7 Host toolchain and SDK inventory
+
+on:
+  pull_request:
+    paths:
+      - "scripts/inventory_host_toolchains.py"
+      - "tests/test_inventory_host_toolchains.py"
+      - "docs/architecture/xb7-host-toolchain-inventory.md"
+      - "README.md"
+      - ".github/workflows/xb7-host-toolchain-inventory.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xb7-host-inventory-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  inventory-windows-host:
+    name: Inventory preinstalled Windows host tools
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: Capture read-only toolchain and SDK inventory
+        shell: pwsh
+        run: |
+          python scripts/inventory_host_toolchains.py --output build/xb7/host-windows.json
+          if ($LASTEXITCODE -ne 0) { throw "Windows host inventory failed: $LASTEXITCODE" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb7-host-toolchain-windows
+          path: build/xb7/host-windows.json
+          if-no-files-found: error
+          retention-days: 14
+
+  inventory-ubuntu-host:
+    name: Inventory preinstalled Ubuntu host tools
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Capture read-only toolchain and SDK inventory
+        run: python3 scripts/inventory_host_toolchains.py --output build/xb7/host-ubuntu.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb7-host-toolchain-ubuntu
+          path: build/xb7/host-ubuntu.json
+          if-no-files-found: error
+          retention-days: 14
+
+  python-tests:
+    name: Test host inventory parser
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run focused unit tests
+        run: python -m unittest tests.test_inventory_host_toolchains -v
