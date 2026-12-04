@@ -44,3 +44,23 @@ The Python unit tests use temporary directories to validate candidate detection,
 ## Next decision
 
 Use the CI artifacts to determine whether either tested runner exposes a structurally plausible macOS SDK candidate. If neither does, mark SDK-dependent application/framework linking as blocked for these tested runner images. Do not substitute Windows or Linux SDKs, and do not download an Apple SDK without a separate explicit source, licensing, and provenance review.
+
+
+## CI result — run #47261656119 (2026-12-04)
+
+Run: https://github.com/actions/runs/47261656119
+
+All nine jobs in the Python tests workflow completed successfully, including both Apple SDK inventory jobs and the full unit-test suite. The suite ran 122 tests and reported `OK`.
+
+The uploaded JSON reports show:
+
+- Windows 2025: `no_macos_sdk_candidate_found`, zero SDK candidates, no `SDKROOT` or `DEVELOPER_DIR` environment hints, and no configured search roots.
+- Ubuntu 24.04: `no_macos_sdk_candidate_found`, zero SDK candidates, no `SDKROOT` or `DEVELOPER_DIR` environment hints. All three bounded conventional roots (`/opt/AppleSDKs`, `/opt/SDKs`, and `/usr/local/share/SDKs`) were absent.
+
+The two runner reports did not identify a structurally plausible macOS SDK candidate. These are observations about the tested GitHub-hosted Windows 2025 and Ubuntu 24.04 images only. The bounded scan does not establish that no SDK exists elsewhere on either machine, on the user's PC, or in another environment.
+
+### Conclusion
+
+For the tested runner images, there is no identified Apple SDK candidate to use for an SDK-backed application or framework link. The successful XB7-8 minimal no-SDK dylib link remains valid, but SDK-dependent application/framework linking is currently blocked by the absence of an identified SDK in these bounded observations.
+
+No Apple SDK or developer tool was downloaded, installed, activated, or modified.
