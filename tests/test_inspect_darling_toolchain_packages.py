@@ -10,7 +10,9 @@ class DarlingPackageInventoryTests(unittest.TestCase):
     def test_matches_compiler_linker_and_sdk_payloads(self):
         with tempfile.TemporaryDirectory() as temporary:
             archive_dir = Path(temporary)
-            package = archive_dir / "darling-cli_1.0_amd64.deb"
+            package_dir = archive_dir / "nested"
+            package_dir.mkdir()
+            package = package_dir / "darling-cli_1.0_amd64.deb"
             package.touch()
             calls = []
 
