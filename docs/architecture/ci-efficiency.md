@@ -26,3 +26,8 @@ Workflows use a concurrency group based on workflow name and pull-request number
 ## Limitations
 
 Path filters can cause a workflow to be skipped when a change does not touch its declared inputs. Changes to workflow configuration should be reviewed carefully and can be tested with manual dispatch. These optimizations reduce duplicate or irrelevant work; they do not make an individual compiler or toolchain installation intrinsically faster.
+
+
+## XB7 Darling workflow concurrency
+
+The Darling WSL2 probe uses a group key that includes the pull-request number (or the ref for non-PR runs): `xb7-darling-probe-${{ github.event.pull_request.number || github.ref }}`. Do not replace this with a constant group name: a repository-wide constant would let a run from one pull request cancel an unrelated pull request's Darling validation.
