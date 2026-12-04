@@ -6,8 +6,11 @@ on:
       - "tests/xb7/**"
       - "scripts/probe_darling.py"
       - "scripts/inspect_wsl2_host.py"
+      - "scripts/probe_darling_toolchain.py"
+      - "tests/test_probe_darling_toolchain.py"
       - "tests/test_probe_darling.py"
       - "docs/architecture/xb7-darling-wsl2-probe.md"
+      - "docs/architecture/xb7-darling-toolchain-probe.md"
       - "README.md"
       - ".github/workflows/xb7-darling-wsl2-probe.yml"
   workflow_dispatch:
@@ -15,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: xb7-darling-probe
+  group: xb7-darling-probe-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -116,6 +119,23 @@ jobs:
           sudo apt-get install --yes unzip
           mkdir darling-debs
           unzip -q darling-release.zip -d darling-debs
+          echo "=== Read-only inspection of developer-environment package contents ==="
+          while IFS= read -r -d '' deb; do
+            echo "--- $(dpkg-deb -f "$deb" Package) ---"
+            dpkg-deb -f "$deb" Version Depends
+            matches=$(dpkg-deb --contents "$deb" | grep -Ei '(^|/)(swiftc|swift-driver|swift-frontend|swift|xcrun)([./-]|$)' || true)
+            if [ -n "$matches" ]; then
+              printf '%s\n' "$matches"
+            else
+              echo "NO_SWIFT_COMPILER_OR_XCRUN_ENTRIES_MATCHED"
+            fi
+          done < <(find darling-debs -type f \( -name 'darling-cli*.deb' -o -name 'darling-perl*.deb' -o -name 'darling-python2*.deb' -o -name 'darling-ruby*.deb' \) -print0 | sort -z)
+          echo "=== Available packages in the pinned Darling release ==="
+          while IFS= read -r -d '' deb; do
+            package_name=$(dpkg-deb -f "$deb" Package)
+            package_version=$(dpkg-deb -f "$deb" Version)
+            printf '%s %s\n' "$package_name" "$package_version"
+          done < <(find darling-debs -type f -name '*.deb' -print0 | sort -z)
 
           # The pinned release archive contains a split CLI package set. Do not
           # install the top-level "darling" meta-package: it pulls GUI packages.
@@ -144,6 +164,8 @@ jobs:
         run: |
           set -o pipefail
           python3 scripts/probe_darling.py --macho ./fixture/darling-cli-probe | tee darling-runtime-observation.json
+      - name: Inventory developer tools and probe Swift CLI compilation
+        run: python3 scripts/probe_darling_toolchain.py --output darling-toolchain-observation.json
       - name: Collect Darling startup diagnostics
         if: always()
         run: |
@@ -177,6 +199,13 @@ jobs:
         with:
           name: xb7-darling-runtime-linux-observation
           path: darling-runtime-observation.json
+          if-no-files-found: warn
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb7-darling-toolchain-linux-observation
+          path: darling-toolchain-observation.json
           if-no-files-found: warn
           retention-days: 14
 
@@ -329,6 +358,17 @@ jobs:
           echo "27469ef3932da2e91dd7fb34b70e3628a3e54b7af9fb5480051f44af35eca1fd  /tmp/darling-release.zip" | sha256sum --check
           mkdir -p /tmp/darling-debs
           unzip -q /tmp/darling-release.zip -d /tmp/darling-debs
+          echo "=== Read-only inspection of developer-environment package contents ==="
+          while IFS= read -r -d '' deb; do
+            echo "--- $(dpkg-deb -f "$deb" Package) ---"
+            dpkg-deb -f "$deb" Version Depends
+            matches=$(dpkg-deb --contents "$deb" | grep -Ei '(^|/)(swiftc|swift-driver|swift-frontend|swift|xcrun)([./-]|$)' || true)
+            if [ -n "$matches" ]; then
+              printf '%s\n' "$matches"
+            else
+              echo "NO_SWIFT_COMPILER_OR_XCRUN_ENTRIES_MATCHED"
+            fi
+          done < <(find /tmp/darling-debs -type f \( -name 'darling-cli*.deb' -o -name 'darling-perl*.deb' -o -name 'darling-python2*.deb' -o -name 'darling-ruby*.deb' \) -print0 | sort -z)
           package_names=(darling-core darling-system darling-cli darling-cli-gui-common darling-cli-python2-common)
           package_files=()
           for package in "${package_names[@]}"; do
@@ -347,6 +387,11 @@ jobs:
           probe_exit=${PIPESTATUS[0]}
           set -e
           printf '%s\n' "$probe_exit" > "$REPO_PATH/wsl2-experiment/darling-runtime-exit-code.txt"
+          echo "=== Inventory developer tools and probe Swift CLI compilation ==="
+          set +e
+          python3 "$REPO_PATH/scripts/probe_darling_toolchain.py" --output "$REPO_PATH/wsl2-experiment/darling-toolchain-observation.json"
+          toolchain_exit=$?
+          set -e
           echo "=== WSL2 filesystem and runtime diagnostics ==="
           {
             echo "=== mounts ==="
@@ -361,7 +406,8 @@ jobs:
               cp /root/.darling/private/var/log/dserver.log "$REPO_PATH/wsl2-experiment/dserver.log"
             fi
           } | tee "$REPO_PATH/wsl2-experiment/wsl2-host-diagnostics.txt"
-          exit "$probe_exit"
+          if [ "$probe_exit" -ne 0 ]; then exit "$probe_exit"; fi
+          exit "$toolchain_exit"
           '@
           $script = $script.Replace("__REPO_PATH__", $repoPath.Replace("'", "'\''"))
           # PowerShell here-strings use CRLF on Windows; normalize before piping to bash.
@@ -394,4 +440,4 @@ jobs:
         with:
           python-version: "3.11"
       - name: Run probe harness tests
-        run: python -m unittest discover -s tests -p 'test_probe_darling.py' -v
+        run: python -m unittest discover -s tests -p 'test_probe_darling*.py' -v
