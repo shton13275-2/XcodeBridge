@@ -58,3 +58,39 @@ The logical-tree log recorded successful pixel readback for the button, panel, a
 The evidence logs were uploaded in artifact [`xb8-integrated-win32-cairo-host-ui`](https://github.com/actions/runs/47267104915/artifacts/15809737446).
 
 This result is limited to the tested Windows runner and the project-owned model. It is not evidence of AppKit or Xcode compatibility.
+
+
+## XB8-3: resize-driven layout
+
+The same probe now exercises the host resize path:
+
+- `WM_SIZE` updates the root view to the current client dimensions.
+- The panel remains inset by 20 logical pixels on each edge.
+- The first button remains anchored at the panel's upper-left inset.
+- The second button is anchored 50 logical pixels from the panel's trailing edge.
+- The hidden focus-test node remains 35 logical pixels from the panel's bottom edge.
+- Both an enlarged and a reduced client size are applied with `SetWindowPos`; the test checks the resulting client dimensions and recomputed view frames.
+- Cairo pixel readback verifies the trailing button at its new position after both resize operations.
+- The root-background sample is taken at client coordinate `(5, 5)`, outside the panel's 20-pixel inset; the panel covers the interior point `(160, 120)` and therefore cannot serve as a root-color sample.
+
+The test rejects client sizes below the minimum dimensions required by this deliberately simple layout policy. This is a fixed-margin/fixed-size demonstration, not a general constraint solver or Auto Layout implementation.
+
+## Validation boundary
+
+The test uses programmatic Win32 window resizing and verifies `WM_SIZE` handling, project-owned frame calculations, and Cairo redraw on the current Windows runner. It does not test interactive dragging with a physical pointer, per-monitor DPI changes, display scaling, native accessibility layout, or AppKit/Auto Layout behavior.
+
+
+## XB8-3 CI result — run #47274496429 (2026-12-04)
+
+Run: https://github.com/actions/runs/47274496429
+
+The dedicated Windows job completed successfully. GCC C11 compilation with `-Wall -Wextra -Werror` passed for both host probes. The log emitted:
+
+- `XB8_HOST_UI_INTEGRATION_OK`
+- `XB8_LOGICAL_VIEW_TREE_HOST_OK`
+
+The resize probe confirmed the initial layout, enlarged and reduced client dimensions, updated root and nested frames, and Cairo pixel readback after both resize operations. The root sample at `(5, 5)` returned `0x3C2814`, outside the panel inset; the panel sample returned `0x64503C`. The trailing button pixel was verified at both resized positions.
+
+Evidence artifact: [`xb8-integrated-win32-cairo-host-ui`](https://github.com/actions/runs/47274496429/artifacts/15812098351).
+
+This validates only the project-owned fixed-margin layout on the tested Windows runner. It is not evidence of Auto Layout, AppKit, or Xcode compatibility.

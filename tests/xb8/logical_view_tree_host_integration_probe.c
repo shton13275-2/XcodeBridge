@@ -49,12 +49,17 @@ typedef struct EventResult {
 typedef struct HostState {
     HWND hwnd;
     ViewNode *root;
+    ViewNode *panel;
+    ViewNode *button_a;
+    ViewNode *hidden_button;
+    ViewNode *button_b;
     ViewNode *focused;
     ViewNode *focus_order[3];
     size_t focus_order_count;
     EventResult last_pointer;
     EventResult last_keyboard;
     unsigned paint_count;
+    unsigned resize_count;
     bool paint_ok;
 } HostState;
 
@@ -221,6 +226,35 @@ static void clear_dirty(ViewNode *node) {
         clear_dirty(node->children[i]);
 }
 
+static bool layout_host(HostState *host, int width, int height) {
+    if (host == NULL || host->root == NULL || host->panel == NULL ||
+        host->button_a == NULL || host->hidden_button == NULL ||
+        host->button_b == NULL || width < 120 || height < 100)
+        return false;
+
+    host->root->frame = (Rect){0, 0, width, height};
+    host->panel->frame = (Rect){20, 20, width - 40, height - 40};
+    host->button_a->frame = (Rect){10, 10, 40, 30};
+    host->hidden_button->frame =
+        (Rect){10, host->panel->frame.height - 35, 40, 25};
+    host->button_b->frame =
+        (Rect){host->panel->frame.width - 50, 10, 40, 30};
+    ++host->resize_count;
+    (void)invalidate_view(host->root, (Rect){0, 0, width, height});
+    return true;
+}
+
+static bool resize_client(HWND hwnd, int width, int height) {
+    RECT outer = {0, 0, width, height};
+    LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    LONG_PTR ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    if (!AdjustWindowRectEx(&outer, (DWORD)style, FALSE, (DWORD)ex_style))
+        return false;
+    return SetWindowPos(hwnd, NULL, 100, 100,
+        outer.right - outer.left, outer.bottom - outer.top,
+        SWP_NOZORDER | SWP_NOACTIVATE) != FALSE;
+}
+
 static void draw_tree(cairo_t *cr, ViewNode *node) {
     size_t i;
     if (node == NULL || node->hidden) return;
@@ -286,6 +320,13 @@ static LRESULT CALLBACK host_proc(HWND hwnd, UINT message,
         return 0;
     case WM_ERASEBKGND:
         return 1;
+    case WM_SIZE:
+        if (!layout_host(host, (int)LOWORD(lparam), (int)HIWORD(lparam))) {
+            host->paint_ok = false;
+        } else {
+            InvalidateRect(hwnd, NULL, FALSE);
+        }
+        return 0;
     case WM_LBUTTONDOWN: {
         int x = GET_X_LPARAM(lparam);
         int y = GET_Y_LPARAM(lparam);
@@ -349,12 +390,12 @@ int main(void) {
     memset(&hidden_button, 0, sizeof(hidden_button));
     memset(&button_b, 0, sizeof(button_b));
 
-    root.name = "root"; root.frame = (Rect){0,0,180,140};
+    root.name = "root"; root.frame = (Rect){0,0,1,1};
     root.color = RGB(20,40,60); root.pointer_handler = true;
     root.keyboard_handler = true; root.pointer_decision = HANDLE_CONTINUE;
     root.keyboard_decision = HANDLE_CONTINUE;
 
-    panel.name = "panel"; panel.frame = (Rect){20,20,130,100};
+    panel.name = "panel"; panel.frame = (Rect){20,20,1,1};
     panel.color = RGB(60,80,100); panel.pointer_handler = true;
     panel.keyboard_handler = true; panel.pointer_decision = HANDLE_CONTINUE;
     panel.keyboard_decision = HANDLE_CONTINUE;
@@ -380,6 +421,10 @@ int main(void) {
                 attach_child(&panel, &button_b),
                 "builds a nested logical view tree attached to the host");
     host.root = &root;
+    host.panel = &panel;
+    host.button_a = &button_a;
+    host.hidden_button = &hidden_button;
+    host.button_b = &button_b;
     host.focus_order[0] = &button_a;
     host.focus_order[1] = &hidden_button;
     host.focus_order[2] = &button_b;
@@ -407,13 +452,57 @@ int main(void) {
 
     ok &= check(host.paint_ok && host.paint_count > 0,
                 "WM_PAINT renders the logical view tree through Cairo");
+    RECT initial_client;
+    GetClientRect(host.hwnd, &initial_client);
+    ok &= check(root.frame.width == initial_client.right &&
+                root.frame.height == initial_client.bottom &&
+                panel.frame.width == initial_client.right - 40 &&
+                panel.frame.height == initial_client.bottom - 40 &&
+                button_b.frame.x == panel.frame.width - 50,
+                "initial WM_SIZE lays out root, inset panel, and trailing button");
     ok &= check(pixel_matches(host.hwnd, 35, 35, RGB(200,60,40),
                               "BUTTON_A_PIXEL") &&
                 pixel_matches(host.hwnd, 25, 90, RGB(60,80,100),
                               "PANEL_PIXEL") &&
-                pixel_matches(host.hwnd, 160, 120, RGB(20,40,60),
+                pixel_matches(host.hwnd, 5, 5, RGB(20,40,60),
                               "ROOT_PIXEL"),
                 "host pixels match nested view colors and local bounds");
+
+    unsigned resize_before = host.resize_count;
+    ok &= check(resize_client(host.hwnd, 300, 220),
+                "host client area can be enlarged");
+    UpdateWindow(host.hwnd);
+    RECT enlarged_client;
+    GetClientRect(host.hwnd, &enlarged_client);
+    ok &= check(host.resize_count > resize_before &&
+                root.frame.width == enlarged_client.right &&
+                root.frame.height == enlarged_client.bottom &&
+                panel.frame.width == enlarged_client.right - 40 &&
+                panel.frame.height == enlarged_client.bottom - 40 &&
+                button_b.frame.x == panel.frame.width - 50,
+                "WM_SIZE expands the root and recomputes nested trailing layout");
+    ok &= check(pixel_matches(host.hwnd,
+                              20 + button_b.frame.x + 20, 45,
+                              RGB(40,160,80), "RESIZED_BUTTON_B_PIXEL"),
+                "Cairo redraw places the trailing button at its resized position");
+
+    resize_before = host.resize_count;
+    ok &= check(resize_client(host.hwnd, 200, 160),
+                "host client area can be reduced");
+    UpdateWindow(host.hwnd);
+    RECT reduced_client;
+    GetClientRect(host.hwnd, &reduced_client);
+    ok &= check(host.resize_count > resize_before &&
+                root.frame.width == reduced_client.right &&
+                root.frame.height == reduced_client.bottom &&
+                panel.frame.width == reduced_client.right - 40 &&
+                panel.frame.height == reduced_client.bottom - 40 &&
+                button_b.frame.x == panel.frame.width - 50,
+                "WM_SIZE contracts the root and keeps child layout in bounds");
+    ok &= check(pixel_matches(host.hwnd,
+                              20 + button_b.frame.x + 20, 45,
+                              RGB(40,160,80), "REDUCED_BUTTON_B_PIXEL"),
+                "Cairo redraw follows the trailing button after contraction");
 
     SendMessageW(host.hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(35,35));
     ok &= check(host.last_pointer.target == &button_a &&
