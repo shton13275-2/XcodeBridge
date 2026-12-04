@@ -1,0 +1,60 @@
+# XB7-4: Darling developer command-line toolchain probe
+
+## Purpose
+
+Extend the successful XB7-3b WSL2 Mach-O fixture test with a bounded inventory of developer command-line tools inside the same Darling environment. If `swiftc` is present, compile and run a tiny Swift program. Do not infer Swift support from the earlier C/Mach-O fixture.
+
+## Probe behavior
+
+`scripts/probe_darling_toolchain.py` runs inside the existing pinned Darling package environment and records whether these commands are discoverable:
+
+- `clang`
+- `swift`
+- `swiftc`
+- `xcodebuild`
+- `xcrun`
+- `xcode-select`
+
+When `swiftc` is found, the probe records its version, compiles a small source file that uses only the Swift standard library, executes the result, and requires the exact output token `XCODEBRIDGE_SWIFT_EXECUTION_OK` plus zero exit codes for both compilation and execution.
+
+The probe preserves partial output on timeout. An absent compiler is reported as `swiftc_not_installed`, not as a successful Swift test. A present compiler that fails to compile or run is a failing probe. The inventory itself is informational and does not claim that Xcode is installed.
+
+The same probe is added to the Ubuntu-hosted and Windows-hosted WSL2 Darling jobs. The resulting observations are uploaded separately as `xb7-darling-toolchain-linux-observation` and included in `xb7-darling-runtime-wsl2-observation`.
+
+## Why this is bounded
+
+The existing CI installation deliberately installs the minimal Darling CLI package closure, not the full `cli_dev` component. Darling's build documentation describes `cli_dev` as the component intended for command-line software development and notes that it includes additional frameworks needed by parts of the Xcode CLI tools. This probe does not silently install more packages or download Apple's developer tools.
+
+Darling's official `what to try` guide demonstrates compiling and running both C and Swift command-line programs when an Xcode SDK is installed:
+- https://docs.darlinghq.org/what-to-try.html
+
+Darling's shell documentation confirms that commands can be invoked directly through `darling shell` and that the host filesystem is available at `/Volumes/SystemRoot`:
+- https://docs.darlinghq.org/darling-shell.html
+
+Darling's build documentation distinguishes the `cli` and `cli_dev` components:
+- https://docs.darlinghq.org/build-instructions.html
+
+Apple documents that the Command Line Tools for Xcode package includes a toolchain, but `xcodebuild` and `xctrace` ship only with the full Xcode app:
+- https://developer.apple.com/documentation/xcode/installing-the-command-line-tools
+- https://developer.apple.com/documentation/xcode/xcode-command-line-tool-reference
+
+Therefore, the presence or absence of `xcodebuild` must not be conflated with the ability to compile a Swift command-line program.
+
+## Result interpretation
+
+- `swiftc_compile_and_run_passed`: the discovered Swift compiler compiled and executed this minimal Swift source in the tested Darling environment.
+- `swiftc_not_installed`: the tool inventory completed but `swiftc` was not present in the installed package environment.
+- `swiftc_compile_failed` / `swiftc_run_failed`: the compiler was present but the corresponding operation failed.
+- `incomplete`: the command timed out or did not emit the complete inventory markers; partial output is retained.
+- `darling_start_failed`: the host could not start the Darling command.
+
+A successful Swift fixture does not establish compatibility with SwiftUI, Combine, current Apple framework APIs, Apple SDKs, code signing, simulator tooling, or a complete Xcode build. A Darling upstream issue notes that current-Xcode Swift applications can still depend on Swift APIs in system frameworks that are not fully implemented there:
+- https://github.com/darlinghq/darling/issues/2059
+
+## Next decision
+
+Inspect both uploaded toolchain observations before selecting a follow-up. If `swiftc` is missing, investigate whether the pinned release offers a documented developer CLI package closure and whether it can be installed without pulling in the full GUI stack. Do not download or install Apple developer packages automatically as part of this probe. If `swiftc` is present and the minimal fixture passes, add separate tests for Foundation and other framework initialization only after their prerequisites and licensing constraints are understood.
+
+## Evidence boundary
+
+This stage inventories tools in the exact pinned Darling package environment used by CI. It does not claim that an actual Xcode.app or Apple's Command Line Tools package has been installed.
