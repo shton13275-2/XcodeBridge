@@ -125,8 +125,8 @@ if command -v clang >/dev/null 2>&1; then
     clang --version 2>&1
     printf 'XCODEBRIDGE_TOOLCHAIN|clang_version_end\n'
 
-    source_file="/tmp/xcodebridge-clang-probe-$.c"
-    output_file="/tmp/xcodebridge-clang-probe-$"
+    source_file="/tmp/xcodebridge-clang-probe.c"
+    output_file="/tmp/xcodebridge-clang-probe"
     cat > "$source_file" <<'XCODEBRIDGE_C'
 #include <stdio.h>
 int main(void) {
@@ -259,7 +259,7 @@ def parse_observation(stdout: str, stderr: str = "", timed_out: bool = False) ->
         clang_status = "clang_not_installed"
     elif clang_target_exists is False:
         clang_status = "clang_toolchain_missing"
-    elif "Failed to execute program" in "\\n".join(clang_version_lines) or "Failed to execute program" in stdout:
+    elif "Failed to execute program" in "\n".join(clang_version_lines):
         clang_status = "clang_launch_failed"
     elif clang_compile_exit != 0:
         clang_status = "clang_compile_failed" if clang_compile_exit is not None else "clang_compile_unconfirmed"
@@ -273,8 +273,8 @@ def parse_observation(stdout: str, stderr: str = "", timed_out: bool = False) ->
     return {
         "status": status,
         "clang_status": clang_status,
-        "clang_version": "\\n".join(clang_version_lines) or None,
-        "clang_path_diagnostics": "\\n".join(clang_path_diagnostic_lines) or None,
+        "clang_version": "\n".join(clang_version_lines) or None,
+        "clang_path_diagnostics": "\n".join(clang_path_diagnostic_lines) or None,
         "clang_target_exists": clang_target_exists,
         "clang_compile_exit_code": clang_compile_exit,
         "clang_run_exit_code": clang_run_exit,
