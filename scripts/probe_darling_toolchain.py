@@ -35,7 +35,7 @@ if command -v swiftc >/dev/null 2>&1; then
     printf '%s\n' '--- path metadata ---'
     ls -ld "$swiftc_path" 2>&1
     printf '%s\n' '--- resolved target ---'
-    readlink -f "$swiftc_path" 2>&1
+    readlink "$swiftc_path" 2>&1
     printf '%s\n' '--- file type ---'
     file "$swiftc_path" 2>&1
     printf '%s\n' '--- existence and executable bits ---'
