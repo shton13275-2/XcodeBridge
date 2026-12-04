@@ -179,3 +179,28 @@ The workflow's read-only package scan has now been broadened in both Ubuntu and 
 ## Expanded package-inspection shell correction (2026-12-04)
 
 The first CI run after adding the expanded archive scan failed before completing the package inventory. The Ubuntu job reported a Bash syntax error near `(`; the WSL2 guest reported an unmatched-parenthesis syntax error in the same inspection command. The workflow block contained doubled backslashes before the `find` expression's grouping parentheses. Because this is a YAML literal block passed directly to Bash, those backslashes were not YAML escapes. The workflow now uses one backslash before each grouping parenthesis in both the Ubuntu and WSL2 inspection commands. This is a workflow quoting/syntax correction; it does not change the inspected package set or install behavior. Validation is pending a run for the corrected commit.
+
+## Expanded archive inspection validation — CI #68 (2026-12-04)
+
+Run: https://github.com/shton13275-2/XcodeBridge/actions/runs/47247486535
+
+All six jobs completed successfully, including the Ubuntu-hosted Darling probe, WSL2 boot, WSL2-hosted Darling probe, Linux loader boundary, fixture build, and Python harness tests. The package inspection ran in both Darling environments.
+
+The expanded package scan clarified an important distinction that the earlier narrow scan did not capture:
+
+- The `darling-cli` archive package contains Mach-O command entry-point shims at `/usr/libexec/darling/usr/bin/swift`, `swiftc`, and `xcrun`.
+- It also contains an `xcrun` shim under `/usr/libexec/darling/Library/Developer/DarlingCLT/usr/bin/xcrun`.
+- The scan did not show a `swift-driver` or `swift-frontend` payload in the inspected CLI/runtime packages.
+- After installation, `command -v swiftc` resolves to `/usr/bin/swiftc`, but the selected developer directory is `/Library/Developer/DarlingCLT/` and its expected `usr/bin/swiftc` target is absent in both environments.
+- Invoking the shim therefore fails before a Swift compiler can process source code. The observation remains `swiftc_toolchain_missing`; no Swift compile or execution pass is claimed.
+- The `xcodebuild` shim reports that a full Xcode installation is required.
+
+The earlier statement that the two `darling-cli-devenv-gui*` packages had no matching Swift tools remains accurate for those two packages only. The expanded scan found the command shims in `darling-cli`; it did not find evidence of the compiler backend. This distinction is now reflected in the README.
+
+### XB7-4 conclusion
+
+The pinned Darling release archive provides command-name shims, but the inspected package set does not provide an executable Swift compiler at the developer-directory path selected by `xcode-select`. Under this exact pinned release and CI setup, Swift CLI compilation is unavailable. This conclusion is bounded to the inspected archive and installation configuration; it is not a claim about every possible Darling build or a separately installed Apple toolchain.
+
+### Next bounded probe: XB7-5
+
+Test `clang` independently rather than assuming its command shim works because the Mach-O fixture passed. The fixture used in XB7-3b was compiled on a macOS runner, not inside Darling. XB7-5 should inspect the selected Clang target and, only when launch prerequisites exist, compile and execute a tiny C program using the standard C library. Keep package installation unchanged and report command discovery, compiler launch, compilation, and execution as separate observations.
