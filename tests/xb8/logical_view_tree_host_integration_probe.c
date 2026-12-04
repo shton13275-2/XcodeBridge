@@ -464,7 +464,7 @@ int main(void) {
                               "BUTTON_A_PIXEL") &&
                 pixel_matches(host.hwnd, 25, 90, RGB(60,80,100),
                               "PANEL_PIXEL") &&
-                pixel_matches(host.hwnd, 160, 120, RGB(20,40,60),
+                pixel_matches(host.hwnd, 5, 5, RGB(20,40,60),
                               "ROOT_PIXEL"),
                 "host pixels match nested view colors and local bounds");
 
