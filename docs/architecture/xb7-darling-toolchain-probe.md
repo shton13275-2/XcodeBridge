@@ -65,15 +65,21 @@ The probe completed in both the Ubuntu-hosted Darling environment and the Window
 - Tool discovery completed and found command paths for `clang`, `swift`, `swiftc`, `xcodebuild`, `xcrun`, and `xcode-select`.
 - The Darwin Mach-O fixture still passed in both environments. In the WSL2 job, the existing probe recorded `XCODEBRIDGE_DARLING_PROBE_OK` and the expected fixture exit code `23`.
 - Invoking the discovered `swiftc` command did not launch a compiler. Darling's output says it attempted `/Library/Developer/DarlingCLT/usr/bin/swiftc` and then reported `Failed to execute program`. The `swiftc --version` attempt failed the same way; no Swift compilation or Swift program execution occurred.
-- The probe recorded `swiftc_compile_failed`, compile exit code `1`, no run exit code, and no Swift success token.
+- The initial probe recorded `swiftc_compile_failed`, compile exit code `1`, no run exit code, and no Swift success token. This status was too broad: the captured output showed a process-launch failure before compilation, not a Swift source diagnostic.
 - The discovered `xcodebuild` shim reported: `xcodebuild requires Xcode installation, command line tools are insufficient.`
-- The `xcrun --version` diagnostic was not a valid version check: xcrun treated `--version` as a tool name. Its output is retained as diagnostic evidence, not used to infer toolchain support.
+- The initial `xcrun --version` diagnostic was invalid because xcrun treated `--version` as a tool name. The probe now uses `xcrun --find swiftc` as a path lookup instead.
+
+### Diagnostic correction
+
+The probe now records a read-only inspection of the discovered `swiftc` path: symlink metadata and resolved target, file type, existence and executable status, nearby Swift tools, and bounded searches for `swiftc`, `swift-driver`, and `swift-frontend` in the likely Darling toolchain directories. It does not install, replace, or modify any toolchain files.
+
+The parser now distinguishes `swiftc_launch_failed` from `swiftc_compile_failed`. The former means Darling failed to start the discovered executable; the latter is reserved for a launched compiler that returns a nonzero compile result. Both remain failing outcomes, and neither can be reported as a Swift pass.
 
 The CI failure is therefore caused by the Swift tool invocation failing after successful command discovery, not by the Mach-O fixture or WSL2 boot test. A command path returned by `command -v` is not proof that the underlying compiler executable can launch.
 
 ### Follow-up
 
-Before trying to compile Swift source again, add a read-only diagnostic for the resolved DarlingCLT compiler path and its adjacent toolchain files (existence, file type, symlink target, and relevant directory listing). Do not install or fetch additional Apple developer components as part of this diagnostic. Decide on any package changes only after comparing the observed files with Darling's documented package/component layout.
+Run the updated probe and inspect both Ubuntu and WSL2 artifacts. Use the path diagnostics to determine whether the discovered path is a missing/broken shim, a non-executable file, a missing compiler driver, or a Darling loader/runtime issue. Do not install or fetch additional Apple developer components as part of this diagnostic. Decide on any package changes only after comparing the observed files with Darling's documented package/component layout.
 
 ## Evidence boundary
 
