@@ -29,8 +29,8 @@ def _run(runner: Callable, args: list[str]) -> str:
 
 def _listed_path(line: str) -> str | None:
     # dpkg-deb --contents prints metadata followed by the archive path.
-    fields = line.split(maxsplit=5)
-    return fields[5].strip() if len(fields) == 6 else None
+    match = re.match(r"^\\S+\\s+\\S+\\s+\\S+\\s+\\S+\\s+\\S+\\s+(.+)$", line)
+    return match.group(1).strip() if match else None
 
 
 def inspect_archive(archive_dir: Path, runner: Callable = subprocess.run) -> dict:
