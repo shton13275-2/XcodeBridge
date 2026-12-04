@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""Inventory and optionally exercise developer CLI tools inside Darling."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Callable
+
+TIMEOUT_SECONDS = 180
+TOOLS = ("clang", "swift", "swiftc", "xcodebuild", "xcrun", "xcode-select")
+MARKER = "XCODEBRIDGE_TOOLCHAIN|"
+
+
+def build_guest_script() -> str:
+    names = " ".join(TOOLS)
+    return r"""
+set +e
+for tool in """ + names + r"""; do
+    path=$(command -v "$tool" 2>/dev/null)
+    if [ -n "$path" ]; then
+        printf 'XCODEBRIDGE_TOOLCHAIN|tool|%s|%s\n' "$tool" "$path"
+    else
+        printf 'XCODEBRIDGE_TOOLCHAIN|tool|%s|MISSING\n' "$tool"
+    fi
+done
+
+if command -v swiftc >/dev/null 2>&1; then
+    printf 'XCODEBRIDGE_TOOLCHAIN|swiftc_version_begin\n'
+    swiftc --version 2>&1
+    printf 'XCODEBRIDGE_TOOLCHAIN|swiftc_version_end\n'
+
+    source_file="/tmp/xcodebridge-swift-probe-$$.swift"
+    output_file="/tmp/xcodebridge-swift-probe-$$"
+    cat > "$source_file" <<'XCODEBRIDGE_SWIFT'
+print("XCODEBRIDGE_SWIFT_EXECUTION_OK")
+XCODEBRIDGE_SWIFT
+    swiftc "$source_file" -o "$output_file"
+    compile_status=$?
+    printf 'XCODEBRIDGE_TOOLCHAIN|swiftc_compile_exit|%s\n' "$compile_status"
+    if [ "$compile_status" -eq 0 ]; then
+        "$output_file"
+        run_status=$?
+        printf 'XCODEBRIDGE_TOOLCHAIN|swiftc_run_exit|%s\n' "$run_status"
+    fi
+    rm -f "$source_file" "$output_file"
+fi
+
+if command -v xcodebuild >/dev/null 2>&1; then
+    printf 'XCODEBRIDGE_TOOLCHAIN|xcodebuild_version_begin\n'
+    xcodebuild -version 2>&1
+    printf 'XCODEBRIDGE_TOOLCHAIN|xcodebuild_version_end\n'
+fi
+
+if command -v xcrun >/dev/null 2>&1; then
+    xcrun --version 2>&1
+fi
+if command -v xcode-select >/dev/null 2>&1; then
+    xcode-select --print-path 2>&1
+fi
+""".strip()
+
+
+def parse_observation(stdout: str, stderr: str = "", timed_out: bool = False) -> dict:
+    tools = {name: None for name in TOOLS}
+    swift_version_lines = []
+    xcodebuild_version_lines = []
+    section = None
+    compile_exit = None
+    run_exit = None
+    for line in stdout.splitlines():
+        if line.startswith(MARKER):
+            fields = line.split("|")
+            marker = fields[1] if len(fields) > 1 else ""
+            if marker == "tool" and len(fields) >= 4:
+                tools[fields[2]] = None if fields[3] == "MISSING" else fields[3]
+            elif marker == "swiftc_version_begin":
+                section = "swift"
+            elif marker == "swiftc_version_end":
+                section = None
+            elif marker == "xcodebuild_version_begin":
+                section = "xcodebuild"
+            elif marker == "xcodebuild_version_end":
+                section = None
+            elif marker == "swiftc_compile_exit" and len(fields) >= 3:
+                compile_exit = int(fields[2])
+            elif marker == "swiftc_run_exit" and len(fields) >= 3:
+                run_exit = int(fields[2])
+        elif section == "swift":
+            swift_version_lines.append(line)
+        elif section == "xcodebuild":
+            xcodebuild_version_lines.append(line)
+
+    discovery_complete = all(
+        f"{MARKER}tool|{name}|" in stdout for name in TOOLS
+    )
+    swiftc_present = tools["swiftc"] is not None
+    if not discovery_complete:
+        status = "incomplete"
+    elif not swiftc_present:
+        status = "swiftc_not_installed"
+    elif compile_exit != 0:
+        status = "swiftc_compile_failed" if compile_exit is not None else "swiftc_compile_unconfirmed"
+    elif run_exit != 0:
+        status = "swiftc_run_failed" if run_exit is not None else "swiftc_run_unconfirmed"
+    else:
+        status = "swiftc_compile_and_run_passed"
+
+    return {
+        "status": status,
+        "timed_out": timed_out,
+        "discovery_complete": discovery_complete,
+        "tools": tools,
+        "swiftc_version": "\n".join(swift_version_lines) or None,
+        "swiftc_compile_exit_code": compile_exit,
+        "swiftc_run_exit_code": run_exit,
+        "swiftc_success_token_seen": "XCODEBRIDGE_SWIFT_EXECUTION_OK" in stdout,
+        "xcodebuild_version": "\n".join(xcodebuild_version_lines) or None,
+        "stdout": stdout,
+        "stderr": stderr,
+    }
+
+
+def run_probe(darling: str, runner: Callable = subprocess.run) -> dict:
+    command = [darling, "shell", "/bin/sh", "-c", build_guest_script()]
+    try:
+        result = runner(
+            command, capture_output=True, text=True, timeout=TIMEOUT_SECONDS, check=False
+        )
+        observation = parse_observation(result.stdout or "", result.stderr or "")
+        observation["darling_command_exit_code"] = result.returncode
+        return observation
+    except subprocess.TimeoutExpired as exc:
+        stdout = exc.stdout or ""
+        stderr = exc.stderr or ""
+        if isinstance(stdout, bytes):
+            stdout = stdout.decode("utf-8", errors="replace")
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode("utf-8", errors="replace")
+        observation = parse_observation(stdout, stderr, timed_out=True)
+        observation["darling_command_exit_code"] = None
+        observation["timeout_seconds"] = TIMEOUT_SECONDS
+        return observation
+    except OSError as exc:
+        return {
+            "status": "darling_start_failed",
+            "timed_out": False,
+            "discovery_complete": False,
+            "detail": str(exc),
+        }
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--darling", default=None, help="Darling executable path")
+    parser.add_argument("--output", type=Path, help="Write the JSON report to this path")
+    args = parser.parse_args(argv)
+    darling = args.darling or shutil.which("darling")
+    if not darling:
+        report = {"status": "blocked_missing_darling", "darling_executable": None}
+    else:
+        report = {
+            "darling_executable": darling,
+            "probe": run_probe(darling),
+        }
+    rendered = json.dumps(report, indent=2, sort_keys=True) + "\n"
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(rendered, encoding="utf-8")
+    print(rendered, end="")
+    # Missing Xcode/Swift tools are an informative observation, not a CI failure.
+    # A present compiler that fails to compile or run is a real probe failure.
+    status = report.get("probe", {}).get("status", report.get("status"))
+    return 1 if status in {
+        "darling_start_failed",
+        "incomplete",
+        "swiftc_compile_failed",
+        "swiftc_run_failed",
+    } else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
