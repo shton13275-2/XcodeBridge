@@ -20,10 +20,41 @@ The standalone C probe uses a root/panel/button tree and a host state containing
 
 Required marker: `XB8_FOCUS_CAPTURE_LIFECYCLE_OK`.
 
+## Validation
+
+Windows/Cairo workflow [#47335805840](https://github.com/actions/runs/47335805840) completed successfully on commit `552ced4326309d972385e700cbfef82e737ee577`.
+
+The job completed all steps successfully, including the new standalone focus/capture probe. Its log confirms:
+
+- Attached visible target accepts focus and pointer capture.
+- Focused/captured target receives input.
+- Hiding an ancestor clears descendant focus and pointer capture.
+- Hidden subtrees receive no stale keyboard or captured-pointer input and cannot reacquire either reference.
+- Showing the ancestor permits explicit reacquisition.
+- Hiding the target clears its own references.
+- Detaching a child or ancestor clears host references into the detached subtree.
+- Detached nodes receive no stale input.
+- Reattachment restores tree membership only; it does not silently restore stale focus or capture.
+
+Required marker observed: `XB8_FOCUS_CAPTURE_LIFECYCLE_OK`.
+
+The same Windows/Cairo job also reran and passed the existing two-window host, logical view tree/layout/partial redraw, z-order/parent clipping, and view lifecycle invalidation probes. It emitted:
+
+- `XB8_HOST_UI_INTEGRATION_OK`
+- `XB8_LOGICAL_VIEW_TREE_HOST_OK`
+- `XB8_Z_ORDER_PARENT_CLIP_OK`
+- `XB8_VIEW_LIFECYCLE_INVALIDATION_OK`
+- `XB8_FOCUS_CAPTURE_LIFECYCLE_OK`
+
+The four companion workflows completed successfully on the same commit:
+
+- Darling WSL2 probe: [#47335805805](https://github.com/actions/runs/47335805805)
+- Windows API probes: [#47335805878](https://github.com/actions/runs/47335805878)
+- Python tests: [#47335805817](https://github.com/actions/runs/47335805817)
+- Darwin Mach-O native loader boundary: [#47335805873](https://github.com/actions/runs/47335805873)
+
+Evidence artifact: [xb8-integrated-win32-cairo-host-ui](https://github.com/actions/runs/47335805840/artifacts/15842365336). Size: 76,645 bytes. Retention expiry: 2026-12-18. SHA-256: `3fd869e506398fce0cb878d19fa29143ffd733e37fabccf2a717f0fb902ba2f1`.
+
 ## Scope and limitations
 
 This is a small project-owned state model. It does not implement the Windows OS pointer-capture APIs, actual keyboard focus messages, pointer cancellation events, event queues, reference counting, asynchronous destruction, or thread safety. It does not establish AppKit/NSView responder-chain semantics, Core Animation/CoreGraphics, or Xcode compatibility. No Apple SDK or Apple developer tool is downloaded, installed, or used.
-
-## Validation
-
-Pending CI execution. No pass is claimed until the Windows workflow, logs, and evidence artifact are inspected.
