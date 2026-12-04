@@ -156,6 +156,7 @@ def parse_observation(stdout: str, stderr: str = "", timed_out: bool = False) ->
         "discovery_complete": discovery_complete,
         "tools": tools,
         "swiftc_version": "\n".join(swift_version_lines) or None,
+        "swiftc_path_diagnostics": "\n".join(swiftc_path_diagnostic_lines) or None,
         "swiftc_compile_exit_code": compile_exit,
         "swiftc_run_exit_code": run_exit,
         "swiftc_success_token_seen": "XCODEBRIDGE_SWIFT_EXECUTION_OK" in stdout,
