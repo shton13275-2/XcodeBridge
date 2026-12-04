@@ -78,3 +78,19 @@ The test rejects client sizes below the minimum dimensions required by this deli
 ## Validation boundary
 
 The test uses programmatic Win32 window resizing and verifies `WM_SIZE` handling, project-owned frame calculations, and Cairo redraw on the current Windows runner. It does not test interactive dragging with a physical pointer, per-monitor DPI changes, display scaling, native accessibility layout, or AppKit/Auto Layout behavior.
+
+
+## XB8-3 CI result — run #47274496429 (2026-12-04)
+
+Run: https://github.com/actions/runs/47274496429
+
+The dedicated Windows job completed successfully. GCC C11 compilation with `-Wall -Wextra -Werror` passed for both host probes. The log emitted:
+
+- `XB8_HOST_UI_INTEGRATION_OK`
+- `XB8_LOGICAL_VIEW_TREE_HOST_OK`
+
+The resize probe confirmed the initial layout, enlarged and reduced client dimensions, updated root and nested frames, and Cairo pixel readback after both resize operations. The root sample at `(5, 5)` returned `0x3C2814`, outside the panel inset; the panel sample returned `0x64503C`. The trailing button pixel was verified at both resized positions.
+
+Evidence artifact: [`xb8-integrated-win32-cairo-host-ui`](https://github.com/actions/runs/47274496429/artifacts/15812098351).
+
+This validates only the project-owned fixed-margin layout on the tested Windows runner. It is not evidence of Auto Layout, AppKit, or Xcode compatibility.
