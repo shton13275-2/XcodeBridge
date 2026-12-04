@@ -35,7 +35,7 @@ def _listed_path(line: str) -> str | None:
 
 def inspect_archive(archive_dir: Path, runner: Callable = subprocess.run) -> dict:
     packages = []
-    archives = sorted(archive_dir.glob("*.deb"))
+    archives = sorted(archive_dir.rglob("*.deb"))
     for archive in archives:
         metadata = _run(
             runner, ["dpkg-deb", "-f", str(archive), "Package", "Version", "Depends"]
