@@ -18,7 +18,7 @@ class DarlingToolchainProbeTests(unittest.TestCase):
         self.assertIn("swiftc_compile_exit", script)
         self.assertIn("XCODEBRIDGE_SWIFT_EXECUTION_OK", script)
         self.assertIn("swiftc_path_diagnostics_begin", script)
-        self.assertIn('readlink -f "$swiftc_path"', script)
+        self.assertIn('readlink "$swiftc_path"', script)
         self.assertIn("xcrun --find swiftc", script)
         self.assertNotIn("xcrun --version", script)
 
