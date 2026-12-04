@@ -139,3 +139,10 @@ Darling's current build documentation describes `cli_dev` as a build component t
 - https://docs.darlinghq.org/installing-software.html
 
 Next, compare the exact pinned archive package metadata and installed file lists with the documented `cli_dev` component. Do not infer a compiler from package naming, do not silently expand the CI package closure, and do not automatically download or install Apple developer tools. If no compiler payload is present in the permitted pinned package set, record Swift CLI compilation as unavailable in this environment and keep later framework/GUI/Xcode claims blocked.
+
+
+## Package-content inspection added
+
+The workflow now performs a read-only inspection of every pinned archive package matching `darling-cli-devenv*.deb` in both the Ubuntu and WSL2 paths before installing the existing minimal runtime closure. It records each candidate package's Debian metadata and searches its file list for executable/tool entries named `swift`, `swiftc`, `swift-driver`, `swift-frontend`, or `xcrun`.
+
+This inspection does not install the candidate packages or change the existing Darling runtime package set. Its purpose is to establish whether the pinned release actually ships the expected developer tools before any package-selection change is considered. The new inspection has been committed, but its output is not yet validated by a subsequent CI run.
