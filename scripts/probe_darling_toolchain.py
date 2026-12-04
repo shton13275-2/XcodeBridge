@@ -103,11 +103,6 @@ if command -v xcodebuild >/dev/null 2>&1; then
     printf 'XCODEBRIDGE_TOOLCHAIN|xcodebuild_version_end\n'
 fi
 
-if command -v xcrun >/dev/null 2>&1; then
-    printf 'XCODEBRIDGE_TOOLCHAIN|xcrun_find_swiftc_begin\n'
-    xcrun --find swiftc 2>&1
-    printf 'XCODEBRIDGE_TOOLCHAIN|xcrun_find_swiftc_end\n'
-fi
 if command -v xcode-select >/dev/null 2>&1; then
     xcode-select --print-path 2>&1
 fi
@@ -256,7 +251,6 @@ def main(argv=None) -> int:
         "darling_start_failed",
         "incomplete",
         "swiftc_launch_failed",
-        "swiftc_toolchain_missing",
         "swiftc_compile_failed",
         "swiftc_compile_unconfirmed",
         "swiftc_run_failed",
