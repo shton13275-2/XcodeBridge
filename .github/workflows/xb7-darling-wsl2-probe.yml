@@ -119,6 +119,12 @@ jobs:
           sudo apt-get install --yes unzip
           mkdir darling-debs
           unzip -q darling-release.zip -d darling-debs
+          echo "=== Available packages in the pinned Darling release ==="
+          while IFS= read -r -d '' deb; do
+            package_name=$(dpkg-deb -f "$deb" Package)
+            package_version=$(dpkg-deb -f "$deb" Version)
+            printf '%s %s\n' "$package_name" "$package_version"
+          done < <(find darling-debs -type f -name '*.deb' -print0 | sort -z)
 
           # The pinned release archive contains a split CLI package set. Do not
           # install the top-level "darling" meta-package: it pulls GUI packages.
