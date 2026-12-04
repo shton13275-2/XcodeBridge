@@ -71,6 +71,7 @@ The same probe now exercises the host resize path:
 - The hidden focus-test node remains 35 logical pixels from the panel's bottom edge.
 - Both an enlarged and a reduced client size are applied with `SetWindowPos`; the test checks the resulting client dimensions and recomputed view frames.
 - Cairo pixel readback verifies the trailing button at its new position after both resize operations.
+- The root-background sample is taken at client coordinate `(5, 5)`, outside the panel's 20-pixel inset; the panel covers the interior point `(160, 120)` and therefore cannot serve as a root-color sample.
 
 The test rejects client sizes below the minimum dimensions required by this deliberately simple layout policy. This is a fixed-margin/fixed-size demonstration, not a general constraint solver or Auto Layout implementation.
 
