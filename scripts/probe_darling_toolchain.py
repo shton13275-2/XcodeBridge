@@ -342,10 +342,10 @@ def main(argv=None) -> int:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(rendered, encoding="utf-8")
     print(rendered, end="")
-    # Missing Xcode/Swift tools are an informative observation, not a CI failure.
-    # A present compiler that fails to compile or run is a real probe failure.
-    status = report.get("probe", {}).get("status", report.get("status"))
-    return 1 if status in {
+    # Missing selected toolchain targets are informational; failed compiler
+    # launches, compilations, or executions are real probe failures.
+    observation = report.get("probe", {})
+    failing_statuses = {
         "darling_start_failed",
         "incomplete",
         "swiftc_launch_failed",
@@ -360,7 +360,11 @@ def main(argv=None) -> int:
         "clang_run_failed",
         "clang_run_unconfirmed",
         "clang_output_unconfirmed",
-    } else 0
+    }
+    return 1 if (
+        observation.get("status", report.get("status")) in failing_statuses
+        or observation.get("clang_status") in failing_statuses
+    ) else 0
 
 
 if __name__ == "__main__":
