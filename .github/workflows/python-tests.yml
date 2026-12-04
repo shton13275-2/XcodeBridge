@@ -7,6 +7,7 @@ on:
     paths:
       - "src/**"
       - "scripts/**"
+      - "docs/architecture/xb7-host-toolchain-inventory.md"
       - "tests/**/*.py"
       - "docs/architecture/xb6-bundle-inventory.md"
       - "docs/architecture/xb7-darling-wsl2-probe.md"
@@ -19,6 +20,39 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  host-inventory-windows:
+    name: Inventory preinstalled Windows host tools
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: Capture read-only toolchain and SDK inventory
+        shell: pwsh
+        run: |
+          python scripts/inventory_host_toolchains.py --output build/xb7/host-windows.json
+          if ($LASTEXITCODE -ne 0) { throw "Windows host inventory failed: $LASTEXITCODE" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb7-host-toolchain-windows
+          path: build/xb7/host-windows.json
+          if-no-files-found: error
+          retention-days: 14
+
+  host-inventory-ubuntu:
+    name: Inventory preinstalled Ubuntu host tools
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Capture read-only toolchain and SDK inventory
+        run: python3 scripts/inventory_host_toolchains.py --output build/xb7/host-ubuntu.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb7-host-toolchain-ubuntu
+          path: build/xb7/host-ubuntu.json
+          if-no-files-found: error
+          retention-days: 14
+
   tests:
     runs-on: ubuntu-latest
     steps:
