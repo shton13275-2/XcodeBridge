@@ -9,6 +9,7 @@ on:
       - "docs/architecture/xb8-logical-view-tree-host-integration.md"
       - "docs/architecture/xb8-z-order-parent-clipping.md"
       - "docs/architecture/xb8-view-lifecycle-invalidation.md"
+      - "docs/architecture/xb8-focus-capture-lifecycle.md"
       - "README.md"
   push:
     branches:
@@ -101,6 +102,17 @@ jobs:
             -lgdi32 -luser32
           ./build/xb8/host-ui/view_lifecycle_invalidation_probe.exe | tee build/xb8/host-ui/view-lifecycle-invalidation.log
           grep -F "XB8_VIEW_LIFECYCLE_INVALIDATION_OK" build/xb8/host-ui/view-lifecycle-invalidation.log
+
+
+      - name: Compile and run focus and pointer-capture lifecycle integration
+        run: |
+          set -euo pipefail
+          mkdir -p build/xb8/host-ui
+          gcc -std=c11 -Wall -Wextra -Werror \
+            tests/xb8/focus_capture_lifecycle_probe.c \
+            -o build/xb8/host-ui/focus_capture_lifecycle_probe.exe
+          ./build/xb8/host-ui/focus_capture_lifecycle_probe.exe | tee build/xb8/host-ui/focus-capture-lifecycle.log
+          grep -F "XB8_FOCUS_CAPTURE_LIFECYCLE_OK" build/xb8/host-ui/focus-capture-lifecycle.log
 
       - name: Upload integrated host UI evidence
         if: always()
