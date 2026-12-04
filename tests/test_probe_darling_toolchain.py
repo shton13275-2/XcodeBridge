@@ -18,8 +18,10 @@ class DarlingToolchainProbeTests(unittest.TestCase):
         self.assertIn("swiftc_compile_exit", script)
         self.assertIn("XCODEBRIDGE_SWIFT_EXECUTION_OK", script)
         self.assertIn("swiftc_path_diagnostics_begin", script)
+        self.assertIn("swiftc_target_diagnostics_begin", script)
+        self.assertIn('swiftc_target="$developer_dir/usr/bin/swiftc"', script)
         self.assertIn('readlink "$swiftc_path"', script)
-        self.assertIn("xcrun --find swiftc", script)
+        self.assertNotIn("xcrun --find swiftc", script)
         self.assertNotIn("xcrun --version", script)
 
     def test_missing_swiftc_is_reported_not_claimed_as_success(self):
@@ -87,6 +89,26 @@ class DarlingToolchainProbeTests(unittest.TestCase):
         self.assertEqual(result["status"], "swiftc_launch_failed")
         self.assertIn("exists=yes", result["swiftc_path_diagnostics"])
         self.assertFalse(result["swiftc_success_token_seen"])
+
+    def test_missing_selected_swift_toolchain_is_not_misreported_as_loader_failure(self):
+        output = "".join(
+            f"XCODEBRIDGE_TOOLCHAIN|tool|{tool}|"
+            f"{'/usr/bin/swiftc' if tool == 'swiftc' else 'MISSING'}\n"
+            for tool in TOOLS
+        )
+        output += (
+            "XCODEBRIDGE_TOOLCHAIN|swiftc_target_diagnostics_begin\n"
+            "selected_developer_dir=/Library/Developer/DarlingCLT/\n"
+            "selected_swiftc_target=/Library/Developer/DarlingCLT/usr/bin/swiftc\n"
+            "swiftc_target_exists=no\n"
+            "XCODEBRIDGE_TOOLCHAIN|swiftc_target_diagnostics_end\n"
+            "Failed to execute program /Library/Developer/DarlingCLT/usr/bin/swiftc\n"
+            "XCODEBRIDGE_TOOLCHAIN|swiftc_compile_exit|1\n"
+        )
+        result = parse_observation(output)
+        self.assertEqual(result["status"], "swiftc_toolchain_missing")
+        self.assertFalse(result["swiftc_target_exists"])
+        self.assertIn("swiftc_target_exists=no", result["swiftc_target_diagnostics"])
 
     def test_swift_run_requires_success_token(self):
         output = "".join(
