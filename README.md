@@ -45,6 +45,8 @@ Workflow path filters, per-PR concurrency cancellation, and stage-specific valid
 
 - XB8-5: add an independent Win32/Cairo probe for back-to-front sibling painting, reverse-order topmost hit testing, parent clipping of an overflowing child, and partial redraw that preserves z-order. Windows/Cairo CI [#47280423986](https://github.com/actions/runs/47280423986) and [#47280440131](https://github.com/actions/runs/47280440131) passed, including the `XB8_Z_ORDER_PARENT_CLIP_OK` marker and pixel readback for overlap, parent clipping, and outside-update preservation. Evidence artifacts: [15814979845](https://github.com/actions/runs/47280423986/artifacts/15814979845) and [15816225001](https://github.com/actions/runs/47280440131/artifacts/15816225001). This is a bounded Win32/Cairo test, not AppKit/Core Animation/CoreGraphics or Xcode compatibility. See `docs/architecture/xb8-z-order-parent-clipping.md`.
 
+- XB8-6 (in progress): add a Win32/Cairo probe for child visibility toggles, detach/reattach, movement, old/new region invalidation, hit-test consistency, and preservation of an outside sentinel. Validation is pending. See `docs/architecture/xb8-view-lifecycle-invalidation.md`.
+
 ## Explicit non-claims
 
 No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/CoreFoundation binary compatibility, CoreGraphics API/ABI compatibility, Darwin service compatibility, full dyld compatibility, Xcode IDE launch, or complete Xcode build workflow has been demonstrated. The host-independent view and event models are project-defined models, not reproductions of AppKit semantics.
