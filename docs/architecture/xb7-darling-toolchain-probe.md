@@ -170,3 +170,7 @@ Sources:
 ## Next bounded experiment
 
 Do not expand the installed package closure based only on package names. The next safe experiment is to record package metadata and file-list matches for the remaining CLI-related packages already present in the pinned archive (`darling-cli`, `darling-cli-gui-common`, `darling-cli-python2-common`, `darling-perl`, `darling-python2`, `darling-ruby`, and `darling-cli-extra`) without installing them. This will determine whether any of those archive packages actually contains a Swift compiler payload or whether the current release archive provides no such payload. Keep Apple's separately licensed developer tools out of automated CI.
+
+### Expanded archive inspection
+
+The workflow's read-only package scan has now been broadened in both Ubuntu and WSL2 jobs. It examines all archive packages matching `darling-cli*.deb` plus the `darling-perl`, `darling-python2`, and `darling-ruby` runtime packages. For each candidate it records package metadata and checks the package file list for Swift compiler and `xcrun` entries. This remains inspection-only: it does not install or alter the package closure. Results await the next CI run.
