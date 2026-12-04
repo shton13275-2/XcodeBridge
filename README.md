@@ -34,7 +34,7 @@ Workflow path filters, per-PR concurrency cancellation, and stage-specific valid
 
 ## Next stage
 
-After XB7-8, assess whether any tested linker can produce the minimal dylib and whether a permitted Apple SDK is present. Keep SDK/framework availability, application linking, signing, loading, execution, in-Darling compilation, and Xcode compatibility as separate evidence categories. Do not download Apple's developer tools or SDKs.
+After XB7-9, interpret the bounded SDK inventory. If no complete candidate is found, record SDK-dependent application/framework linking as blocked in the tested runner environments. If a candidate is found, verify its provenance and licensing before any use; do not infer usability from directory names or markers. Keep application linking, framework resolution, signing, loading, execution, in-Darling compilation, and Xcode compatibility as separate evidence categories. Do not download Apple's developer tools or SDKs.
 
 ## Explicit non-claims
 
