@@ -35,3 +35,6 @@ Inspect the XB7-4 toolchain inventory artifacts from both Ubuntu and WSL2. If `s
 ## Explicit non-claims
 
 No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/CoreFoundation binary compatibility, CoreGraphics API/ABI compatibility, Darwin service compatibility, full dyld compatibility, Xcode IDE launch, or complete Xcode build workflow has been demonstrated. The host-independent view and event models are project-defined models, not reproductions of AppKit semantics.
+
+
+XB7-4 now checks the actual `swiftc` target selected by `xcode-select`, rather than treating the presence of a `/usr/bin/swiftc` command shim as proof that the compiler is installed. See [the XB7-4 toolchain probe notes](docs/architecture/xb7-darling-toolchain-probe.md) for the current evidence and limitations.
