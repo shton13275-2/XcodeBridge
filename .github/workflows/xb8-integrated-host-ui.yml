@@ -6,6 +6,7 @@ on:
       - "tests/xb8/**"
       - ".github/workflows/xb8-integrated-host-ui.yml"
       - "docs/architecture/xb8-host-ui-integration.md"
+      - "docs/architecture/xb8-logical-view-tree-host-integration.md"
       - "README.md"
   push:
     branches:
@@ -14,13 +15,14 @@ on:
       - "tests/xb8/**"
       - ".github/workflows/xb8-integrated-host-ui.yml"
       - "docs/architecture/xb8-host-ui-integration.md"
+      - "docs/architecture/xb8-logical-view-tree-host-integration.md"
       - "README.md"
 
 permissions:
   contents: read
 
 concurrency:
-  group: xb8-integrated-host-ui-${{ github.event.pull_request.number || github.ref }}
+  group: xb8-integrated-host-ui-\${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -45,18 +47,18 @@ jobs:
       - name: Inspect host graphics dependencies
         run: |
           set -euo pipefail
-          printf 'Host: %s\\n' "$(uname -a)"
-          printf 'Cairo: %s\\n' "$(pkg-config --modversion cairo)"
+          printf 'Host: %s\n' "$(uname -a)"
+          printf 'Cairo: %s\n' "$(pkg-config --modversion cairo)"
           grep -E '^#define CAIRO_HAS_WIN32_SURFACE 1' /ucrt64/include/cairo/cairo-features.h
 
       - name: Compile and run two-window host integration
         run: |
           set -euo pipefail
           mkdir -p build/xb8/host-ui
-          gcc -std=c11 -Wall -Wextra -Werror \\
-            tests/xb8/integrated_win32_cairo_host_probe.c \\
-            -o build/xb8/host-ui/integrated_win32_cairo_host_probe.exe \\
-            $(pkg-config --cflags --libs cairo) \\
+          gcc -std=c11 -Wall -Wextra -Werror \
+            tests/xb8/integrated_win32_cairo_host_probe.c \
+            -o build/xb8/host-ui/integrated_win32_cairo_host_probe.exe \
+            $(pkg-config --cflags --libs cairo) \
             -lgdi32 -luser32
           ./build/xb8/host-ui/integrated_win32_cairo_host_probe.exe | tee build/xb8/host-ui/integrated.log
           grep -F "XB8_HOST_UI_INTEGRATION_OK" build/xb8/host-ui/integrated.log
@@ -64,10 +66,10 @@ jobs:
       - name: Compile and run logical view tree integration
         run: |
           set -euo pipefail
-          gcc -std=c11 -Wall -Wextra -Werror \\
-            tests/xb8/logical_view_tree_host_integration_probe.c \\
-            -o build/xb8/host-ui/logical_view_tree_host_integration_probe.exe \\
-            $(pkg-config --cflags --libs cairo) \\
+          gcc -std=c11 -Wall -Wextra -Werror \
+            tests/xb8/logical_view_tree_host_integration_probe.c \
+            -o build/xb8/host-ui/logical_view_tree_host_integration_probe.exe \
+            $(pkg-config --cflags --libs cairo) \
             -lgdi32 -luser32
           ./build/xb8/host-ui/logical_view_tree_host_integration_probe.exe | tee build/xb8/host-ui/logical-tree.log
           grep -F "XB8_LOGICAL_VIEW_TREE_HOST_OK" build/xb8/host-ui/logical-tree.log
