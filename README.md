@@ -34,7 +34,7 @@ Workflow path filters, per-PR concurrency cancellation, and stage-specific valid
 
 ## Next stage
 
-After XB7-10, the next step is to investigate an authorized and reproducible Apple SDK acquisition path, including provenance and licensing requirements, before any SDK-backed build is attempted. Until that is reviewed and approved, keep SDK-dependent application/framework linking blocked on the tested runners. Keep signing, loading, execution, in-Darling compilation, and Xcode compatibility as separate evidence categories. Do not download Apple's developer tools or SDKs.
+XB7-11 records Apple's published Xcode/SDK distribution information and license constraints. No authorized basis has been identified to install Apple SDKs on the existing Windows or Ubuntu CI runners; SDK-backed application/framework linking remains blocked there. Continue only with SDK-free compatibility research until a separate, license-compliant Apple development environment and any required authorization are confirmed. See `docs/architecture/xb7-apple-sdk-license-gate.md`.
 
 ## Explicit non-claims
 
