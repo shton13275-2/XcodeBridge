@@ -154,6 +154,39 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  foundation-framework-windows:
+    name: Probe Foundation header and framework link on Windows
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: Observe Foundation SDK dependency without installing an SDK
+        shell: pwsh
+        run: |
+          python scripts/probe_foundation_framework.py --output build/xb7/foundation-windows.json
+          if ($LASTEXITCODE -ne 0) { throw "Foundation probe harness failed: $LASTEXITCODE" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb7-foundation-framework-windows
+          path: build/xb7/foundation-windows.json
+          if-no-files-found: error
+          retention-days: 14
+
+  foundation-framework-ubuntu:
+    name: Probe Foundation header and framework link on Ubuntu
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Observe Foundation SDK dependency without installing an SDK
+        run: python3 scripts/probe_foundation_framework.py --output build/xb7/foundation-ubuntu.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb7-foundation-framework-ubuntu
+          path: build/xb7/foundation-ubuntu.json
+          if-no-files-found: error
+          retention-days: 14
+
   tests:
     runs-on: ubuntu-latest
     steps:
