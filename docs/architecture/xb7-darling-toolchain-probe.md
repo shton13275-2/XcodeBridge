@@ -17,7 +17,7 @@ Extend the successful XB7-3b WSL2 Mach-O fixture test with a bounded inventory o
 
 When `swiftc` is found, the probe records its version, compiles a small source file that uses only the Swift standard library, executes the result, and requires the exact output token `XCODEBRIDGE_SWIFT_EXECUTION_OK` plus zero exit codes for both compilation and execution.
 
-The probe preserves partial output on timeout. An absent compiler is reported as `swiftc_not_installed`, not as a successful Swift test. A present compiler that fails to compile or run is a failing probe. The inventory itself is informational and does not claim that Xcode is installed.
+The probe preserves partial output on timeout. An absent compiler is reported as `swiftc_not_installed`, not as a successful Swift test. A present compiler that fails to compile or run is a failing probe. A missing selected compiler target is recorded as an unsupported-toolchain observation and does not fail the CI harness; it is not counted as Swift support. The inventory itself is informational and does not claim that Xcode is installed.
 
 The same probe is added to the Ubuntu-hosted and Windows-hosted WSL2 Darling jobs. The resulting observations are uploaded separately as `xb7-darling-toolchain-linux-observation` and included in `xb7-darling-runtime-wsl2-observation`.
 
@@ -101,4 +101,13 @@ Run: https://github.com/actions/runs/47235545632
 
 Both Ubuntu-hosted Darling and WSL2-hosted Darling reproduced `swiftc_launch_failed`. The Mach-O fixture itself passed in the Ubuntu-hosted Darling job, while the WSL2 job failed its overall script after the toolchain probe returned exit code 1. The selected developer directory reported by `xcode-select` is `/Library/Developer/DarlingCLT/`. The `/usr/bin/swiftc` entry point exists and is executable, but the failure output shows an attempted launch of `/Library/Developer/DarlingCLT/usr/bin/swiftc`. The prior probe did not inspect that exact target, so the missing-target explanation remains to be confirmed by the new diagnostic.
 
-The same logs show that `xcrun --find swiftc` is not a valid diagnostic for the currently installed Darling `xcrun` shim: it attempted to launch a path ending in `/--find`. This check has been removed rather than treated as evidence about compiler availability.
+The same logs show that `xcrun --find swiftc` is not a valid diagnostic for the currently installed Darling `xcrun` shim: it attempted to launch a path ending in `/--find`. A stale copy of this invocation remained at the end of the guest script despite the earlier correction; the follow-up removes that remaining invocation. The `swiftc_toolchain_missing` result is retained as an explicit unsupported-toolchain observation without making the overall CI harness fail.
+
+
+## Latest follow-up run (2026-12-04)
+
+Run: https://github.com/shton13275-2/XcodeBridge/actions/runs/47237989454
+
+The diagnostics confirmed that `/usr/bin/swiftc` is a Mach-O command shim, while the selected target `/Library/Developer/DarlingCLT/usr/bin/swiftc` does not exist in the installed Darling prefix. Therefore no Swift source compilation was successfully performed. The probe recorded `swiftc_toolchain_missing`; this is an unsupported-toolchain finding, not a passing Swift test.
+
+The run also exposed two harness defects: the guest script still contained a stale `xcrun --find swiftc` block, and the probe's exit-code policy treated the confirmed missing selected target as a CI failure despite the documented informational behavior. Both are corrected in the current change. The WSL2 kernel boot, Darwin fixture build, and native Linux loader boundary completed successfully. The Darling runtime jobs reached the toolchain observation but reported failure because of the toolchain status exit code; the next run will verify that the harness records this unsupported state without failing the CI job.
