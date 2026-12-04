@@ -15,7 +15,7 @@ TOOL_NAMES = re.compile(
     r"llvm-[A-Za-z0-9._+-]+|swift|swiftc|swift-driver|swift-frontend|xcrun|xcodebuild)$",
     re.IGNORECASE,
 )
-SDK_NAMES = re.compile(r"^(MacOSX|iPhoneOS|iPhoneSimulator|AppleTVOS|WatchOS).+\.sdk$", re.IGNORECASE)
+SDK_NAMES = re.compile(r"^(MacOSX|iPhoneOS|iPhoneSimulator|AppleTVOS|WatchOS).*\.sdk$", re.IGNORECASE)
 SDK_SUPPORT_FILES = {
     "stdio.h", "stdlib.h", "Foundation.h", "CoreFoundation.h",
     "libSystem.dylib", "libc++.dylib", "libclang.dylib", "libLLVM.dylib",
@@ -29,7 +29,7 @@ def _run(runner: Callable, args: list[str]) -> str:
 
 def _listed_path(line: str) -> str | None:
     # dpkg-deb --contents prints metadata followed by the archive path.
-    match = re.match(r"^\\S+\\s+\\S+\\s+\\S+\\s+\\S+\\s+\\S+\\s+(.+)$", line)
+    match = re.match(r"^\S+\s+\S+\s+\S+\s+\S+\s+\S+\s+(.+)$", line)
     return match.group(1).strip() if match else None
 
 
