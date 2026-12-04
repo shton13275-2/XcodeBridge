@@ -94,3 +94,16 @@ The resize probe confirmed the initial layout, enlarged and reduced client dimen
 Evidence artifact: [`xb8-integrated-win32-cairo-host-ui`](https://github.com/actions/runs/47274496429/artifacts/15812098351).
 
 This validates only the project-owned fixed-margin layout on the tested Windows runner. It is not evidence of Auto Layout, AppKit, or Xcode compatibility.
+
+
+## XB8-4: partial redraw and update-region clipping
+
+The logical-tree host probe now checks a bounded partial repaint:
+
+- `WM_PAINT` records `PAINTSTRUCT.rcPaint` and verifies that the rectangle is non-empty and contained by the current client area.
+- Cairo receives an explicit clip matching the Win32 update rectangle before the logical tree is traversed.
+- The probe writes a sentinel pixel outside the requested update region, invalidates a small rectangle over the trailing button, and calls `UpdateWindow`.
+- It verifies that the reported paint rectangle matches the requested rectangle, that the sentinel outside the region is unchanged, and that a pixel inside the requested region is repainted with the button color.
+- The existing full-window resize, input, focus, dirty propagation, and teardown checks remain in the same executable.
+
+This is a deterministic update-region test on the Win32/Cairo host. It does not establish a general retained-mode compositor, occlusion handling, arbitrary overlapping damage-region scheduling, or AppKit/CoreGraphics equivalence.
