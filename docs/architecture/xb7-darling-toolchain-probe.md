@@ -256,3 +256,30 @@ Under the exact pinned Darling release and package closure used by these CI jobs
 ### Next investigation: XB7-6
 
 Before changing the package installation set, inspect the pinned archive's remaining CLI-related package metadata and file lists as read-only evidence. In particular, do not infer that a package named for a development environment supplies Apple's Clang or Swift compiler. Keep Apple's separately licensed developer tools out of automated CI and do not download or install them as part of this investigation. If the pinned archive contains no compiler payload, document that boundary and consider a separately scoped host-toolchain/SDK investigation rather than repeatedly invoking missing Darling shims.
+
+
+## XB7-6: Read-only compiler, linker, and SDK package inventory
+
+### Purpose
+
+XB7-5 showed that the selected Clang compiler target is absent in both tested Darling environments. XB7-6 checks the complete pinned release archive before considering any package-set change. It searches every extracted `.deb` archive package, not only the packages currently installed by the CI probe.
+
+### Inventory behavior
+
+`scripts/inspect_darling_toolchain_packages.py`:
+
+- Reads package name, version, and dependency metadata with `dpkg-deb -f`.
+- Reads archive file lists with `dpkg-deb --contents`.
+- Records candidate compiler and linker entry points, including Clang, LLVM tools, linker binaries, Swift compiler tools, `xcrun`, and `xcodebuild`.
+- Records selected macOS/iOS SDK directory names and representative C/Apple framework headers and library names when present.
+- Produces structured JSON for review.
+
+The script is inspection-only. It does not extract package payloads into the system, install packages, modify the existing Darling package closure, or download Apple developer tools. The same inventory runs against the pinned archive in Ubuntu and WSL2. The WSL2 JSON report is included in the existing observation artifact.
+
+### Validation
+
+The package inventory is covered by Python unit tests for compiler/linker/SDK matching, metadata extraction, irrelevant-file filtering, and an empty archive. The CI run is required before drawing conclusions about the pinned archive. A package-name match is only a file-list observation; it does not prove that a tool is executable, compatible with Darling, or usable with a complete SDK.
+
+### Evidence boundary
+
+This stage can establish whether the pinned release archive contains file entries with expected toolchain/SDK names. It cannot establish that a candidate binary launches, that a complete compiler driver and linker work together, that headers and libraries form a usable Apple SDK, or that Xcode can build an application. Any follow-up execution test must remain separately scoped and must not silently install additional packages.
