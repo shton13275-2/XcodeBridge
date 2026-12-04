@@ -72,3 +72,12 @@ The focused host-inventory tests and full Python suite passed: 105 tests total i
 These results establish that the tested Windows runner has a preinstalled Clang/LLVM toolchain and Windows SDK directory roots, while the Ubuntu runner has a Linux-targeted Clang/GCC/Swift toolchain. They do not establish that either Clang installation can emit Darwin Mach-O objects. The reported target triples are the defaults reported by each compiler, not a complete list of supported targets.
 
 The next bounded experiment is to ask each host Clang to compile a tiny source file with an explicit x86_64 Apple Darwin target triple and no Apple SDK headers. If object generation succeeds, inspect the output's file type and architecture. Do not link an application or infer SDK/framework support from an object-file result. Keep the experiment independent of Darling's own missing compiler targets.
+
+
+## XB7-7 next probe: compile-only Darwin object generation
+
+`scripts/probe_host_darwin_object.py` invokes the discovered host `clang` with target `x86_64-apple-macosx13.0` to compile a tiny C source file to an object file. It uses no Apple SDK, headers, frameworks, linker, or runtime. The report verifies the 64-bit little-endian Mach-O magic and x86_64 CPU type.
+
+The result is one of the explicit observation statuses: `compiler_not_found`, `compiler_launch_failed`, `compile_timed_out`, `compile_failed`, `object_missing`, `output_not_expected_macho`, or `darwin_macho_object_generated`. A completed observation is not itself a compatibility pass. Only the final status plus the verified object header establishes this narrow compile-only capability.
+
+The Windows and Ubuntu jobs use the preinstalled host Clang discovered in the preceding inventory. They do not run the compiler inside Darling. They do not link an executable or attempt to run a Darwin binary. No Apple SDK or developer package is downloaded.
