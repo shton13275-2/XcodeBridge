@@ -7,6 +7,7 @@ on:
       - ".github/workflows/xb8-integrated-host-ui.yml"
       - "docs/architecture/xb8-host-ui-integration.md"
       - "docs/architecture/xb8-logical-view-tree-host-integration.md"
+      - "docs/architecture/xb8-z-order-parent-clipping.md"
       - "README.md"
   push:
     branches:
@@ -73,6 +74,19 @@ jobs:
             -lgdi32 -luser32
           ./build/xb8/host-ui/logical_view_tree_host_integration_probe.exe | tee build/xb8/host-ui/logical-tree.log
           grep -F "XB8_LOGICAL_VIEW_TREE_HOST_OK" build/xb8/host-ui/logical-tree.log
+
+
+      - name: Compile and run z-order and parent-clipping integration
+        run: |
+          set -euo pipefail
+          mkdir -p build/xb8/host-ui
+          gcc -std=c11 -Wall -Wextra -Werror \
+            tests/xb8/z_order_parent_clipping_probe.c \
+            -o build/xb8/host-ui/z_order_parent_clipping_probe.exe \
+            $(pkg-config --cflags --libs cairo) \
+            -lgdi32 -luser32
+          ./build/xb8/host-ui/z_order_parent_clipping_probe.exe | tee build/xb8/host-ui/z-order-parent-clipping.log
+          grep -F "XB8_Z_ORDER_PARENT_CLIP_OK" build/xb8/host-ui/z-order-parent-clipping.log
 
       - name: Upload integrated host UI evidence
         if: always()
