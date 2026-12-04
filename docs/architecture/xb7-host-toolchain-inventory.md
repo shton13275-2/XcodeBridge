@@ -38,3 +38,37 @@ No Apple developer tools or SDKs are downloaded automatically. Any later SDK-dep
 ## Evidence boundary
 
 XB7-7 initial inventory is complete only when the Windows and Ubuntu jobs upload reports and the focused unit tests pass. The stage is an inventory, not a compiler compatibility milestone. It does not establish Xcode.app, Xcode GUI, AppKit, SwiftUI, simulator, code-signing, or full Xcode build support.
+
+
+## Initial CI inventory result — run #47258943230 (2026-12-04)
+
+Run: https://github.com/actions/runs/47258943230
+
+All three jobs completed successfully: Windows host inventory, Ubuntu host inventory, and the full Python unit-test suite. Both host JSON artifacts were uploaded:
+
+- `xb7-host-toolchain-windows`
+- `xb7-host-toolchain-ubuntu`
+
+The observed Windows 2025 runner inventory reported:
+
+- LLVM Clang, Clang++, and Clang-CL version 20.1.8, reporting target `x86_64-pc-windows-msvc`.
+- MinGW GCC 15.2.0 and GNU linker 2.46.0.20260210.
+- LLVM linker tools `ld.lld` and `lld` were discoverable.
+- `swift` and `swiftc` were not found on PATH.
+- The standard Windows Kits 10 Include and Lib directories and the Visual Studio installation root exist.
+- The allowlisted SDK environment variables were not set in this job. The inventory did not enumerate individual Windows SDK version subdirectories.
+
+The observed Ubuntu 24.04 runner inventory reported:
+
+- Ubuntu Clang 18.1.3, target `x86_64-pc-linux-gnu`.
+- GCC 13.3.0 and GNU ld 2.42.
+- Swift and swiftc 6.4.3, target `x86_64-unknown-linux-gnu`.
+- No Apple-specific SDK environment variable or Apple SDK path was identified by this bounded inventory.
+
+The focused host-inventory tests and full Python suite passed: 105 tests total in the final run. The Windows and Ubuntu inventory jobs both completed and uploaded their reports.
+
+### Interpretation and next test
+
+These results establish that the tested Windows runner has a preinstalled Clang/LLVM toolchain and Windows SDK directory roots, while the Ubuntu runner has a Linux-targeted Clang/GCC/Swift toolchain. They do not establish that either Clang installation can emit Darwin Mach-O objects. The reported target triples are the defaults reported by each compiler, not a complete list of supported targets.
+
+The next bounded experiment is to ask each host Clang to compile a tiny source file with an explicit x86_64 Apple Darwin target triple and no Apple SDK headers. If object generation succeeds, inspect the output's file type and architecture. Do not link an application or infer SDK/framework support from an object-file result. Keep the experiment independent of Darling's own missing compiler targets.
