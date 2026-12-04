@@ -60,6 +60,8 @@ typedef struct HostState {
     EventResult last_keyboard;
     unsigned paint_count;
     unsigned resize_count;
+    Rect last_paint_rect;
+    bool paint_region_valid;
     bool paint_ok;
 } HostState;
 
@@ -291,7 +293,28 @@ static void paint_host(HWND hwnd, HostState *host) {
     cr = cairo_create(surface);
     cairo_set_antialias(cr, CAIRO_ANTIALIAS_NONE);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
-    draw_tree(cr, host->root);
+    host->last_paint_rect = (Rect){
+        paint.rcPaint.left, paint.rcPaint.top,
+        paint.rcPaint.right - paint.rcPaint.left,
+        paint.rcPaint.bottom - paint.rcPaint.top
+    };
+    RECT client;
+    if (!GetClientRect(hwnd, &client) ||
+        !rect_valid(host->last_paint_rect) ||
+        paint.rcPaint.left < client.left ||
+        paint.rcPaint.top < client.top ||
+        paint.rcPaint.right > client.right ||
+        paint.rcPaint.bottom > client.bottom) {
+        host->paint_region_valid = false;
+        host->paint_ok = false;
+    } else {
+        host->paint_region_valid = true;
+        cairo_rectangle(cr, paint.rcPaint.left, paint.rcPaint.top,
+                        paint.rcPaint.right - paint.rcPaint.left,
+                        paint.rcPaint.bottom - paint.rcPaint.top);
+        cairo_clip(cr);
+        draw_tree(cr, host->root);
+    }
     if (cairo_status(cr) != CAIRO_STATUS_SUCCESS)
         host->paint_ok = false;
     cairo_destroy(cr);
@@ -357,6 +380,15 @@ static LRESULT CALLBACK host_proc(HWND hwnd, UINT message,
     default:
         return DefWindowProcW(hwnd, message, wparam, lparam);
     }
+}
+
+static bool set_pixel(HWND hwnd, int x, int y, COLORREF color) {
+    HDC dc = GetDC(hwnd);
+    COLORREF actual;
+    if (dc == NULL) return false;
+    actual = SetPixel(dc, x, y, color);
+    ReleaseDC(hwnd, dc);
+    return actual != CLR_INVALID;
 }
 
 static bool pixel_matches(HWND hwnd, int x, int y, COLORREF expected,
@@ -503,6 +535,32 @@ int main(void) {
                               20 + button_b.frame.x + 20, 45,
                               RGB(40,160,80), "REDUCED_BUTTON_B_PIXEL"),
                 "Cairo redraw follows the trailing button after contraction");
+
+    RECT partial_update = {
+        20 + button_b.frame.x + 5, 20 + button_b.frame.y + 5,
+        20 + button_b.frame.x + 13, 20 + button_b.frame.y + 13
+    };
+    const COLORREF sentinel = RGB(1,2,3);
+    ok &= check(set_pixel(host.hwnd, 5, 5, sentinel),
+                "places a sentinel pixel outside the next update region");
+    ok &= check(InvalidateRect(host.hwnd, &partial_update, FALSE) != FALSE,
+                "invalidates only a small rectangle over the trailing button");
+    UpdateWindow(host.hwnd);
+    ok &= check(host.paint_region_valid &&
+                host.last_paint_rect.x == partial_update.left &&
+                host.last_paint_rect.y == partial_update.top &&
+                host.last_paint_rect.width ==
+                    partial_update.right - partial_update.left &&
+                host.last_paint_rect.height ==
+                    partial_update.bottom - partial_update.top,
+                "WM_PAINT reports the bounded Win32 update rectangle");
+    ok &= check(pixel_matches(host.hwnd, 5, 5, sentinel,
+                              "OUTSIDE_UPDATE_SENTINEL"),
+                "Cairo clipping preserves pixels outside the update rectangle");
+    ok &= check(pixel_matches(host.hwnd, partial_update.left + 2,
+                              partial_update.top + 2, RGB(40,160,80),
+                              "PARTIAL_UPDATE_BUTTON_PIXEL"),
+                "Cairo redraw updates the requested portion of the button");
 
     SendMessageW(host.hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(35,35));
     ok &= check(host.last_pointer.target == &button_a &&
