@@ -146,3 +146,27 @@ Next, compare the exact pinned archive package metadata and installed file lists
 The workflow now performs a read-only inspection of every pinned archive package matching `darling-cli-devenv*.deb` in both the Ubuntu and WSL2 paths before installing the existing minimal runtime closure. It records each candidate package's Debian metadata and searches its file list for executable/tool entries named `swift`, `swiftc`, `swift-driver`, `swift-frontend`, or `xcrun`.
 
 This inspection does not install the candidate packages or change the existing Darling runtime package set. Its purpose is to establish whether the pinned release actually ships the expected developer tools before any package-selection change is considered. The new inspection has been committed, but its output is not yet validated by a subsequent CI run.
+
+## Package-boundary conclusion (2026-12-04)
+
+The pinned Darling release archive inspected by CI #63 contains these package names at version `0.1.20260609~noble`:
+
+`darling-cli-devenv-gui-common`, `darling-cli-devenv-gui-stubs-common`, `darling-cli-extra`, `darling-cli-gui-common`, `darling-cli-python2-common`, `darling-cli`, `darling-core`, `darling-extra`, `darling-ffi`, `darling-gui-stubs`, `darling-gui`, `darling-iokitd`, `darling-iosurface`, `darling-jsc-webkit-common`, `darling-jsc`, `darling-perl`, `darling-pyobjc`, `darling-python2`, `darling-ruby`, and `darling-system`.
+
+The read-only file-list inspection of both `darling-cli-devenv-gui-common` and `darling-cli-devenv-gui-stubs-common` found no entries matching `swift`, `swiftc`, `swift-driver`, `swift-frontend`, or `xcrun` in either host environment. The package metadata shows that the stubs package depends on the common package. The existing runtime install still uses the five-package minimal CLI closure; it does not install these two developer-environment GUI packages.
+
+Darling's build documentation describes `cli_dev` as a **CMake build component**, not as a single Debian package name. It includes `cli`, the Python/Ruby/Perl runtimes, and selected GUI-related targets needed by some Xcode command-line tools. The pinned archive's package names do not provide a one-to-one `cli_dev` package mapping in the evidence collected so far. Therefore, do not infer that installing `darling-cli-devenv-gui-common`, `darling-cli-extra`, or the language-runtime packages is equivalent to building/installing the full `cli_dev` component.
+
+Darling's official software-installation guide says command-line developer tools such as Clang and LLDB can be installed by installing Xcode or Apple's standalone Command Line Tools, and explicitly notes Apple's EULA applies to both. No Apple software was downloaded or installed in this project. This is a separate possible environment path, not evidence that the pinned Darling release contains Apple's compiler.
+
+Darling's official known-nonfunctional-software page currently lists the Xcode GUI among applications that do not work. Accordingly, the project must keep the GUI milestone blocked as an unsupported known limitation rather than imply that a successful CLI fixture advances Xcode IDE launch.
+
+Sources:
+- Darling build components: https://docs.darlinghq.org/build-instructions.html
+- Darling software installation and developer tools: https://docs.darlinghq.org/installing-software.html
+- Darling known non-functional software: https://docs.darlinghq.org/known-nonfunctional-software.html
+- CI #63 package inventory and file-list observations: https://github.com/actions/runs/47244785742
+
+## Next bounded experiment
+
+Do not expand the installed package closure based only on package names. The next safe experiment is to record package metadata and file-list matches for the remaining CLI-related packages already present in the pinned archive (`darling-cli`, `darling-cli-gui-common`, `darling-cli-python2-common`, `darling-perl`, `darling-python2`, `darling-ruby`, and `darling-cli-extra`) without installing them. This will determine whether any of those archive packages actually contains a Swift compiler payload or whether the current release archive provides no such payload. Keep Apple's separately licensed developer tools out of automated CI.
