@@ -125,7 +125,7 @@ jobs:
             dpkg-deb -f "$deb" Version Depends
             matches=$(dpkg-deb --contents "$deb" | grep -Ei '(^|/)(swiftc|swift-driver|swift-frontend|swift|xcrun)([./-]|$)' || true)
             if [ -n "$matches" ]; then
-              printf '%s\\n' "$matches"
+              printf '%s\n' "$matches"
             else
               echo "NO_SWIFT_COMPILER_OR_XCRUN_ENTRIES_MATCHED"
             fi
@@ -364,7 +364,7 @@ jobs:
             dpkg-deb -f "$deb" Version Depends
             matches=$(dpkg-deb --contents "$deb" | grep -Ei '(^|/)(swiftc|swift-driver|swift-frontend|swift|xcrun)([./-]|$)' || true)
             if [ -n "$matches" ]; then
-              printf '%s\\n' "$matches"
+              printf '%s\n' "$matches"
             else
               echo "NO_SWIFT_COMPILER_OR_XCRUN_ENTRIES_MATCHED"
             fi
