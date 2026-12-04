@@ -8,6 +8,8 @@ on:
       - "src/**"
       - "scripts/**"
       - "docs/architecture/xb7-host-toolchain-inventory.md"
+      - "docs/architecture/xb7-darwin-link-probe.md"
+      - "docs/architecture/xb7-apple-sdk-inventory.md"
       - "tests/**/*.py"
       - "docs/architecture/xb6-bundle-inventory.md"
       - "docs/architecture/xb7-darling-wsl2-probe.md"
@@ -116,6 +118,39 @@ jobs:
         with:
           name: xb7-host-darwin-link-ubuntu
           path: build/xb7/darwin-link-ubuntu.json
+          if-no-files-found: error
+          retention-days: 14
+
+  apple-sdk-inventory-windows:
+    name: Inventory configured Apple SDK candidates on Windows
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect bounded Apple SDK locations without installing tools
+        shell: pwsh
+        run: |
+          python scripts/inventory_apple_sdks.py --output build/xb7/apple-sdk-windows.json
+          if ($LASTEXITCODE -ne 0) { throw "Apple SDK inventory harness failed: $LASTEXITCODE" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb7-apple-sdk-inventory-windows
+          path: build/xb7/apple-sdk-windows.json
+          if-no-files-found: error
+          retention-days: 14
+
+  apple-sdk-inventory-ubuntu:
+    name: Inventory configured Apple SDK candidates on Ubuntu
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect bounded Apple SDK locations without installing tools
+        run: python3 scripts/inventory_apple_sdks.py --output build/xb7/apple-sdk-ubuntu.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb7-apple-sdk-inventory-ubuntu
+          path: build/xb7/apple-sdk-ubuntu.json
           if-no-files-found: error
           retention-days: 14
 
