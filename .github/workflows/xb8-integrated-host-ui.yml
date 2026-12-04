@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   integrated-host-ui:
-    name: Two-window Win32 and Cairo integration
+    name: Win32 and Cairo host integration
     runs-on: windows-latest
     defaults:
       run:
@@ -45,25 +45,32 @@ jobs:
       - name: Inspect host graphics dependencies
         run: |
           set -euo pipefail
-          printf 'Host: %s\n' "$(uname -a)"
-          printf 'Cairo: %s\n' "$(pkg-config --modversion cairo)"
+          printf 'Host: %s\\n' "$(uname -a)"
+          printf 'Cairo: %s\\n' "$(pkg-config --modversion cairo)"
           grep -E '^#define CAIRO_HAS_WIN32_SURFACE 1' /ucrt64/include/cairo/cairo-features.h
 
-      - name: Compile integrated host UI probe
+      - name: Compile and run two-window host integration
         run: |
           set -euo pipefail
           mkdir -p build/xb8/host-ui
-          gcc -std=c11 -Wall -Wextra -Werror \
-            tests/xb8/integrated_win32_cairo_host_probe.c \
-            -o build/xb8/host-ui/integrated_win32_cairo_host_probe.exe \
-            $(pkg-config --cflags --libs cairo) \
+          gcc -std=c11 -Wall -Wextra -Werror \\
+            tests/xb8/integrated_win32_cairo_host_probe.c \\
+            -o build/xb8/host-ui/integrated_win32_cairo_host_probe.exe \\
+            $(pkg-config --cflags --libs cairo) \\
             -lgdi32 -luser32
+          ./build/xb8/host-ui/integrated_win32_cairo_host_probe.exe | tee build/xb8/host-ui/integrated.log
+          grep -F "XB8_HOST_UI_INTEGRATION_OK" build/xb8/host-ui/integrated.log
 
-      - name: Run integrated host UI probe
+      - name: Compile and run logical view tree integration
         run: |
           set -euo pipefail
-          ./build/xb8/host-ui/integrated_win32_cairo_host_probe.exe | tee build/xb8/host-ui/probe.log
-          grep -F "XB8_HOST_UI_INTEGRATION_OK" build/xb8/host-ui/probe.log
+          gcc -std=c11 -Wall -Wextra -Werror \\
+            tests/xb8/logical_view_tree_host_integration_probe.c \\
+            -o build/xb8/host-ui/logical_view_tree_host_integration_probe.exe \\
+            $(pkg-config --cflags --libs cairo) \\
+            -lgdi32 -luser32
+          ./build/xb8/host-ui/logical_view_tree_host_integration_probe.exe | tee build/xb8/host-ui/logical-tree.log
+          grep -F "XB8_LOGICAL_VIEW_TREE_HOST_OK" build/xb8/host-ui/logical-tree.log
 
       - name: Upload integrated host UI evidence
         if: always()
