@@ -130,6 +130,8 @@ jobs:
               echo "NO_SWIFT_COMPILER_OR_XCRUN_ENTRIES_MATCHED"
             fi
           done < <(find darling-debs -type f \( -name 'darling-cli*.deb' -o -name 'darling-perl*.deb' -o -name 'darling-python2*.deb' -o -name 'darling-ruby*.deb' \) -print0 | sort -z)
+          echo "=== Read-only compiler, linker, and SDK payload inventory ==="
+          python3 scripts/inspect_darling_toolchain_packages.py --archive-dir darling-debs
           echo "=== Available packages in the pinned Darling release ==="
           while IFS= read -r -d '' deb; do
             package_name=$(dpkg-deb -f "$deb" Package)
@@ -369,6 +371,8 @@ jobs:
               echo "NO_SWIFT_COMPILER_OR_XCRUN_ENTRIES_MATCHED"
             fi
           done < <(find /tmp/darling-debs -type f \( -name 'darling-cli*.deb' -o -name 'darling-perl*.deb' -o -name 'darling-python2*.deb' -o -name 'darling-ruby*.deb' \) -print0 | sort -z)
+          echo "=== Read-only compiler, linker, and SDK payload inventory ==="
+          python3 "$REPO_PATH/scripts/inspect_darling_toolchain_packages.py" --archive-dir /tmp/darling-debs --output "$REPO_PATH/wsl2-experiment/darling-package-toolchain-inventory.json"
           package_names=(darling-core darling-system darling-cli darling-cli-gui-common darling-cli-python2-common)
           package_files=()
           for package in "${package_names[@]}"; do
