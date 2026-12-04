@@ -45,3 +45,26 @@ The CI workflow must pass compilation, execution, and the explicit success-marke
 ## Next experiments
 
 After the integrated host path passes, extend it in separate steps: connect the existing project-owned logical view tree to hit testing and invalidation; add explicit event propagation and focus traversal; then test resizing and repaint ordering. Keep each host primitive and project-defined policy separate from any claim of AppKit equivalence.
+
+
+## CI result — run #47262935206 (2026-12-04)
+
+Run: https://github.com/actions/runs/47262935206
+
+The dedicated Windows integration job completed successfully. The runner used Cairo 1.18.6 with `CAIRO_HAS_WIN32_SURFACE=1`. The log confirms:
+
+- Both top-level HWNDs were created and visible.
+- Cairo completed `WM_PAINT` on both windows.
+- All four client-area pixel readbacks matched the expected window-specific background and logical-child colors.
+- Focus moved from the first window to the second; the first window observed focus loss.
+- The deterministic mouse messages reached the intended window and only the in-bounds logical-child point was accepted.
+- Both windows closed and were destroyed.
+- The executable emitted `XB8_HOST_UI_INTEGRATION_OK`.
+
+The same PR-head Python workflow [#47262948603](https://github.com/actions/runs/47262948603) completed all 11 jobs successfully and ran 128 tests (`OK`). Other independent project workflows triggered on the same commit are tracked separately.
+
+### Conclusion
+
+This is the first combined host-side observation in this stage: two visible Win32 windows, Cairo drawing through each window's paint DC, deterministic logical hit testing, focus transfer, and window teardown all worked together in the tested GitHub Windows runner.
+
+It remains evidence only for this small Win32/Cairo host prototype. It does not establish AppKit, NSView, NSResponder, CoreGraphics, interactive physical input, or Xcode compatibility.
