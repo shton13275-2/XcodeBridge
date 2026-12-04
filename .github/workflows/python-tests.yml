@@ -7,7 +7,7 @@ on:
     paths:
       - "src/**"
       - "scripts/**"
-      - "docs/architecture/xb7-host-toolchain-inventory.md"
+      - "docs/architecture/xb7-host-toolchain-inventory.md"\n      - "docs/architecture/xb7-darwin-link-probe.md"\n      - "docs/architecture/xb7-apple-sdk-inventory.md"
       - "tests/**/*.py"
       - "docs/architecture/xb6-bundle-inventory.md"
       - "docs/architecture/xb7-darling-wsl2-probe.md"
