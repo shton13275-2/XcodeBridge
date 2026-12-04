@@ -61,6 +61,20 @@ class DarlingToolchainProbeTests(unittest.TestCase):
         result = parse_observation(output)
         self.assertEqual(result["status"], "swiftc_compile_failed")
 
+
+    def test_swift_run_requires_success_token(self):
+        output = "".join(
+            f"XCODEBRIDGE_TOOLCHAIN|tool|{tool}|"
+            f"{'/usr/bin/swiftc' if tool == 'swiftc' else 'MISSING'}\\n"
+            for tool in TOOLS
+        )
+        output += (
+            "XCODEBRIDGE_TOOLCHAIN|swiftc_compile_exit|0\\n"
+            "XCODEBRIDGE_TOOLCHAIN|swiftc_run_exit|0\\n"
+        )
+        result = parse_observation(output)
+        self.assertEqual(result["status"], "swiftc_output_unconfirmed")
+
     def test_timeout_preserves_partial_tool_inventory(self):
         output = "".join(
             f"XCODEBRIDGE_TOOLCHAIN|tool|{tool}|MISSING\n"
