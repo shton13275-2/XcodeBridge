@@ -1,5 +1,8 @@
 import subprocess
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from unittest.mock import patch
 
 from scripts.probe_darling_toolchain import (
     TOOLS,
@@ -7,6 +10,7 @@ from scripts.probe_darling_toolchain import (
     parse_observation,
     run_probe,
 )
+from scripts import probe_darling_toolchain
 
 
 class DarlingToolchainProbeTests(unittest.TestCase):
@@ -22,6 +26,7 @@ class DarlingToolchainProbeTests(unittest.TestCase):
         self.assertIn('swiftc_target="$developer_dir/usr/bin/swiftc"', script)
         self.assertIn('readlink "$swiftc_path"', script)
         self.assertNotIn("xcrun --find swiftc", script)
+        self.assertNotIn("xcrun_find_swiftc_begin", script)
         self.assertNotIn("xcrun --version", script)
 
     def test_missing_swiftc_is_reported_not_claimed_as_success(self):
@@ -109,6 +114,18 @@ class DarlingToolchainProbeTests(unittest.TestCase):
         self.assertEqual(result["status"], "swiftc_toolchain_missing")
         self.assertFalse(result["swiftc_target_exists"])
         self.assertIn("swiftc_target_exists=no", result["swiftc_target_diagnostics"])
+
+    def test_missing_selected_toolchain_is_an_informational_ci_result(self):
+        with (
+            patch.object(probe_darling_toolchain.shutil, "which", return_value="/usr/bin/darling"),
+            patch.object(
+                probe_darling_toolchain,
+                "run_probe",
+                return_value={"status": "swiftc_toolchain_missing"},
+            ),
+            redirect_stdout(StringIO()),
+        ):
+            self.assertEqual(probe_darling_toolchain.main([]), 0)
 
     def test_swift_run_requires_success_token(self):
         output = "".join(
