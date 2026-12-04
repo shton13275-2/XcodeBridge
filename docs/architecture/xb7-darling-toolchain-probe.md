@@ -43,7 +43,8 @@ Therefore, the presence or absence of `xcodebuild` must not be conflated with th
 ## Result interpretation
 
 - `swiftc_compile_and_run_passed`: the discovered Swift compiler compiled and executed this minimal Swift source in the tested Darling environment.
-- `swiftc_not_installed`: the tool inventory completed but `swiftc` was not present in the installed package environment.
+- `swiftc_not_installed`: the tool inventory completed but the `swiftc` command entry point was not present.
+- `swiftc_toolchain_missing`: the command entry point exists, but the selected developer directory does not contain its expected `usr/bin/swiftc` target.
 - `swiftc_compile_failed` / `swiftc_run_failed`: the compiler was present but the corresponding operation failed.
 - `incomplete`: the command timed out or did not emit the complete inventory markers; partial output is retained.
 - `darling_start_failed`: the host could not start the Darling command.
@@ -53,7 +54,7 @@ A successful Swift fixture does not establish compatibility with SwiftUI, Combin
 
 ## Next decision
 
-Inspect both uploaded toolchain observations before selecting a follow-up. If `swiftc` is missing, investigate whether the pinned release offers a documented developer CLI package closure and whether it can be installed without pulling in the full GUI stack. Do not download or install Apple developer packages automatically as part of this probe. If `swiftc` is present and the minimal fixture passes, add separate tests for Foundation and other framework initialization only after their prerequisites and licensing constraints are understood.
+Inspect both uploaded toolchain observations before selecting a follow-up. If the selected `swiftc` target is missing, compare the recorded release package inventory with Darling's documented `cli_dev` component and Apple's Command Line Tools installation path. Do not assume that the Darling `cli_dev` component itself supplies Apple's Swift compiler, and do not install Apple's developer packages automatically. Do not download or install Apple developer packages automatically as part of this probe. If `swiftc` is present and the minimal fixture passes, add separate tests for Foundation and other framework initialization only after their prerequisites and licensing constraints are understood.
 
 
 ## First CI observation (2026-12-04)
@@ -75,6 +76,14 @@ The probe now records a read-only inspection of the discovered `swiftc` path: sy
 
 The parser now distinguishes `swiftc_launch_failed` from `swiftc_compile_failed`. The former means Darling failed to start the discovered executable; the latter is reserved for a launched compiler that returns a nonzero compile result. Both remain failing outcomes, and neither can be reported as a Swift pass.
 
+### Selected developer-toolchain check
+
+The completed follow-up run exposed an important detail: `command -v swiftc` resolves to `/usr/bin/swiftc`, but that file is only the command entry point. Its output shows it delegates to `xcrun swiftc`, which then attempts to execute `/Library/Developer/DarlingCLT/usr/bin/swiftc`. The CI log confirms that this invocation fails before compilation. The earlier diagnostics inspected `/usr/bin/swiftc` but did not inspect the selected developer-directory target, so they did not establish whether the actual compiler was installed.
+
+The probe now inspects the exact target under the directory returned by `xcode-select --print-path`, records whether it exists, and reports `swiftc_toolchain_missing` when it does not. The invalid `xcrun --find swiftc` check was removed: in this Darling environment, the observed `xcrun` shim treated `--find` as a tool name rather than performing Apple's documented lookup operation.
+
+The workflow also records the package names and versions present in the pinned Darling release archive before installing the existing minimal package closure. This will establish whether the release provides a separate developer CLI package that can be tested without guessing its package name or installing it blindly.
+
 The CI failure is therefore caused by the Swift tool invocation failing after successful command discovery, not by the Mach-O fixture or WSL2 boot test. A command path returned by `command -v` is not proof that the underlying compiler executable can launch.
 
 ### Follow-up
@@ -84,3 +93,12 @@ Run the updated probe and inspect both Ubuntu and WSL2 artifacts. Use the path d
 ## Evidence boundary
 
 This stage inventories tools in the exact pinned Darling package environment used by CI. It does not claim that an actual Xcode.app or Apple's Command Line Tools package has been installed.
+
+
+## Follow-up run (2026-12-04)
+
+Run: https://github.com/actions/runs/47235545632
+
+Both Ubuntu-hosted Darling and WSL2-hosted Darling reproduced `swiftc_launch_failed`. The Mach-O fixture itself passed in the Ubuntu-hosted Darling job, while the WSL2 job failed its overall script after the toolchain probe returned exit code 1. The selected developer directory reported by `xcode-select` is `/Library/Developer/DarlingCLT/`. The `/usr/bin/swiftc` entry point exists and is executable, but the failure output shows an attempted launch of `/Library/Developer/DarlingCLT/usr/bin/swiftc`. The prior probe did not inspect that exact target, so the missing-target explanation remains to be confirmed by the new diagnostic.
+
+The same logs show that `xcrun --find swiftc` is not a valid diagnostic for the currently installed Darling `xcrun` shim: it attempted to launch a path ending in `/--find`. This check has been removed rather than treated as evidence about compiler availability.
