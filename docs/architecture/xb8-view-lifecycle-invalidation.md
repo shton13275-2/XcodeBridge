@@ -26,4 +26,16 @@ This validates only the simple project-owned tree representation and explicit Wi
 
 ## Validation
 
-Pending CI execution for this change. No pass is claimed until the Windows/Cairo job, companion workflows, logs, and artifact are inspected.
+Windows/Cairo workflow [#47283170593](https://github.com/actions/runs/47283170593) completed successfully on commit `cdd32bcb788e605f24e3091e5e7fe2f50ada8ca4`.
+
+Observed results:
+
+- `XB8_VIEW_LIFECYCLE_INVALIDATION_OK` emitted.
+- Visible child pixel: `0x2850C8`; hidden and detached child positions returned to parent pixel `0x50463C`.
+- After movement, old position read `0x50463C` and new position read `0x2850C8`.
+- Hit testing followed hide/show, detach/reattach, and movement transitions.
+- Outside-update sentinel remained `0x030201`.
+- Existing two-window, logical-tree/layout/partial-redraw, and z-order/parent-clipping probes also passed in the same job.
+- Evidence artifact: [xb8-integrated-win32-cairo-host-ui](https://github.com/actions/runs/47283170593/artifacts/15816414469), artifact ID `15816414469`, 64,712 bytes, expires 2026-12-18.
+
+The workflow job completed with success. This result applies to this exact commit and the Windows 2025 runner; it does not establish native Apple framework compatibility.
