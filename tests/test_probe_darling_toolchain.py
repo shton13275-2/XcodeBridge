@@ -160,17 +160,17 @@ class DarlingToolchainProbeTests(unittest.TestCase):
     def test_clang_missing_selected_target_is_reported_as_unavailable(self):
         output = "".join(
             f"XCODEBRIDGE_TOOLCHAIN|tool|{tool}|"
-            f"{'/usr/bin/clang' if tool == 'clang' else 'MISSING'}\\n"
+            f"{'/usr/bin/clang' if tool == 'clang' else 'MISSING'}\n"
             for tool in TOOLS
         )
         output += (
-            "XCODEBRIDGE_TOOLCHAIN|clang_path_diagnostics_begin\\n"
-            "clang_target_exists=no\\n"
-            "XCODEBRIDGE_TOOLCHAIN|clang_path_diagnostics_end\\n"
-            "XCODEBRIDGE_TOOLCHAIN|clang_version_begin\\n"
-            "Failed to execute program /Library/Developer/DarlingCLT/usr/bin/clang\\n"
-            "XCODEBRIDGE_TOOLCHAIN|clang_version_end\\n"
-            "XCODEBRIDGE_TOOLCHAIN|clang_compile_exit|1\\n"
+            "XCODEBRIDGE_TOOLCHAIN|clang_path_diagnostics_begin\n"
+            "clang_target_exists=no\n"
+            "XCODEBRIDGE_TOOLCHAIN|clang_path_diagnostics_end\n"
+            "XCODEBRIDGE_TOOLCHAIN|clang_version_begin\n"
+            "Failed to execute program /Library/Developer/DarlingCLT/usr/bin/clang\n"
+            "XCODEBRIDGE_TOOLCHAIN|clang_version_end\n"
+            "XCODEBRIDGE_TOOLCHAIN|clang_compile_exit|1\n"
         )
         result = parse_observation(output)
         self.assertEqual(result["clang_status"], "clang_toolchain_missing")
@@ -180,19 +180,19 @@ class DarlingToolchainProbeTests(unittest.TestCase):
     def test_clang_compile_and_execution_requires_zero_exit_codes_and_token(self):
         output = "".join(
             f"XCODEBRIDGE_TOOLCHAIN|tool|{tool}|"
-            f"{'/usr/bin/clang' if tool == 'clang' else 'MISSING'}\\n"
+            f"{'/usr/bin/clang' if tool == 'clang' else 'MISSING'}\n"
             for tool in TOOLS
         )
         output += (
-            "XCODEBRIDGE_TOOLCHAIN|clang_path_diagnostics_begin\\n"
-            "clang_target_exists=yes\\n"
-            "XCODEBRIDGE_TOOLCHAIN|clang_path_diagnostics_end\\n"
-            "XCODEBRIDGE_TOOLCHAIN|clang_version_begin\\n"
-            "clang version test\\n"
-            "XCODEBRIDGE_TOOLCHAIN|clang_version_end\\n"
-            "XCODEBRIDGE_TOOLCHAIN|clang_compile_exit|0\\n"
-            "XCODEBRIDGE_CLANG_EXECUTION_OK\\n"
-            "XCODEBRIDGE_TOOLCHAIN|clang_run_exit|0\\n"
+            "XCODEBRIDGE_TOOLCHAIN|clang_path_diagnostics_begin\n"
+            "clang_target_exists=yes\n"
+            "XCODEBRIDGE_TOOLCHAIN|clang_path_diagnostics_end\n"
+            "XCODEBRIDGE_TOOLCHAIN|clang_version_begin\n"
+            "clang version test\n"
+            "XCODEBRIDGE_TOOLCHAIN|clang_version_end\n"
+            "XCODEBRIDGE_TOOLCHAIN|clang_compile_exit|0\n"
+            "XCODEBRIDGE_CLANG_EXECUTION_OK\n"
+            "XCODEBRIDGE_TOOLCHAIN|clang_run_exit|0\n"
         )
         result = parse_observation(output)
         self.assertEqual(result["clang_status"], "clang_compile_and_run_passed")
@@ -204,14 +204,14 @@ class DarlingToolchainProbeTests(unittest.TestCase):
     def test_clang_compile_failure_is_not_a_pass(self):
         output = "".join(
             f"XCODEBRIDGE_TOOLCHAIN|tool|{tool}|"
-            f"{'/usr/bin/clang' if tool == 'clang' else 'MISSING'}\\n"
+            f"{'/usr/bin/clang' if tool == 'clang' else 'MISSING'}\n"
             for tool in TOOLS
         )
         output += (
-            "XCODEBRIDGE_TOOLCHAIN|clang_path_diagnostics_begin\\n"
-            "clang_target_exists=yes\\n"
-            "XCODEBRIDGE_TOOLCHAIN|clang_path_diagnostics_end\\n"
-            "XCODEBRIDGE_TOOLCHAIN|clang_compile_exit|1\\n"
+            "XCODEBRIDGE_TOOLCHAIN|clang_path_diagnostics_begin\n"
+            "clang_target_exists=yes\n"
+            "XCODEBRIDGE_TOOLCHAIN|clang_path_diagnostics_end\n"
+            "XCODEBRIDGE_TOOLCHAIN|clang_compile_exit|1\n"
         )
         result = parse_observation(output)
         self.assertEqual(result["clang_status"], "clang_compile_failed")
