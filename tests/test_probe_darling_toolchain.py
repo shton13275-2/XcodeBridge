@@ -65,12 +65,12 @@ class DarlingToolchainProbeTests(unittest.TestCase):
     def test_swift_run_requires_success_token(self):
         output = "".join(
             f"XCODEBRIDGE_TOOLCHAIN|tool|{tool}|"
-            f"{'/usr/bin/swiftc' if tool == 'swiftc' else 'MISSING'}\\n"
+            f"{'/usr/bin/swiftc' if tool == 'swiftc' else 'MISSING'}\n"
             for tool in TOOLS
         )
         output += (
-            "XCODEBRIDGE_TOOLCHAIN|swiftc_compile_exit|0\\n"
-            "XCODEBRIDGE_TOOLCHAIN|swiftc_run_exit|0\\n"
+            "XCODEBRIDGE_TOOLCHAIN|swiftc_compile_exit|0\n"
+            "XCODEBRIDGE_TOOLCHAIN|swiftc_run_exit|0\n"
         )
         result = parse_observation(output)
         self.assertEqual(result["status"], "swiftc_output_unconfirmed")
