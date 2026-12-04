@@ -50,7 +50,7 @@ def _run_version(path: str, args: list[str], runner: Callable = subprocess.run) 
             timeout=8,
             check=False,
         )
-        output = "\\n".join(part for part in (result.stdout, result.stderr) if part).strip()
+        output = "\n".join(part for part in (result.stdout, result.stderr) if part).strip()
         return {
             "exit_code": result.returncode,
             "output": output[:4000],
@@ -145,7 +145,7 @@ def main() -> int:
     parser.add_argument("--output", type=Path, help="Write the JSON report to this path")
     args = parser.parse_args()
     report = inventory_host()
-    rendered = json.dumps(report, indent=2, sort_keys=True) + "\\n"
+    rendered = json.dumps(report, indent=2, sort_keys=True) + "\n"
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(rendered, encoding="utf-8")
