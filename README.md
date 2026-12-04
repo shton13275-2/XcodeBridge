@@ -47,6 +47,8 @@ Workflow path filters, per-PR concurrency cancellation, and stage-specific valid
 
 - XB8-6: add a Win32/Cairo probe for child visibility toggles, detach/reattach, movement, old/new region invalidation, hit-test consistency, and preservation of an outside sentinel. Windows/Cairo CI [#47283170593](https://github.com/actions/runs/47283170593) passed and emitted `XB8_VIEW_LIFECYCLE_INVALIDATION_OK`; pixel readback confirmed child visibility, detach/reattach, movement, and preservation of the outside sentinel (`0x030201`). Evidence artifact: [xb8-integrated-win32-cairo-host-ui](https://github.com/actions/runs/47283170593/artifacts/15816414469). This is a bounded Win32/Cairo test, not AppKit/Core Animation/CoreGraphics or Xcode compatibility. See `docs/architecture/xb8-view-lifecycle-invalidation.md`.
 
+- XB8-7 (in progress): test that hidden or detached views and their descendants lose host-held keyboard focus and pointer capture, cannot receive stale input, and do not silently regain those references after reattachment. Validation is pending. See `docs/architecture/xb8-focus-capture-lifecycle.md`.
+
 ## Explicit non-claims
 
 No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/CoreFoundation binary compatibility, CoreGraphics API/ABI compatibility, Darwin service compatibility, full dyld compatibility, Xcode IDE launch, or complete Xcode build workflow has been demonstrated. The host-independent view and event models are project-defined models, not reproductions of AppKit semantics.
