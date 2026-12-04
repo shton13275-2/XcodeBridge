@@ -43,12 +43,12 @@ if command -v swiftc >/dev/null 2>&1; then
     if [ -x "$swiftc_path" ]; then echo 'executable=yes'; else echo 'executable=no'; fi
     printf '%s\n' '--- neighboring Swift tools ---'
     swift_bin_dir=$(dirname "$swiftc_path")
-    find "$swift_bin_dir" -maxdepth 1 \\( -name '*swift*' -o -name 'clang*' \\) -print 2>&1 | sort
+    find "$swift_bin_dir" -maxdepth 1 \( -name '*swift*' -o -name 'clang*' \) -print 2>&1 | sort
     printf '%s\n' '--- toolchain directory candidates ---'
     for candidate in /Library/Developer/DarlingCLT/usr/bin /Library/Developer/Toolchains /usr/lib/swift; do
         if [ -d "$candidate" ]; then
             ls -ld "$candidate"
-            find "$candidate" -maxdepth 2 -type f \\( -name 'swift-frontend' -o -name 'swift-driver' -o -name 'swiftc' \\) -print 2>&1 | head -80
+            find "$candidate" -maxdepth 2 -type f \( -name 'swift-frontend' -o -name 'swift-driver' -o -name 'swiftc' \) -print 2>&1 | head -80
         else
             printf 'missing_directory=%s\n' "$candidate"
         fi
