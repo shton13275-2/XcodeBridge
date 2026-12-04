@@ -24,6 +24,10 @@ VERSION_ARGS = {
     "ld": ["--version"],
     "ld.lld": ["--version"],
     "lld": ["--version"],
+    "ld64": ["-v"],
+    "ld64.lld": ["--version"],
+    "ld64.exe": ["-v"],
+    "ld64.lld.exe": ["--version"],
     "cl": ["/Bv"],
 }
 COMMANDS = tuple(VERSION_ARGS)
@@ -113,7 +117,7 @@ def inventory_host(
         })
 
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "host": {
             "system": current_system,
             "release": platform.release(),
