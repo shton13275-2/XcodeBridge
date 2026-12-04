@@ -26,6 +26,7 @@ Workflow path filters, per-PR concurrency cancellation, and stage-specific valid
 - XB7-4 first CI observation: the Mach-O fixture passes on Ubuntu and WSL2, but the discovered DarlingCLT `swiftc` shim cannot launch `/Library/Developer/DarlingCLT/usr/bin/swiftc`; no Swift compile/run success has been demonstrated. `xcodebuild` also reports that a full Xcode installation is required. See `docs/architecture/xb7-darling-toolchain-probe.md` and run [47233519177](https://github.com/shton13275-2/XcodeBridge/actions/runs/47233519177).
 - XB7-4 diagnostic correction: distinguish `swiftc_launch_failed` from a compiler-reported source/build failure, capture read-only details about the discovered compiler path and neighboring tools, and remove unsupported `xcrun` option probes. Re-run both Darling environments before interpreting the root cause; no Swift compile/run success is claimed yet.
 - XB7-4 package investigation: CI #68 completed the expanded read-only scan of the pinned Darling archive in both Ubuntu and WSL2. `darling-cli` contains Mach-O command shims for `swift`, `swiftc`, and `xcrun` under `/usr/libexec/darling/usr/bin/`; the selected `DarlingCLT/usr/bin/swiftc` compiler target is absent. No `swift-driver` or `swift-frontend` payload was observed in the scanned CLI/runtime packages. The two `darling-cli-devenv-gui*` packages also contain no matching Swift tool entries. The Mach-O fixture passes, but Swift compilation remains unavailable; see the detailed run evidence below.
+- XB7-5: independently probe the `clang` command shim, selected developer-directory target, and a minimal C compile/run fixture inside both Ubuntu-hosted Darling and WSL2-hosted Darling. CI run [#47254889565](https://github.com/actions/runs/47254889565) completed successfully across all six jobs. Both environments report `clang_toolchain_missing`: `/usr/bin/clang` is a Mach-O command shim, while `/Library/Developer/DarlingCLT/usr/bin/clang` is absent. The C compile/run was not reached; no Clang compilation success is claimed. The separate Python and Windows API workflows also passed: [#47254889700](https://github.com/actions/runs/47254889700) and [#47254889746](https://github.com/actions/runs/47254889746).
 
 XB7-4 validation run [#58](https://github.com/shton13275-2/XcodeBridge/actions/runs/47241294430) completed successfully across all six jobs, including the Ubuntu and WSL2 Darling probes. Both environments report `swiftc_toolchain_missing`: `/usr/bin/swiftc` is a command shim, while the selected `/Library/Developer/DarlingCLT/usr/bin/swiftc` target is absent. The Mach-O fixture still passes; no Swift source was compiled or executed. The Python test workflow for the same commit also passed (run [#304](https://github.com/shton13275-2/XcodeBridge/actions/runs/47241294374)).
 
@@ -33,7 +34,7 @@ See docs/architecture/xb6-evidence-assessment.md, docs/architecture/xb7-native-l
 
 ## Next stage
 
-XB7-5 will independently test the Darling `clang` command path: inspect the selected compiler target, record its version output, and conditionally compile and execute a minimal C standard-library fixture in both Ubuntu-hosted Darling and WSL2-hosted Darling. This must remain separate from the already-passing Mach-O fixture, which was compiled on a macOS runner. Do not install additional packages or Apple developer tools as part of the probe. Keep `xcodebuild` and Xcode GUI availability separate from C compiler availability.
+XB7-6 will investigate whether the pinned Darling release contains any supported developer-toolchain payload beyond the command shims already identified, using read-only package metadata and file-list evidence first. Do not expand the installed package closure or download Apple developer tools based only on package names. If no compiler payload is present, record the limitation and evaluate a separately scoped host-toolchain/SDK boundary experiment. Keep `xcodebuild` and Xcode GUI availability separate from C compiler availability.
 
 ## Explicit non-claims
 
@@ -42,4 +43,19 @@ No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/
 
 XB7-4 now checks the actual `swiftc` target selected by `xcode-select`, rather than treating the presence of a `/usr/bin/swiftc` command shim as proof that the compiler is installed. See [the XB7-4 toolchain probe notes](docs/architecture/xb7-darling-toolchain-probe.md) for the current evidence and limitations.
 
-- XB7-4 expanded package scan correction: the first run exposed a Bash syntax error caused by doubled backslashes before the `find` grouping parentheses in the YAML literal blocks. Both Ubuntu and WSL2 scan commands have been corrected to use single backslashes. The corrected workflow is awaiting CI validation; no new package-content conclusion is claimed from the failed run.
+- XB7-4 expanded package scan correction: the first run exposed a Bash syntax error caused by doubled backslashes before the `find` grouping parentheses in the YAML literal blocks. Both Ubuntu and WSL2 scan commands were corrected and validated in CI #68. The resulting package inventory is documented in `docs/architecture/xb7-darling-toolchain-probe.md`.
+
+
+## XB7-5 validation result (2026-12-04)
+
+Run: https://github.com/actions/runs/47254889565
+
+All six jobs completed successfully, including the Ubuntu-hosted Darling and Windows-hosted WSL2 Darling jobs. In both environments:
+
+- `command -v clang` resolves to `/usr/bin/clang`, which is a 12,660-byte x86_64 Mach-O command shim.
+- `xcode-select --print-path` selects `/Library/Developer/DarlingCLT/`.
+- The selected target `/Library/Developer/DarlingCLT/usr/bin/clang` does not exist.
+- `clang --version` reports that Darling failed to execute that missing target.
+- The observation is `clang_toolchain_missing`; no C compile/run success token was produced, and the C compile/run test was not reached successfully.
+
+The separate Python test workflow [#47254889700](https://github.com/actions/runs/47254889700) and Windows API probe workflow [#47254889746](https://github.com/actions/runs/47254889746) also completed successfully. CI success validates the probe harness and surrounding checks; it does not mean Clang compiled C code. The existing Darwin Mach-O fixture still demonstrates execution of a prebuilt fixture only, not compilation inside Darling.

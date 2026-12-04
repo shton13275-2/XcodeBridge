@@ -25,6 +25,9 @@ class DarlingToolchainProbeTests(unittest.TestCase):
         self.assertIn("swiftc_target_diagnostics_begin", script)
         self.assertIn('swiftc_target="$developer_dir/usr/bin/swiftc"', script)
         self.assertIn('readlink "$swiftc_path"', script)
+        self.assertIn("clang_compile_exit", script)
+        self.assertIn("XCODEBRIDGE_CLANG_EXECUTION_OK", script)
+        self.assertIn('clang_target="$developer_dir/usr/bin/clang"', script)
         self.assertNotIn("xcrun --find swiftc", script)
         self.assertNotIn("xcrun_find_swiftc_begin", script)
         self.assertNotIn("xcrun --version", script)
@@ -154,6 +157,79 @@ class DarlingToolchainProbeTests(unittest.TestCase):
         self.assertFalse(result["discovery_complete"])
         self.assertEqual(result["status"], "incomplete")
 
+    def test_clang_missing_selected_target_is_reported_as_unavailable(self):
+        output = "".join(
+            f"XCODEBRIDGE_TOOLCHAIN|tool|{tool}|"
+            f"{'/usr/bin/clang' if tool == 'clang' else 'MISSING'}\n"
+            for tool in TOOLS
+        )
+        output += (
+            "XCODEBRIDGE_TOOLCHAIN|clang_path_diagnostics_begin\n"
+            "clang_target_exists=no\n"
+            "XCODEBRIDGE_TOOLCHAIN|clang_path_diagnostics_end\n"
+            "XCODEBRIDGE_TOOLCHAIN|clang_version_begin\n"
+            "Failed to execute program /Library/Developer/DarlingCLT/usr/bin/clang\n"
+            "XCODEBRIDGE_TOOLCHAIN|clang_version_end\n"
+            "XCODEBRIDGE_TOOLCHAIN|clang_compile_exit|1\n"
+        )
+        result = parse_observation(output)
+        self.assertEqual(result["clang_status"], "clang_toolchain_missing")
+        self.assertFalse(result["clang_target_exists"])
+        self.assertFalse(result["clang_success_token_seen"])
+
+    def test_clang_compile_and_execution_requires_zero_exit_codes_and_token(self):
+        output = "".join(
+            f"XCODEBRIDGE_TOOLCHAIN|tool|{tool}|"
+            f"{'/usr/bin/clang' if tool == 'clang' else 'MISSING'}\n"
+            for tool in TOOLS
+        )
+        output += (
+            "XCODEBRIDGE_TOOLCHAIN|clang_path_diagnostics_begin\n"
+            "clang_target_exists=yes\n"
+            "XCODEBRIDGE_TOOLCHAIN|clang_path_diagnostics_end\n"
+            "XCODEBRIDGE_TOOLCHAIN|clang_version_begin\n"
+            "clang version test\n"
+            "XCODEBRIDGE_TOOLCHAIN|clang_version_end\n"
+            "XCODEBRIDGE_TOOLCHAIN|clang_compile_exit|0\n"
+            "XCODEBRIDGE_CLANG_EXECUTION_OK\n"
+            "XCODEBRIDGE_TOOLCHAIN|clang_run_exit|0\n"
+        )
+        result = parse_observation(output)
+        self.assertEqual(result["clang_status"], "clang_compile_and_run_passed")
+        self.assertEqual(result["clang_compile_exit_code"], 0)
+        self.assertEqual(result["clang_run_exit_code"], 0)
+        self.assertTrue(result["clang_success_token_seen"])
+        self.assertIn("clang version test", result["clang_version"])
+
+    def test_clang_compile_failure_is_not_a_pass(self):
+        output = "".join(
+            f"XCODEBRIDGE_TOOLCHAIN|tool|{tool}|"
+            f"{'/usr/bin/clang' if tool == 'clang' else 'MISSING'}\n"
+            for tool in TOOLS
+        )
+        output += (
+            "XCODEBRIDGE_TOOLCHAIN|clang_path_diagnostics_begin\n"
+            "clang_target_exists=yes\n"
+            "XCODEBRIDGE_TOOLCHAIN|clang_path_diagnostics_end\n"
+            "XCODEBRIDGE_TOOLCHAIN|clang_compile_exit|1\n"
+        )
+        result = parse_observation(output)
+        self.assertEqual(result["clang_status"], "clang_compile_failed")
+
+    def test_clang_compile_failure_fails_ci_even_if_swift_toolchain_is_missing(self):
+        with (
+            patch.object(probe_darling_toolchain.shutil, "which", return_value="/usr/bin/darling"),
+            patch.object(
+                probe_darling_toolchain,
+                "run_probe",
+                return_value={
+                    "status": "swiftc_toolchain_missing",
+                    "clang_status": "clang_compile_failed",
+                },
+            ),
+            redirect_stdout(StringIO()),
+        ):
+            self.assertEqual(probe_darling_toolchain.main([]), 1)
 
 if __name__ == "__main__":
     unittest.main()

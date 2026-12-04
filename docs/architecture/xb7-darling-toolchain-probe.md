@@ -204,3 +204,55 @@ The pinned Darling release archive provides command-name shims, but the inspecte
 ### Next bounded probe: XB7-5
 
 Test `clang` independently rather than assuming its command shim works because the Mach-O fixture passed. The fixture used in XB7-3b was compiled on a macOS runner, not inside Darling. XB7-5 should inspect the selected Clang target and, only when launch prerequisites exist, compile and execute a tiny C program using the standard C library. Keep package installation unchanged and report command discovery, compiler launch, compilation, and execution as separate observations.
+
+## XB7-5: Darling Clang CLI compile/run probe
+
+### Purpose
+
+XB7-5 tests the `clang` command independently of the existing Mach-O fixture. That fixture is produced on a macOS GitHub runner and only demonstrates that the resulting Mach-O executable can run through Darling; it does not demonstrate that Darling itself can compile C source.
+
+### Probe behavior
+
+- Record the discovered `clang` command path.
+- Query the developer directory selected by `xcode-select` and check whether its `usr/bin/clang` target exists.
+- Record `clang --version` output.
+- If `clang` is discoverable, compile a tiny C program that includes `stdio.h` and prints `XCODEBRIDGE_CLANG_EXECUTION_OK`.
+- Execute the resulting program and record compile and run exit codes independently.
+- Record `clang_status` separately from the Swift `status`, so one tool's failure cannot be mistaken for the other tool's result.
+
+Possible Clang outcomes include `clang_not_installed`, `clang_toolchain_missing`, `clang_launch_failed`, `clang_compile_failed`, `clang_run_failed`, and `clang_compile_and_run_passed`. Missing selected compiler targets are informational observations; a discovered compiler that launches but fails compilation or execution is a probe failure.
+
+The probe does not install additional Darling packages, download Apple developer tools, or change the existing package closure. It runs in both the Ubuntu-hosted Darling job and the Windows-hosted WSL2 Darling job.
+
+### Evidence boundary
+
+A passing C fixture would demonstrate only this minimal C standard-library compile/run path in the exact pinned Darling environment. It would not establish Objective-C, AppKit, Foundation, Xcode SDK completeness, `xcodebuild`, signing, simulator tooling, Xcode GUI launch, or a complete Xcode build workflow.
+
+
+
+## XB7-5 validation result — CI run #47254889565 (2026-12-04)
+
+Run: https://github.com/actions/runs/47254889565
+
+All six jobs completed successfully, including the Ubuntu-hosted Darling and Windows-hosted WSL2 Darling jobs. The independent Python test workflow also passed (https://github.com/actions/runs/47254889700), as did the Windows API probe workflow (https://github.com/actions/runs/47254889746).
+
+Both Darling environments produced the same Clang observation:
+
+- `command -v clang` resolves to `/usr/bin/clang`.
+- The resolved file is a 12,660-byte x86_64 Mach-O executable. The probe identifies it as a command shim; its invocation output confirms that it delegates through the selected developer directory.
+- `xcode-select --print-path` selects `/Library/Developer/DarlingCLT/`.
+- The selected target `/Library/Developer/DarlingCLT/usr/bin/clang` does not exist.
+- `clang --version` reports `Failed to execute program /Library/Developer/DarlingCLT/usr/bin/clang`.
+- The structured result is `clang_toolchain_missing`; `clang_target_exists` is false and no Clang success token was observed.
+
+The probe's recorded compile exit code is 1, but because the selected target is already confirmed missing, this is not evidence of a compiler rejecting C source. The run did not reach a functioning compiler, and no C compilation or executable run was demonstrated. Do not describe the C source as having a compile error.
+
+The WSL2 Darling Mach-O fixture job itself completed successfully. This remains separate evidence: the fixture was built on a macOS runner and executed through Darling; it does not show that Clang or Swift compiled source inside Darling.
+
+### XB7-5 conclusion
+
+Under the exact pinned Darling release and package closure used by these CI jobs, both the Swift and Clang command names resolve to Mach-O command shims, but their selected developer-directory compiler targets are absent. Neither Swift nor C compilation has been demonstrated inside either tested Darling environment. This finding is bounded to the tested release archive and installation configuration; it is not a claim about every possible Darling build or a separately provisioned Apple developer toolchain.
+
+### Next investigation: XB7-6
+
+Before changing the package installation set, inspect the pinned archive's remaining CLI-related package metadata and file lists as read-only evidence. In particular, do not infer that a package named for a development environment supplies Apple's Clang or Swift compiler. Keep Apple's separately licensed developer tools out of automated CI and do not download or install them as part of this investigation. If the pinned archive contains no compiler payload, document that boundary and consider a separately scoped host-toolchain/SDK investigation rather than repeatedly invoking missing Darling shims.
