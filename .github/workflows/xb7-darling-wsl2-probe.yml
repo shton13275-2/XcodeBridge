@@ -6,6 +6,8 @@ on:
       - "tests/xb7/**"
       - "scripts/probe_darling.py"
       - "scripts/inspect_wsl2_host.py"
+      - "scripts/probe_darling_toolchain.py"
+      - "tests/test_probe_darling_toolchain.py"
       - "tests/test_probe_darling.py"
       - "docs/architecture/xb7-darling-wsl2-probe.md"
       - "README.md"
@@ -144,6 +146,8 @@ jobs:
         run: |
           set -o pipefail
           python3 scripts/probe_darling.py --macho ./fixture/darling-cli-probe | tee darling-runtime-observation.json
+      - name: Inventory developer tools and probe Swift CLI compilation
+        run: python3 scripts/probe_darling_toolchain.py --output darling-toolchain-observation.json
       - name: Collect Darling startup diagnostics
         if: always()
         run: |
@@ -177,6 +181,13 @@ jobs:
         with:
           name: xb7-darling-runtime-linux-observation
           path: darling-runtime-observation.json
+          if-no-files-found: warn
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb7-darling-toolchain-linux-observation
+          path: darling-toolchain-observation.json
           if-no-files-found: warn
           retention-days: 14
 
@@ -394,4 +405,4 @@ jobs:
         with:
           python-version: "3.11"
       - name: Run probe harness tests
-        run: python -m unittest discover -s tests -p 'test_probe_darling.py' -v
+        run: python -m unittest discover -s tests -p 'test_probe_darling*.py' -v
