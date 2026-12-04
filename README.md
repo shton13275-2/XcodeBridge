@@ -36,7 +36,7 @@ See docs/architecture/xb6-evidence-assessment.md, docs/architecture/xb7-native-l
 
 ## Next stage
 
-Next, test whether the discovered Windows and Ubuntu Clang compilers can emit a minimal x86_64 Darwin-target object without an Apple SDK. Inspect file type and architecture only; do not infer linkability or framework support. Host compilation must remain separate from in-Darling compilation. Do not download Apple's developer tools or SDKs. Keep host compilation, in-Darling compilation, `xcodebuild`, and Xcode GUI availability as separate claims.
+XB7-7 next probe: compile a minimal x86_64 Darwin-target C object with the preinstalled Windows and Ubuntu Clang compilers, without an Apple SDK. Verify Mach-O magic and CPU type only; do not infer linkability or framework support. See `docs/architecture/xb7-host-toolchain-inventory.md`. Host compilation must remain separate from in-Darling compilation. Do not download Apple's developer tools or SDKs. Keep host compilation, in-Darling compilation, `xcodebuild`, and Xcode GUI availability as separate claims.
 
 ## Explicit non-claims
 
