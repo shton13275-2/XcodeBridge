@@ -111,3 +111,31 @@ Run: https://github.com/shton13275-2/XcodeBridge/actions/runs/47237989454
 The diagnostics confirmed that `/usr/bin/swiftc` is a Mach-O command shim, while the selected target `/Library/Developer/DarlingCLT/usr/bin/swiftc` does not exist in the installed Darling prefix. Therefore no Swift source compilation was successfully performed. The probe recorded `swiftc_toolchain_missing`; this is an unsupported-toolchain finding, not a passing Swift test.
 
 The run also exposed two harness defects: the guest script still contained a stale `xcrun --find swiftc` block, and the probe's exit-code policy treated the confirmed missing selected target as a CI failure despite the documented informational behavior. Both are corrected in the current change. The WSL2 kernel boot, Darwin fixture build, and native Linux loader boundary completed successfully. The Darling runtime jobs reached the toolchain observation but reported failure because of the toolchain status exit code; the next run will verify that the harness records this unsupported state without failing the CI job.
+
+## Validation run #58 (2026-12-04)
+
+Run: https://github.com/shton13275-2/XcodeBridge/actions/runs/47241294430
+
+The run completed successfully across all six jobs. The separate Python test workflow for the same commit also completed successfully: https://github.com/shton13275-2/XcodeBridge/actions/runs/47241294374
+
+Both the Ubuntu-hosted and WSL2-hosted Darling observations report the same result:
+
+- All six command names are discoverable in the Darling shell: `clang`, `swift`, `swiftc`, `xcodebuild`, `xcrun`, and `xcode-select`.
+- `/usr/bin/swiftc` is a Mach-O command shim, not the compiler payload.
+- `xcode-select --print-path` selects `/Library/Developer/DarlingCLT/`.
+- The expected target `/Library/Developer/DarlingCLT/usr/bin/swiftc` does not exist.
+- The shim therefore fails before invoking a Swift compiler. No Swift source compilation or execution occurred, and the success token was not observed.
+- The probe reports `swiftc_toolchain_missing` as an informational unsupported-toolchain result. The CI job succeeds because this finding is not a harness failure.
+- The Darwin Mach-O fixture and WSL2 execution path continue to pass.
+- The `xcodebuild` shim reports that an Xcode installation is required; this is a separate observation and does not establish the availability of a Swift compiler.
+
+The package inventory output includes `darling-cli-devenv-gui-common` and `darling-cli-devenv-gui-stubs-common` in the pinned release archive. The tested installation still installs the explicit minimal closure `darling-core`, `darling-system`, `darling-cli`, `darling-cli-gui-common`, and `darling-cli-python2-common`. The successful run does not show that the extra development-environment packages provide a Swift compiler; that must be verified from package metadata and contents before changing the installation set.
+
+## Next investigation
+
+Darling's current build documentation describes `cli_dev` as a build component that includes `cli`, script runtimes, and additional targets needed by some Xcode command-line tools. This is a component definition, not proof that a prebuilt release package supplies Apple's `swiftc`. Darling's installation documentation separately describes installing Xcode or Apple's Command Line Tools and notes that both are subject to Apple's EULA:
+
+- https://docs.darlinghq.org/build-instructions.html
+- https://docs.darlinghq.org/installing-software.html
+
+Next, compare the exact pinned archive package metadata and installed file lists with the documented `cli_dev` component. Do not infer a compiler from package naming, do not silently expand the CI package closure, and do not automatically download or install Apple developer tools. If no compiler payload is present in the permitted pinned package set, record Swift CLI compilation as unavailable in this environment and keep later framework/GUI/Xcode claims blocked.
