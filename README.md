@@ -41,3 +41,5 @@ No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/
 
 
 XB7-4 now checks the actual `swiftc` target selected by `xcode-select`, rather than treating the presence of a `/usr/bin/swiftc` command shim as proof that the compiler is installed. See [the XB7-4 toolchain probe notes](docs/architecture/xb7-darling-toolchain-probe.md) for the current evidence and limitations.
+
+- XB7-4 expanded package scan correction: the first run exposed a Bash syntax error caused by doubled backslashes before the `find` grouping parentheses in the YAML literal blocks. Both Ubuntu and WSL2 scan commands have been corrected to use single backslashes. The corrected workflow is awaiting CI validation; no new package-content conclusion is claimed from the failed run.
