@@ -10,6 +10,7 @@ on:
       - "tests/test_probe_darling_toolchain.py"
       - "tests/test_probe_darling.py"
       - "docs/architecture/xb7-darling-wsl2-probe.md"
+      - "docs/architecture/xb7-darling-toolchain-probe.md"
       - "README.md"
       - ".github/workflows/xb7-darling-wsl2-probe.yml"
   workflow_dispatch:
@@ -358,6 +359,11 @@ jobs:
           probe_exit=${PIPESTATUS[0]}
           set -e
           printf '%s\n' "$probe_exit" > "$REPO_PATH/wsl2-experiment/darling-runtime-exit-code.txt"
+          echo "=== Inventory developer tools and probe Swift CLI compilation ==="
+          set +e
+          python3 "$REPO_PATH/scripts/probe_darling_toolchain.py" --output "$REPO_PATH/wsl2-experiment/darling-toolchain-observation.json"
+          toolchain_exit=$?
+          set -e
           echo "=== WSL2 filesystem and runtime diagnostics ==="
           {
             echo "=== mounts ==="
@@ -372,7 +378,8 @@ jobs:
               cp /root/.darling/private/var/log/dserver.log "$REPO_PATH/wsl2-experiment/dserver.log"
             fi
           } | tee "$REPO_PATH/wsl2-experiment/wsl2-host-diagnostics.txt"
-          exit "$probe_exit"
+          if [ "$probe_exit" -ne 0 ]; then exit "$probe_exit"; fi
+          exit "$toolchain_exit"
           '@
           $script = $script.Replace("__REPO_PATH__", $repoPath.Replace("'", "'\''"))
           # PowerShell here-strings use CRLF on Windows; normalize before piping to bash.
