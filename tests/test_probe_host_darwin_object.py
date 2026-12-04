@@ -7,7 +7,7 @@ from scripts import probe_host_darwin_object as probe
 
 class HostDarwinObjectProbeTests(unittest.TestCase):
     def test_reports_missing_compiler_without_claiming_failure_of_source(self):
-        result = probe.probe_darwin_object(clang_path=None)
+        result = probe.probe_darwin_object(clang_path="")
         self.assertEqual(result["status"], "compiler_not_found")
         self.assertFalse(result["apple_sdk_used"])
 
