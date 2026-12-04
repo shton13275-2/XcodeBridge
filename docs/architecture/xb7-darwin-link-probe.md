@@ -41,3 +41,23 @@ A failed link is evidence only about the exact compiler, linker selection, flags
 The Windows 2025 and Ubuntu 24.04 jobs upload independent JSON observations. The full Python unit-test suite validates result classification and Mach-O header checks. A green workflow means the probe harness completed; the JSON status determines whether the linker operation itself succeeded.
 
 No Apple SDK or Apple developer tools are downloaded or installed by this stage.
+
+
+## CI result — run #47260677917 (2026-12-04)
+
+Run: https://github.com/actions/runs/47260677917
+
+All seven jobs in the Python tests workflow completed successfully, including the Windows and Ubuntu host inventories, both existing Darwin object probes, both new Darwin dylib link probes, and the full Python test suite. The test suite ran 116 tests and reported `OK`.
+
+The actual link observations from the uploaded JSON reports were:
+
+- Windows 2025: status `darwin_macho_dylib_linked`; Clang 20.1.8's dry-run selected `C:\\Program Files\\LLVM\\bin\\ld64.lld`. The read-only inventory found `ld64.lld` version 20.1.8 on PATH.
+- Ubuntu 24.04: status `darwin_macho_dylib_linked`; Clang 18.1.3's dry-run selected `/usr/lib/llvm-18/bin/ld64.lld`. This linker was not found by the inventory's PATH-only command lookup, but the Clang driver resolved and invoked it.
+- Both outputs were verified as 64-bit little-endian Mach-O, CPU type `16777223` (`CPU_TYPE_X86_64`), file type `6` (`MH_DYLIB`).
+- Both reports explicitly record `apple_sdk_used: false` and `system_libraries_used: false`.
+
+### Conclusion
+
+The tested preinstalled Windows and Ubuntu host Clang toolchains can each link this minimal x86_64 Darwin dylib without an Apple SDK or system libraries. This is stronger than the earlier compile-only object result, but remains a narrow linker capability test. It does not establish application linking, Apple framework or system-library availability, signing, loading, execution, or Xcode compatibility.
+
+The Python tests workflow completed successfully. Other independent workflows triggered for this PR are tracked separately and must not be inferred from this result.
