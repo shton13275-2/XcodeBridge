@@ -13,7 +13,8 @@ class DarlingToolchainProbeTests(unittest.TestCase):
     def test_guest_script_checks_expected_tool_inventory(self):
         script = build_guest_script()
         for tool in TOOLS:
-            self.assertIn(f"command -v \"{tool}\"", script)
+            self.assertIn(tool, script)
+        self.assertIn('command -v "$tool"', script)
         self.assertIn("swiftc_compile_exit", script)
         self.assertIn("XCODEBRIDGE_SWIFT_EXECUTION_OK", script)
 
