@@ -174,3 +174,8 @@ Do not expand the installed package closure based only on package names. The nex
 ### Expanded archive inspection
 
 The workflow's read-only package scan has now been broadened in both Ubuntu and WSL2 jobs. It examines all archive packages matching `darling-cli*.deb` plus the `darling-perl`, `darling-python2`, and `darling-ruby` runtime packages. For each candidate it records package metadata and checks the package file list for Swift compiler and `xcrun` entries. This remains inspection-only: it does not install or alter the package closure. Results await the next CI run.
+
+
+## Expanded package-inspection shell correction (2026-12-04)
+
+The first CI run after adding the expanded archive scan failed before completing the package inventory. The Ubuntu job reported a Bash syntax error near `(`; the WSL2 guest reported an unmatched-parenthesis syntax error in the same inspection command. The workflow block contained doubled backslashes before the `find` expression's grouping parentheses. Because this is a YAML literal block passed directly to Bash, those backslashes were not YAML escapes. The workflow now uses one backslash before each grouping parenthesis in both the Ubuntu and WSL2 inspection commands. This is a workflow quoting/syntax correction; it does not change the inspected package set or install behavior. Validation is pending a run for the corrected commit.
