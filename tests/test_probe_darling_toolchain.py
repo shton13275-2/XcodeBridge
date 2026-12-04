@@ -1,0 +1,79 @@
+import subprocess
+import unittest
+
+from scripts.probe_darling_toolchain import (
+    TOOLS,
+    build_guest_script,
+    parse_observation,
+    run_probe,
+)
+
+
+class DarlingToolchainProbeTests(unittest.TestCase):
+    def test_guest_script_checks_expected_tool_inventory(self):
+        script = build_guest_script()
+        for tool in TOOLS:
+            self.assertIn(f"command -v \"{tool}\"", script)
+        self.assertIn("swiftc_compile_exit", script)
+        self.assertIn("XCODEBRIDGE_SWIFT_EXECUTION_OK", script)
+
+    def test_missing_swiftc_is_reported_not_claimed_as_success(self):
+        output = "".join(
+            f"XCODEBRIDGE_TOOLCHAIN|tool|{tool}|"
+            f"{'/usr/bin/' + tool if tool == 'clang' else 'MISSING'}\n"
+            for tool in TOOLS
+        )
+        result = parse_observation(output)
+        self.assertEqual(result["status"], "swiftc_not_installed")
+        self.assertTrue(result["discovery_complete"])
+        self.assertIsNone(result["tools"]["swiftc"])
+        self.assertFalse(result["swiftc_success_token_seen"])
+
+    def test_swift_compile_and_execution_requires_both_zero_exit_codes(self):
+        output = "".join(
+            f"XCODEBRIDGE_TOOLCHAIN|tool|{tool}|"
+            f"{'/usr/bin/swiftc' if tool == 'swiftc' else 'MISSING'}\n"
+            for tool in TOOLS
+        )
+        output += (
+            "XCODEBRIDGE_TOOLCHAIN|swiftc_version_begin\n"
+            "Apple Swift version test\n"
+            "XCODEBRIDGE_TOOLCHAIN|swiftc_version_end\n"
+            "XCODEBRIDGE_TOOLCHAIN|swiftc_compile_exit|0\n"
+            "XCODEBRIDGE_SWIFT_EXECUTION_OK\n"
+            "XCODEBRIDGE_TOOLCHAIN|swiftc_run_exit|0\n"
+        )
+        result = parse_observation(output)
+        self.assertEqual(result["status"], "swiftc_compile_and_run_passed")
+        self.assertEqual(result["swiftc_compile_exit_code"], 0)
+        self.assertEqual(result["swiftc_run_exit_code"], 0)
+        self.assertTrue(result["swiftc_success_token_seen"])
+        self.assertIn("Apple Swift version", result["swiftc_version"])
+
+    def test_compile_failure_is_not_a_pass(self):
+        output = "".join(
+            f"XCODEBRIDGE_TOOLCHAIN|tool|{tool}|"
+            f"{'/usr/bin/swiftc' if tool == 'swiftc' else 'MISSING'}\n"
+            for tool in TOOLS
+        )
+        output += "XCODEBRIDGE_TOOLCHAIN|swiftc_compile_exit|1\n"
+        result = parse_observation(output)
+        self.assertEqual(result["status"], "swiftc_compile_failed")
+
+    def test_timeout_preserves_partial_tool_inventory(self):
+        output = "".join(
+            f"XCODEBRIDGE_TOOLCHAIN|tool|{tool}|MISSING\n"
+            for tool in TOOLS[:2]
+        )
+
+        def fake_runner(*args, **kwargs):
+            raise subprocess.TimeoutExpired(args[0], kwargs["timeout"], output=output)
+
+        result = run_probe("darling", runner=fake_runner)
+        self.assertTrue(result["timed_out"])
+        self.assertFalse(result["discovery_complete"])
+        self.assertEqual(result["status"], "incomplete")
+
+
+if __name__ == "__main__":
+    unittest.main()
