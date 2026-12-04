@@ -34,7 +34,7 @@ Workflow path filters, per-PR concurrency cancellation, and stage-specific valid
 
 ## Next stage
 
-After XB7-9, do not attempt an SDK-backed application/framework build on these runner images unless an authorized Apple SDK becomes available through a separately reviewed source. The next investigation should focus on accurately reporting the framework-link blocker and keeping no-SDK Mach-O generation separate from real application builds. Keep framework resolution, signing, loading, execution, in-Darling compilation, and Xcode compatibility as separate evidence categories. Do not download Apple's developer tools or SDKs.
+After XB7-10, use the separate header and framework-link observations to document the SDK dependency boundary. Do not attempt an SDK-backed application/framework build on these runner images unless an authorized Apple SDK becomes available through a separately reviewed source. Keep framework resolution, signing, loading, execution, in-Darling compilation, and Xcode compatibility as separate evidence categories. Do not download Apple's developer tools or SDKs.
 
 ## Explicit non-claims
 
