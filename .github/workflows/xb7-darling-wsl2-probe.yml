@@ -119,6 +119,17 @@ jobs:
           sudo apt-get install --yes unzip
           mkdir darling-debs
           unzip -q darling-release.zip -d darling-debs
+          echo "=== Read-only inspection of developer-environment package contents ==="
+          while IFS= read -r -d '' deb; do
+            echo "--- $(dpkg-deb -f "$deb" Package) ---"
+            dpkg-deb -f "$deb" Version Depends
+            matches=$(dpkg-deb --contents "$deb" | grep -Ei '(^|/)(swiftc|swift-driver|swift-frontend|swift|xcrun)([./-]|$)' || true)
+            if [ -n "$matches" ]; then
+              printf '%s\\n' "$matches"
+            else
+              echo "NO_SWIFT_COMPILER_OR_XCRUN_ENTRIES_MATCHED"
+            fi
+          done < <(find darling-debs -type f -name 'darling-cli-devenv*.deb' -print0 | sort -z)
           echo "=== Available packages in the pinned Darling release ==="
           while IFS= read -r -d '' deb; do
             package_name=$(dpkg-deb -f "$deb" Package)
@@ -347,6 +358,17 @@ jobs:
           echo "27469ef3932da2e91dd7fb34b70e3628a3e54b7af9fb5480051f44af35eca1fd  /tmp/darling-release.zip" | sha256sum --check
           mkdir -p /tmp/darling-debs
           unzip -q /tmp/darling-release.zip -d /tmp/darling-debs
+          echo "=== Read-only inspection of developer-environment package contents ==="
+          while IFS= read -r -d '' deb; do
+            echo "--- $(dpkg-deb -f "$deb" Package) ---"
+            dpkg-deb -f "$deb" Version Depends
+            matches=$(dpkg-deb --contents "$deb" | grep -Ei '(^|/)(swiftc|swift-driver|swift-frontend|swift|xcrun)([./-]|$)' || true)
+            if [ -n "$matches" ]; then
+              printf '%s\\n' "$matches"
+            else
+              echo "NO_SWIFT_COMPILER_OR_XCRUN_ENTRIES_MATCHED"
+            fi
+          done < <(find /tmp/darling-debs -type f -name 'darling-cli-devenv*.deb' -print0 | sort -z)
           package_names=(darling-core darling-system darling-cli darling-cli-gui-common darling-cli-python2-common)
           package_files=()
           for package in "${package_names[@]}"; do
