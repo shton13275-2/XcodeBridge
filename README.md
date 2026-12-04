@@ -39,7 +39,7 @@ Workflow path filters, per-PR concurrency cancellation, and stage-specific valid
 
 - XB8-1: integrated two Win32 top-level windows, Cairo visible-HWND rendering, deterministic mouse-to-logical-child hit testing, focus transfer, and close/destroy lifecycle in one host executable. Windows CI [#47262935206](https://github.com/actions/runs/47262935206) passed and emitted `XB8_HOST_UI_INTEGRATION_OK`; Python CI [#47262948603](https://github.com/actions/runs/47262948603) passed all 11 jobs and 128 tests. This remains a Windows host integration test, not AppKit or CoreGraphics compatibility. See `docs/architecture/xb8-host-ui-integration.md`.
 
-XB8-2 should connect the existing project-owned logical view tree and event/focus policies to the integrated host path in separately validated steps. Keep the project-defined model separate from Apple AppKit semantics and do not claim AppKit parity from host-side behavior.
+- XB8-2: connect a project-owned nested logical view tree to one Win32/Cairo host window. The same tree drives Cairo painting, pointer hit testing and ancestor bubbling, explicit Tab focus traversal, keyboard dispatch, and dirty-region propagation/repaint. Windows CI [#47267104915](https://github.com/actions/runs/47267104915) passed with both `XB8_HOST_UI_INTEGRATION_OK` and `XB8_LOGICAL_VIEW_TREE_HOST_OK`; the evidence artifact contains both logs. This is still a project-defined model, not AppKit compatibility. See `docs/architecture/xb8-logical-view-tree-host-integration.md`.
 
 ## Explicit non-claims
 
