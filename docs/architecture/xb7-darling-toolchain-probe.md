@@ -71,7 +71,7 @@ The probe completed in both the Ubuntu-hosted Darling environment and the Window
 
 ### Diagnostic correction
 
-The probe now records a read-only inspection of the discovered `swiftc` path: symlink metadata and resolved target, file type, existence and executable status, nearby Swift tools, and bounded searches for `swiftc`, `swift-driver`, and `swift-frontend` in the likely Darling toolchain directories. It does not install, replace, or modify any toolchain files.
+The probe now records a read-only inspection of the discovered `swiftc` path: symlink metadata and link target, file type, existence and executable status, nearby Swift tools, and matching entries in likely Darling toolchain directories. The listing uses basic shell utilities so it does not depend on GNU-only `find` options. It does not install, replace, or modify any toolchain files.
 
 The parser now distinguishes `swiftc_launch_failed` from `swiftc_compile_failed`. The former means Darling failed to start the discovered executable; the latter is reserved for a launched compiler that returns a nonzero compile result. Both remain failing outcomes, and neither can be reported as a Swift pass.
 
