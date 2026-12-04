@@ -70,18 +70,18 @@ class DarlingToolchainProbeTests(unittest.TestCase):
     def test_compiler_loader_failure_is_not_misreported_as_compile_error(self):
         output = "".join(
             f"XCODEBRIDGE_TOOLCHAIN|tool|{tool}|"
-            f"{'/Library/Developer/DarlingCLT/usr/bin/swiftc' if tool == 'swiftc' else 'MISSING'}\\n"
+            f"{'/Library/Developer/DarlingCLT/usr/bin/swiftc' if tool == 'swiftc' else 'MISSING'}\n"
             for tool in TOOLS
         )
         output += (
-            "XCODEBRIDGE_TOOLCHAIN|swiftc_path_diagnostics_begin\\n"
-            "resolved_path=/Library/Developer/DarlingCLT/usr/bin/swiftc\\n"
-            "exists=yes\\n"
-            "executable=yes\\n"
-            "XCODEBRIDGE_TOOLCHAIN|swiftc_path_diagnostics_end\\n"
-            "Executing /Library/Developer/DarlingCLT/usr/bin/swiftc\\n"
-            "Failed to execute program\\n"
-            "XCODEBRIDGE_TOOLCHAIN|swiftc_compile_exit|1\\n"
+            "XCODEBRIDGE_TOOLCHAIN|swiftc_path_diagnostics_begin\n"
+            "resolved_path=/Library/Developer/DarlingCLT/usr/bin/swiftc\n"
+            "exists=yes\n"
+            "executable=yes\n"
+            "XCODEBRIDGE_TOOLCHAIN|swiftc_path_diagnostics_end\n"
+            "Executing /Library/Developer/DarlingCLT/usr/bin/swiftc\n"
+            "Failed to execute program\n"
+            "XCODEBRIDGE_TOOLCHAIN|swiftc_compile_exit|1\n"
         )
         result = parse_observation(output)
         self.assertEqual(result["status"], "swiftc_launch_failed")
