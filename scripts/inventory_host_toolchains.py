@@ -68,13 +68,11 @@ def _candidate_sdk_paths(env: dict[str, str], system: str) -> list[Path]:
         if value:
             candidates.add(Path(value))
     if system == "Windows":
-        program_files_x86 = env.get("ProgramFiles(x86)")
-        if program_files_x86:
-            kits = Path(program_files_x86) / "Windows Kits" / "10"
-            candidates.update((kits / "Include", kits / "Lib"))
-        program_files = env.get("ProgramFiles")
-        if program_files:
-            candidates.add(Path(program_files) / "Microsoft Visual Studio")
+        program_files_x86 = env.get("ProgramFiles(x86)", "C:/Program Files (x86)")
+        kits = Path(program_files_x86) / "Windows Kits" / "10"
+        candidates.update((kits / "Include", kits / "Lib"))
+        program_files = env.get("ProgramFiles", "C:/Program Files")
+        candidates.add(Path(program_files) / "Microsoft Visual Studio")
     elif system == "Darwin":
         candidates.update((
             Path("/Library/Developer/CommandLineTools/SDKs"),
