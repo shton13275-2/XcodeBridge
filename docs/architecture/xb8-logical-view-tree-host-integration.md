@@ -42,3 +42,19 @@ This validates only the project's own small tree/event/focus policy operating in
 7. The host window closes and the executable emits the required marker.
 
 No Apple SDK, Xcode, or Apple developer tool is downloaded, installed, or used.
+
+
+## CI result — run #47267104915 (2026-12-04)
+
+Run: https://github.com/actions/runs/47267104915
+
+The dedicated Windows job completed successfully with Cairo 1.18.6. Both required markers were present:
+
+- `XB8_HOST_UI_INTEGRATION_OK`
+- `XB8_LOGICAL_VIEW_TREE_HOST_OK`
+
+The logical-tree log recorded successful pixel readback for the button, panel, and root; pointer hit testing and leaf-to-root bubbling; logical focus assignment; Tab traversal skipping the hidden node; keyboard bubbling; dirty-state propagation; repaint consumption; and host-window teardown.
+
+The evidence logs were uploaded in artifact [`xb8-integrated-win32-cairo-host-ui`](https://github.com/actions/runs/47267104915/artifacts/15809737446).
+
+This result is limited to the tested Windows runner and the project-owned model. It is not evidence of AppKit or Xcode compatibility.
