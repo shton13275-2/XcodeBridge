@@ -106,6 +106,8 @@ def parse_observation(stdout: str, stderr: str = "", timed_out: bool = False) ->
         status = "swiftc_compile_failed" if compile_exit is not None else "swiftc_compile_unconfirmed"
     elif run_exit != 0:
         status = "swiftc_run_failed" if run_exit is not None else "swiftc_run_unconfirmed"
+    elif "XCODEBRIDGE_SWIFT_EXECUTION_OK" not in stdout:
+        status = "swiftc_output_unconfirmed"
     else:
         status = "swiftc_compile_and_run_passed"
 
@@ -178,7 +180,10 @@ def main(argv=None) -> int:
         "darling_start_failed",
         "incomplete",
         "swiftc_compile_failed",
+        "swiftc_compile_unconfirmed",
         "swiftc_run_failed",
+        "swiftc_run_unconfirmed",
+        "swiftc_output_unconfirmed",
     } else 0
 
 
