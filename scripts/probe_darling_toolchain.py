@@ -30,34 +30,34 @@ done
 
 if command -v swiftc >/dev/null 2>&1; then
     swiftc_path=$(command -v swiftc)
-    printf 'XCODEBRIDGE_TOOLCHAIN|swiftc_path_diagnostics_begin\\n'
-    printf 'resolved_path=%s\\n' "$swiftc_path"
-    printf '%s\\n' '--- path metadata ---'
+    printf 'XCODEBRIDGE_TOOLCHAIN|swiftc_path_diagnostics_begin\n'
+    printf 'resolved_path=%s\n' "$swiftc_path"
+    printf '%s\n' '--- path metadata ---'
     ls -ld "$swiftc_path" 2>&1
-    printf '%s\\n' '--- resolved target ---'
+    printf '%s\n' '--- resolved target ---'
     readlink -f "$swiftc_path" 2>&1
-    printf '%s\\n' '--- file type ---'
+    printf '%s\n' '--- file type ---'
     file "$swiftc_path" 2>&1
-    printf '%s\\n' '--- existence and executable bits ---'
+    printf '%s\n' '--- existence and executable bits ---'
     if [ -e "$swiftc_path" ]; then echo 'exists=yes'; else echo 'exists=no'; fi
     if [ -x "$swiftc_path" ]; then echo 'executable=yes'; else echo 'executable=no'; fi
-    printf '%s\\n' '--- neighboring Swift tools ---'
+    printf '%s\n' '--- neighboring Swift tools ---'
     swift_bin_dir=$(dirname "$swiftc_path")
     find "$swift_bin_dir" -maxdepth 1 \\( -name '*swift*' -o -name 'clang*' \\) -print 2>&1 | sort
-    printf '%s\\n' '--- toolchain directory candidates ---'
+    printf '%s\n' '--- toolchain directory candidates ---'
     for candidate in /Library/Developer/DarlingCLT/usr/bin /Library/Developer/Toolchains /usr/lib/swift; do
         if [ -d "$candidate" ]; then
             ls -ld "$candidate"
             find "$candidate" -maxdepth 2 -type f \\( -name 'swift-frontend' -o -name 'swift-driver' -o -name 'swiftc' \\) -print 2>&1 | head -80
         else
-            printf 'missing_directory=%s\\n' "$candidate"
+            printf 'missing_directory=%s\n' "$candidate"
         fi
     done
-    printf 'XCODEBRIDGE_TOOLCHAIN|swiftc_path_diagnostics_end\\n'
+    printf 'XCODEBRIDGE_TOOLCHAIN|swiftc_path_diagnostics_end\n'
 
-    printf 'XCODEBRIDGE_TOOLCHAIN|swiftc_version_begin\\n'
+    printf 'XCODEBRIDGE_TOOLCHAIN|swiftc_version_begin\n'
     swiftc --version 2>&1
-    printf 'XCODEBRIDGE_TOOLCHAIN|swiftc_version_end\\n'
+    printf 'XCODEBRIDGE_TOOLCHAIN|swiftc_version_end\n'
 
     source_file="/tmp/xcodebridge-swift-probe-$$.swift"
     output_file="/tmp/xcodebridge-swift-probe-$$"
@@ -66,11 +66,11 @@ print("XCODEBRIDGE_SWIFT_EXECUTION_OK")
 XCODEBRIDGE_SWIFT
     swiftc "$source_file" -o "$output_file"
     compile_status=$?
-    printf 'XCODEBRIDGE_TOOLCHAIN|swiftc_compile_exit|%s\\n' "$compile_status"
+    printf 'XCODEBRIDGE_TOOLCHAIN|swiftc_compile_exit|%s\n' "$compile_status"
     if [ "$compile_status" -eq 0 ]; then
         "$output_file"
         run_status=$?
-        printf 'XCODEBRIDGE_TOOLCHAIN|swiftc_run_exit|%s\\n' "$run_status"
+        printf 'XCODEBRIDGE_TOOLCHAIN|swiftc_run_exit|%s\n' "$run_status"
     fi
     rm -f "$source_file" "$output_file"
 fi
@@ -82,9 +82,9 @@ if command -v xcodebuild >/dev/null 2>&1; then
 fi
 
 if command -v xcrun >/dev/null 2>&1; then
-    printf 'XCODEBRIDGE_TOOLCHAIN|xcrun_find_swiftc_begin\\n'
+    printf 'XCODEBRIDGE_TOOLCHAIN|xcrun_find_swiftc_begin\n'
     xcrun --find swiftc 2>&1
-    printf 'XCODEBRIDGE_TOOLCHAIN|xcrun_find_swiftc_end\\n'
+    printf 'XCODEBRIDGE_TOOLCHAIN|xcrun_find_swiftc_end\n'
 fi
 if command -v xcode-select >/dev/null 2>&1; then
     xcode-select --print-path 2>&1
