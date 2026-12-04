@@ -29,7 +29,7 @@ def _run(runner: Callable, args: list[str]) -> str:
 
 def _listed_path(line: str) -> str | None:
     # dpkg-deb --contents prints metadata followed by the archive path.
-    match = re.match(r"^\S+\s+\S+\s+\S+\s+\S+\s+\S+\s+(.+)$", line)
+    match = re.match(r"^\\S+\\s+\\S+\\s+\\S+\\s+\\d{4}-\\d{2}-\\d{2}(?:\\s+\\d{2}:\\d{2})?\\s+(.+)$", line)
     return match.group(1).strip() if match else None
 
 
