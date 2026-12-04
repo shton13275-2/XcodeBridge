@@ -88,6 +88,7 @@ static void paint_host(HWND hwnd, Host *host) {
     cairo_surface_destroy(surface); EndPaint(hwnd, &paint); ++host->paint_count;
 }
 static LRESULT CALLBACK host_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
+    (void)wparam;
     Host *host = (Host *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     if (message == WM_NCCREATE) {
         CREATESTRUCTW *create = (CREATESTRUCTW *)lparam;
