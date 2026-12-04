@@ -37,7 +37,9 @@ Workflow path filters, per-PR concurrency cancellation, and stage-specific valid
 
 ## Next stage
 
-XB7-11 records Apple's published Xcode/SDK distribution information and license constraints. No authorized basis has been identified to install Apple SDKs on the existing Windows or Ubuntu CI runners; SDK-backed application/framework linking remains blocked there. Continue only with SDK-free compatibility research until a separate, license-compliant Apple development environment and any required authorization are confirmed. See `docs/architecture/xb7-apple-sdk-license-gate.md`.
+- XB8-1 (in progress): integrate two Win32 top-level windows, Cairo visible-HWND rendering, deterministic mouse-to-logical-child hit testing, focus transfer, and close/destroy lifecycle in one host executable. This remains a Windows host integration test, not AppKit or CoreGraphics compatibility. See `docs/architecture/xb8-host-ui-integration.md`.
+
+After XB8-1, connect the existing project-owned logical view tree and event/focus policies to the integrated host path in separately validated steps. Do not claim AppKit parity from host-side behavior.
 
 ## Explicit non-claims
 
