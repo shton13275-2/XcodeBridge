@@ -80,7 +80,7 @@ def _candidate_sdk_paths(env: dict[str, str], system: str) -> list[Path]:
             Path("/Library/Developer/CommandLineTools/SDKs"),
             Path("/Applications/Xcode.app/Contents/Developer/Platforms"),
         ))
-    else:
+    elif system == "Linux":
         candidates.update((
             Path("/usr/include"),
             Path("/usr/local/include"),
