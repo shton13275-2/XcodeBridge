@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: xb7-darling-probe
+  group: xb7-darling-probe-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
