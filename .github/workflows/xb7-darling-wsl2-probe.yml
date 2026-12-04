@@ -129,7 +129,7 @@ jobs:
             else
               echo "NO_SWIFT_COMPILER_OR_XCRUN_ENTRIES_MATCHED"
             fi
-          done < <(find darling-debs -type f -name 'darling-cli-devenv*.deb' -print0 | sort -z)
+          done < <(find darling-debs -type f \\( -name 'darling-cli*.deb' -o -name 'darling-perl*.deb' -o -name 'darling-python2*.deb' -o -name 'darling-ruby*.deb' \\) -print0 | sort -z)
           echo "=== Available packages in the pinned Darling release ==="
           while IFS= read -r -d '' deb; do
             package_name=$(dpkg-deb -f "$deb" Package)
@@ -368,7 +368,7 @@ jobs:
             else
               echo "NO_SWIFT_COMPILER_OR_XCRUN_ENTRIES_MATCHED"
             fi
-          done < <(find /tmp/darling-debs -type f -name 'darling-cli-devenv*.deb' -print0 | sort -z)
+          done < <(find /tmp/darling-debs -type f \\( -name 'darling-cli*.deb' -o -name 'darling-perl*.deb' -o -name 'darling-python2*.deb' -o -name 'darling-ruby*.deb' \\) -print0 | sort -z)
           package_names=(darling-core darling-system darling-cli darling-cli-gui-common darling-cli-python2-common)
           package_files=()
           for package in "${package_names[@]}"; do
