@@ -65,7 +65,7 @@ jobs:
       - name: Record system package versions
         run: |
           set -euo pipefail
-          dpkg-query -W -f='${binary:Package}=${Version}\n' | sort > /tmp/xb9-system-packages.txt
+          dpkg-query -W -f='${binary:Package}=${Version}\\n' | sort > /tmp/xb9-system-packages.txt
           {
             echo "### Ubuntu runner package versions"
             echo 'System package versions are captured in the log artifact for this run.'
@@ -96,12 +96,12 @@ jobs:
             echo "### Pinned GNUstep source revisions"
             echo "| Component | Commit |"
             echo "|---|---|"
-            echo "| tools-make | `$TOOLS_MAKE_SHA` |"
-            echo "| libobjc2 | `$LIBOBJC2_SHA` |"
-            echo "| swift-corelibs-libdispatch | `$LIBDISPATCH_SHA` |"
-            echo "| libs-base | `$LIBS_BASE_SHA` |"
-            echo "| libs-gui | `$LIBS_GUI_SHA` |"
-            echo "| libs-back | `$LIBS_BACK_SHA` |"
+            printf '| tools-make | %s |\\n' "$TOOLS_MAKE_SHA"
+            printf '| libobjc2 | %s |\\n' "$LIBOBJC2_SHA"
+            printf '| swift-corelibs-libdispatch | %s |\\n' "$LIBDISPATCH_SHA"
+            printf '| libs-base | %s |\\n' "$LIBS_BASE_SHA"
+            printf '| libs-gui | %s |\\n' "$LIBS_GUI_SHA"
+            printf '| libs-back | %s |\\n' "$LIBS_BACK_SHA"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build and install Objective-C runtime
@@ -140,10 +140,12 @@ jobs:
           make -j"$(nproc)"
           make install
 
+      # GNUstep.sh references shell-specific variables such as ZSH_VERSION.
+      # Do not enable nounset while sourcing it; retain errexit and pipefail.
       - name: Build and install GNUstep Base
         working-directory: ${{ env.DEPS_PATH }}/libs-base
         run: |
-          set -euo pipefail
+          set -eo pipefail
           source "$INSTALL_PATH/share/GNUstep/Makefiles/GNUstep.sh"
           ./configure
           make -j"$(nproc)"
@@ -152,7 +154,7 @@ jobs:
       - name: Build and install GNUstep GUI
         working-directory: ${{ env.SRC_PATH }}
         run: |
-          set -euo pipefail
+          set -eo pipefail
           source "$INSTALL_PATH/share/GNUstep/Makefiles/GNUstep.sh"
           ./configure
           make -j"$(nproc)"
@@ -161,7 +163,7 @@ jobs:
       - name: Build Cairo GUI backend
         working-directory: ${{ env.DEPS_PATH }}/libs-back
         run: |
-          set -euo pipefail
+          set -eo pipefail
           source "$INSTALL_PATH/share/GNUstep/Makefiles/GNUstep.sh"
           ./configure --enable-graphics=cairo
           make -j"$(nproc)"
@@ -170,7 +172,7 @@ jobs:
       - name: Run upstream GUI test suite under Xvfb
         working-directory: ${{ env.SRC_PATH }}
         run: |
-          set -euo pipefail
+          set -eo pipefail
           source "$INSTALL_PATH/share/GNUstep/Makefiles/GNUstep.sh"
           gdnc &
           GDNC_PID=$!
@@ -183,10 +185,10 @@ jobs:
         run: |
           {
             echo "### GNUstep GUI test result"
-            echo "- Upstream libs-gui commit: `$LIBS_GUI_SHA`"
+            echo "- Upstream libs-gui commit: $LIBS_GUI_SHA"
             echo "- Backend: Cairo"
             echo "- Display: Xvfb"
-            echo "- Test command: `xvfb-run -a make check`"
+            echo "- Test command: xvfb-run -a make check"
             if [ "${{ job.status }}" = "success" ]; then
               echo "- Outcome: **success**"
             else
