@@ -41,6 +41,7 @@ jobs:
       CXX: clang++
       LIBRARY_COMBO: ng-gnu-gnu
       RUNTIME_VERSION: gnustep-2.2
+      PKG_CONFIG_PATH: ${{ github.workspace }}/build/gnustep/lib/pkgconfig
 
     steps:
       - name: Check out XcodeBridge
@@ -94,16 +95,6 @@ jobs:
             echo "| libs-back | `$LIBS_BACK_SHA` |"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Build and install GNUstep Make
-        working-directory: ${{ env.DEPS_PATH }}/tools-make
-        run: |
-          set -euo pipefail
-          ./configure --prefix="$INSTALL_PATH" \
-            --with-library-combo="$LIBRARY_COMBO" \
-            --with-runtime-abi="$RUNTIME_VERSION"
-          make -j"$(nproc)"
-          make install
-
       - name: Build and install Objective-C runtime
         working-directory: ${{ env.DEPS_PATH }}/libobjc2
         run: |
@@ -129,6 +120,16 @@ jobs:
             -DINSTALL_PRIVATE_HEADERS=1
           cmake --build build --parallel "$(nproc)"
           cmake --install build
+
+      - name: Build and install GNUstep Make
+        working-directory: ${{ env.DEPS_PATH }}/tools-make
+        run: |
+          set -euo pipefail
+          ./configure --prefix="$INSTALL_PATH" \
+            --with-library-combo="$LIBRARY_COMBO" \
+            --with-runtime-abi="$RUNTIME_VERSION"
+          make -j"$(nproc)"
+          make install
 
       - name: Build and install GNUstep Base
         working-directory: ${{ env.DEPS_PATH }}/libs-base
