@@ -12,7 +12,7 @@ on:
       - "tests/xb9/gnustep_key_view_loop_navigation.m"
       - "docs/architecture/xb9-key-view-loop-navigation.md"
       - "tests/xb9/gnustep_keyboard_event_dispatch.m"
-      - "docs/architecture/xb9-keyboard-event-dispatch.md"
+      - "docs/architecture/xb9-keyboard-event-dispatch.md"\n      - "tests/xb9/gnustep_input_event_routing_batch.m"\n      - "docs/architecture/xb9-input-event-routing-batch.md"
       - "README.md"
   push:
     branches:
@@ -266,7 +266,7 @@ jobs:
           xvfb-run -a ./build/xb9-keyboard-events/gnustep_keyboard_event_dispatch \
             2>&1 | tee build/xb9-keyboard-events/test.log
 
-      - name: Record test outcome
+      - name: Run XcodeBridge batched keyboard and pointer event routing probe\n        working-directory: ${{ github.workspace }}\n        run: |\n          set -eo pipefail\n          source "$INSTALL_PATH/share/GNUstep/Makefiles/GNUstep.sh"\n          mkdir -p build/xb9-input-routing\n          clang -Wall -Wextra -Werror $(gnustep-config --objc-flags) \\\n            tests/xb9/gnustep_input_event_routing_batch.m \\\n            -o build/xb9-input-routing/gnustep_input_event_routing_batch \\\n            $(gnustep-config --gui-libs) \\\n            2>&1 | tee build/xb9-input-routing/compile.log\n          xvfb-run -a ./build/xb9-input-routing/gnustep_input_event_routing_batch \\\n            2>&1 | tee build/xb9-input-routing/test.log\n\n      - name: Record test outcome
         if: always()
         run: |
           {
@@ -299,6 +299,6 @@ jobs:
             build/xb9-view-hierarchy/*.log
             build/xb9-first-responder/*.log
             build/xb9-key-view-loop/*.log
-            build/xb9-keyboard-events/*.log
+            build/xb9-keyboard-events/*.log\n            build/xb9-input-routing/*.log
           if-no-files-found: warn
           retention-days: 14
