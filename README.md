@@ -53,6 +53,10 @@ Workflow path filters, per-PR concurrency cancellation, and stage-specific valid
 
 - XB9-1: audit existing AppKit-inspired and Objective-C runtime tests against Apple's public AppKit, NSResponder, NSView, Objective-C runtime, and Foundation documentation. The assessment records that earlier XB4/XB8 tests validate project-owned models and Windows host primitives, not Apple's AppKit or Apple Objective-C runtime ABI. It recommends pausing further model-only UI expansion and prioritizing a documented runtime-candidate ABI inventory (XB9-2) and AppKit contract inventory (XB9-3). See `docs/architecture/xb9-appkit-objc-compatibility-gap.md`.
 
+## XB9 runtime research
+
+- XB9-2: inventory the GNUstep/libobjc2 Objective-C runtime candidate documented for Windows. The toolchain selects the `gnustep-2.0` ABI; libobjc2 documents API overlap with Apple's Objective-C Runtime Reference, while Apple documents its macOS runtime as a Mac-specific implementation. API overlap does not establish Apple ABI identity. The existing XB4 Objective-C smoke test does not identify the runtime vendor or verify Apple ABI metadata/layout. See `docs/architecture/xb9-objective-c-runtime-candidate-inventory.md`.
+
 ## Explicit non-claims
 
 No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/CoreFoundation binary compatibility, CoreGraphics API/ABI compatibility, Darwin service compatibility, full dyld compatibility, Xcode IDE launch, or complete Xcode build workflow has been demonstrated. The host-independent view and event models are project-defined models, not reproductions of AppKit semantics.
