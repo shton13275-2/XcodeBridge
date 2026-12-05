@@ -1,0 +1,198 @@
+name: XB9 GNUstep headless GUI baseline
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/xb9-gnustep-headless.yml"
+      - "docs/architecture/xb9-gnustep-headless-test-feasibility.md"
+      - "README.md"
+  push:
+    branches:
+      - "xb9/**"
+    paths:
+      - ".github/workflows/xb9-gnustep-headless.yml"
+      - "docs/architecture/xb9-gnustep-headless-test-feasibility.md"
+      - "README.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xb9-gnustep-headless-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gnustep-headless:
+    name: GNUstep GUI tests (Ubuntu 24.04 / Cairo / Xvfb)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      DEPS_PATH: ${{ github.workspace }}/dependencies
+      INSTALL_PATH: ${{ github.workspace }}/build/gnustep
+      SRC_PATH: ${{ github.workspace }}/source/libs-gui
+      TOOLS_MAKE_SHA: f5ca397bd33dad080391dc93609b03a76544b1a2
+      LIBOBJC2_SHA: d0b8a0401d030a23e1ca1218290b83b9ba892ed6
+      LIBDISPATCH_SHA: 20b4c8b2e168a20a661edf8ce9c2bcc6dc79793b
+      LIBS_BASE_SHA: cc09f3f1857373e7b76256ed29ee6ee41d9f76f0
+      LIBS_GUI_SHA: 2c6eaf39892e1942c57a434b59979cc48b9dc9ec
+      LIBS_BACK_SHA: 6e815e92b4892322e259d1fdc8a2f5307d29f3b7
+      CC: clang
+      CXX: clang++
+      LIBRARY_COMBO: ng-gnu-gnu
+      RUNTIME_VERSION: gnustep-2.2
+
+    steps:
+      - name: Check out XcodeBridge
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            git cmake clang lld pkg-config autoconf automake libtool \
+            libgnutls28-dev libffi-dev libicu-dev libxml2-dev libxslt1-dev \
+            libssl-dev libavahi-client-dev zlib1g-dev gnutls-bin \
+            libcurl4-gnutls-dev libgmp-dev libcairo2-dev libjpeg-dev \
+            libtiff-dev libpng-dev libicns-dev libpthread-workqueue-dev \
+            libxt-dev libxmu-dev libxft-dev libxrandr-dev libxfixes-dev \
+            libxcursor-dev xvfb
+
+          sudo update-alternatives --install /usr/bin/ld ld /usr/bin/ld.gold 10
+
+      - name: Fetch pinned upstream sources
+        run: |
+          set -euo pipefail
+          mkdir -p "$DEPS_PATH" "$INSTALL_PATH" "$(dirname "$SRC_PATH")"
+
+          clone_at() {
+            local url="$1"
+            local destination="$2"
+            local revision="$3"
+            git clone --no-checkout "$url" "$destination"
+            git -C "$destination" checkout --detach "$revision"
+            test "$(git -C "$destination" rev-parse HEAD)" = "$revision"
+          }
+
+          clone_at https://github.com/gnustep/tools-make.git "$DEPS_PATH/tools-make" "$TOOLS_MAKE_SHA"
+          clone_at https://github.com/gnustep/libobjc2.git "$DEPS_PATH/libobjc2" "$LIBOBJC2_SHA"
+          clone_at https://github.com/swiftlang/swift-corelibs-libdispatch.git "$DEPS_PATH/libdispatch" "$LIBDISPATCH_SHA"
+          clone_at https://github.com/gnustep/libs-base.git "$DEPS_PATH/libs-base" "$LIBS_BASE_SHA"
+          clone_at https://github.com/gnustep/libs-gui.git "$SRC_PATH" "$LIBS_GUI_SHA"
+          clone_at https://github.com/gnustep/libs-back.git "$DEPS_PATH/libs-back" "$LIBS_BACK_SHA"
+
+          {
+            echo "### Pinned GNUstep source revisions"
+            echo "| Component | Commit |"
+            echo "|---|---|"
+            echo "| tools-make | `$TOOLS_MAKE_SHA` |"
+            echo "| libobjc2 | `$LIBOBJC2_SHA` |"
+            echo "| swift-corelibs-libdispatch | `$LIBDISPATCH_SHA` |"
+            echo "| libs-base | `$LIBS_BASE_SHA` |"
+            echo "| libs-gui | `$LIBS_GUI_SHA` |"
+            echo "| libs-back | `$LIBS_BACK_SHA` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build and install GNUstep Make
+        working-directory: ${{ env.DEPS_PATH }}/tools-make
+        run: |
+          set -euo pipefail
+          ./configure --prefix="$INSTALL_PATH" \
+            --with-library-combo="$LIBRARY_COMBO" \
+            --with-runtime-abi="$RUNTIME_VERSION"
+          make -j"$(nproc)"
+          make install
+
+      - name: Build and install Objective-C runtime
+        working-directory: ${{ env.DEPS_PATH }}/libobjc2
+        run: |
+          set -euo pipefail
+          git submodule sync
+          git submodule update --init --recursive
+          cmake -S . -B build \
+            -DTESTS=off \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DGNUSTEP_INSTALL_TYPE=NONE \
+            -DCMAKE_INSTALL_PREFIX="$INSTALL_PATH"
+          cmake --build build --parallel "$(nproc)"
+          cmake --install build
+
+      - name: Build and install libdispatch
+        working-directory: ${{ env.DEPS_PATH }}/libdispatch
+        run: |
+          set -euo pipefail
+          cmake -S . -B build \
+            -DBUILD_TESTING=off \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_INSTALL_PREFIX="$INSTALL_PATH" \
+            -DINSTALL_PRIVATE_HEADERS=1
+          cmake --build build --parallel "$(nproc)"
+          cmake --install build
+
+      - name: Build and install GNUstep Base
+        working-directory: ${{ env.DEPS_PATH }}/libs-base
+        run: |
+          set -euo pipefail
+          source "$INSTALL_PATH/share/GNUstep/Makefiles/GNUstep.sh"
+          ./configure
+          make -j"$(nproc)"
+          make install
+
+      - name: Build and install GNUstep GUI
+        working-directory: ${{ env.SRC_PATH }}
+        run: |
+          set -euo pipefail
+          source "$INSTALL_PATH/share/GNUstep/Makefiles/GNUstep.sh"
+          ./configure
+          make -j"$(nproc)"
+          make install
+
+      - name: Build Cairo GUI backend
+        working-directory: ${{ env.DEPS_PATH }}/libs-back
+        run: |
+          set -euo pipefail
+          source "$INSTALL_PATH/share/GNUstep/Makefiles/GNUstep.sh"
+          ./configure --enable-graphics=cairo
+          make -j"$(nproc)"
+          make install
+
+      - name: Run upstream GUI test suite under Xvfb
+        working-directory: ${{ env.SRC_PATH }}
+        run: |
+          set -euo pipefail
+          source "$INSTALL_PATH/share/GNUstep/Makefiles/GNUstep.sh"
+          gdnc &
+          GDNC_PID=$!
+          trap 'kill "$GDNC_PID" 2>/dev/null || true' EXIT
+          sleep 1
+          xvfb-run -a make check
+
+      - name: Record test outcome
+        if: always()
+        run: |
+          {
+            echo "### GNUstep GUI test result"
+            echo "- Upstream libs-gui commit: `$LIBS_GUI_SHA`"
+            echo "- Backend: Cairo"
+            echo "- Display: Xvfb"
+            echo "- Test command: `xvfb-run -a make check`"
+            if [ "${{ job.status }}" = "success" ]; then
+              echo "- Outcome: **success**"
+            else
+              echo "- Outcome: **failure or cancelled** (inspect the test log artifact)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload build and test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xb9-gnustep-headless-logs
+          path: |
+            source/libs-gui/config.log
+            source/libs-gui/Tests/tests.log
+            dependencies/libs-base/config.log
+            dependencies/libs-back/config.log
+          if-no-files-found: warn
+          retention-days: 14
