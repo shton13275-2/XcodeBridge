@@ -113,3 +113,5 @@ No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/
 - The test is included in the pinned GNUstep Cairo/Xvfb workflow and its compile/test logs are uploaded as an artifact.
 - CI validation is pending for this stacked pull request; the base-branch workflow now contains the pull-request-only probe step. No pass is claimed until the workflow completes and emits `XB9_GNUSTEP_INPUT_EVENT_ROUTING_BATCH_OK`.
 - This is synthetic GNUstep/Linux evidence only. It does not establish physical input, native Windows event integration, Apple AppKit equivalence, text input method behavior, or Xcode-on-Windows execution. See `docs/architecture/xb9-input-event-routing-batch.md`.
+
+<!-- XB9-9 validation trigger refresh -->
