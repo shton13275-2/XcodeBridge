@@ -15,8 +15,6 @@ on:
       - "docs/architecture/xb9-keyboard-event-dispatch.md"
       - "tests/xb9/gnustep_input_event_routing_batch.m"
       - "docs/architecture/xb9-input-event-routing-batch.md"
-      - "tests/xb9/gnustep_input_event_routing_batch.m"
-      - "docs/architecture/xb9-input-event-routing-batch.md"
       - "README.md"
   push:
     branches:
@@ -33,6 +31,8 @@ on:
       - "tests/xb9/gnustep_keyboard_event_dispatch.m"
       - "docs/architecture/xb9-keyboard-event-dispatch.md"
       - "README.md"
+      - "tests/xb9/gnustep_input_event_routing_batch.m"
+      - "docs/architecture/xb9-input-event-routing-batch.md"
   workflow_dispatch:
 
 permissions:
