@@ -25,7 +25,7 @@ https://github.com/gnustep/libs-gui/blob/2c6eaf39892e1942c57a434b59979cc48b9dc9e
 
 Source: `tests/xb9/gnustep_responder_chain_contract.m`
 
-The test constructs three plain `NSResponder` subclasses in a chain and verifies:
+The test constructs a chain with two plain `NSResponder` instances followed by one test subclass that alone implements the action, then verifies:
 
 1. The configured next-responder links are observable through the getter.
 2. An action absent from the leaf and middle responders is forwarded to the target.
