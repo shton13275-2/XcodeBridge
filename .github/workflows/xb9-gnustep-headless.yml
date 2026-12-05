@@ -62,6 +62,15 @@ jobs:
 
           sudo update-alternatives --install /usr/bin/ld ld /usr/bin/ld.gold 10
 
+      - name: Record system package versions
+        run: |
+          set -euo pipefail
+          dpkg-query -W -f='${binary:Package}=${Version}\n' | sort > /tmp/xb9-system-packages.txt
+          {
+            echo "### Ubuntu runner package versions"
+            echo 'System package versions are captured in the log artifact for this run.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Fetch pinned upstream sources
         run: |
           set -euo pipefail
@@ -195,5 +204,8 @@ jobs:
             source/libs-gui/Tests/tests.log
             dependencies/libs-base/config.log
             dependencies/libs-back/config.log
+            dependencies/libobjc2/build/CMakeCache.txt
+            dependencies/libdispatch/build/CMakeCache.txt
+            /tmp/xb9-system-packages.txt
           if-no-files-found: warn
           retention-days: 14
