@@ -11,6 +11,10 @@ on:
       - "tests/xb9/gnustep_window_first_responder_transitions.m"
       - "tests/xb9/gnustep_key_view_loop_navigation.m"
       - "docs/architecture/xb9-key-view-loop-navigation.md"
+      - "tests/xb9/gnustep_keyboard_event_dispatch.m"
+      - "docs/architecture/xb9-keyboard-event-dispatch.md"
+      - "tests/xb9/gnustep_input_event_routing_batch.m"
+      - "docs/architecture/xb9-input-event-routing-batch.md"
       - "README.md"
   push:
     branches:
@@ -24,6 +28,8 @@ on:
       - "tests/xb9/gnustep_window_first_responder_transitions.m"
       - "tests/xb9/gnustep_key_view_loop_navigation.m"
       - "docs/architecture/xb9-key-view-loop-navigation.md"
+      - "tests/xb9/gnustep_keyboard_event_dispatch.m"
+      - "docs/architecture/xb9-keyboard-event-dispatch.md"
       - "README.md"
   workflow_dispatch:
 
@@ -248,6 +254,35 @@ jobs:
           xvfb-run -a ./build/xb9-key-view-loop/gnustep_key_view_loop_navigation \
             2>&1 | tee build/xb9-key-view-loop/test.log
 
+      - name: Run XcodeBridge synthetic keyboard event dispatch probe
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -eo pipefail
+          source "$INSTALL_PATH/share/GNUstep/Makefiles/GNUstep.sh"
+          mkdir -p build/xb9-keyboard-events
+          clang -Wall -Wextra -Werror $(gnustep-config --objc-flags) \
+            tests/xb9/gnustep_keyboard_event_dispatch.m \
+            -o build/xb9-keyboard-events/gnustep_keyboard_event_dispatch \
+            $(gnustep-config --gui-libs) \
+            2>&1 | tee build/xb9-keyboard-events/compile.log
+          xvfb-run -a ./build/xb9-keyboard-events/gnustep_keyboard_event_dispatch \
+            2>&1 | tee build/xb9-keyboard-events/test.log
+
+      - name: Run XcodeBridge batched keyboard and pointer event routing probe
+        if: hashFiles('tests/xb9/gnustep_input_event_routing_batch.m') != ''
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -eo pipefail
+          source "$INSTALL_PATH/share/GNUstep/Makefiles/GNUstep.sh"
+          mkdir -p build/xb9-input-routing
+          clang -Wall -Wextra -Werror $(gnustep-config --objc-flags) \
+            tests/xb9/gnustep_input_event_routing_batch.m \
+            -o build/xb9-input-routing/gnustep_input_event_routing_batch \
+            $(gnustep-config --gui-libs) \
+            2>&1 | tee build/xb9-input-routing/compile.log
+          xvfb-run -a ./build/xb9-input-routing/gnustep_input_event_routing_batch \
+            2>&1 | tee build/xb9-input-routing/test.log
+
       - name: Record test outcome
         if: always()
         run: |
@@ -281,5 +316,7 @@ jobs:
             build/xb9-view-hierarchy/*.log
             build/xb9-first-responder/*.log
             build/xb9-key-view-loop/*.log
+            build/xb9-keyboard-events/*.log
+            build/xb9-input-routing/*.log
           if-no-files-found: warn
           retention-days: 14
