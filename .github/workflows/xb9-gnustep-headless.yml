@@ -1,11 +1,6 @@
 name: XB9 GNUstep headless GUI baseline
 
-on:
-  pull_request:
-  push:
-    branches:
-      - "xb9/**"
-  workflow_dispatch:
+on: [push, pull_request, workflow_dispatch]
 
 permissions:
   contents: read
