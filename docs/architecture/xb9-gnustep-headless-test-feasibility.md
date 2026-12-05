@@ -57,3 +57,36 @@ This is a GNUstep baseline/reproducibility test, not a test of XcodeBridge's own
 - GNUstep GUI test entry point: https://github.com/gnustep/libs-gui/blob/master/Tests/GNUmakefile
 - GNUstep GUI test makefile: https://github.com/gnustep/libs-gui/blob/master/Tests/gui/GNUmakefile.super
 - GNUstep GUI installation requirements: https://github.com/gnustep/libs-gui/blob/master/INSTALL
+
+
+## XB9-3b implementation: pinned GitHub Actions baseline
+
+A dedicated workflow has been added at `.github/workflows/xb9-gnustep-headless.yml`.
+
+### Pinned source revisions
+
+| Component | Commit |
+|---|---|
+| `libs-gui` (test subject) | `2c6eaf39892e1942c57a434b59979cc48b9dc9ec` |
+| `tools-make` | `f5ca397bd33dad080391dc93609b03a76544b1a2` |
+| `libobjc2` | `d0b8a0401d030a23e1ca1218290b83b9ba892ed6` |
+| `swift-corelibs-libdispatch` | `20b4c8b2e168a20a661edf8ce9c2bcc6dc79793b` |
+| `libs-base` | `cc09f3f1857373e7b76256ed29ee6ee41d9f76f0` |
+| `libs-back` | `6e815e92b4892322e259d1fdc8a2f5307d29f3b7` |
+
+These revisions were read from the respective public GitHub commit endpoints on 2026-12-05. The workflow checks out each exact commit and verifies the resulting `HEAD` SHA before building. The Ubuntu runner image and apt package repository are not immutable snapshots; the workflow captures installed package versions as an artifact to make that environmental input visible.
+
+### Workflow behavior
+
+- Runs on Ubuntu 24.04 with a 90-minute job timeout.
+- Uses Clang with the GNUstep 2.2 runtime configuration, following the upstream headless job's build path.
+- Builds the Objective-C runtime and libdispatch before GNUstep Make, then builds GNUstep Base, GUI, and the Cairo backend.
+- Starts `gdnc` and executes the upstream GUI suite with `xvfb-run -a make check`.
+- Uploads configure logs, test logs, CMake cache metadata, and installed system package versions even when the job fails.
+- Does not use Apple SDKs, Xcode, Apple framework binaries, or private Apple components.
+
+### Validation status
+
+The workflow and documentation were committed to the XB9-3a branch and are awaiting a GitHub Actions run from the follow-up PR. YAML/source inspection is not a substitute for an executed CI run. Until the job finishes, build and test success remain **unverified**.
+
+A successful run will establish only that this pinned GNUstep GUI revision and its selected Linux Cairo/Xvfb stack pass the upstream test suite. It will not establish Apple AppKit equivalence, Apple ABI compatibility, macOS WindowServer behavior, or Xcode compatibility.
