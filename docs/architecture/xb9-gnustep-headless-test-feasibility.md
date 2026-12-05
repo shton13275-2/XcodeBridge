@@ -68,7 +68,7 @@ The run also exposed shell command substitution in summary strings. The workflow
 
 ### Follow-up CI result: run #16 (2026-12-05)
 
-<badge>Run succeeded</badge>
+**Result: successful.**
 
 Run: https://github.com/actions/runs/47465123463  
 Head commit: `46a0eeba0d35478af8259d9494028bb70950e0df`  
