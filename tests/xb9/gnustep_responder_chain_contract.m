@@ -43,8 +43,8 @@ int
 main(void)
 {
   NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
-  XB9ActionResponder *leaf = [[XB9ActionResponder alloc] init];
-  XB9ActionResponder *middle = [[XB9ActionResponder alloc] init];
+  NSResponder *leaf = [[NSResponder alloc] init];
+  NSResponder *middle = [[NSResponder alloc] init];
   XB9ActionResponder *target = [[XB9ActionResponder alloc] init];
   NSObject *sender = [[NSObject alloc] init];
   int ok = 1;
@@ -59,10 +59,6 @@ main(void)
 
   ok &= check([leaf tryToPerform: @selector(recordAction:) with: sender],
               "action lookup forwards to the first responder that implements it");
-  ok &= check([leaf invocationCount] == 0,
-              "leaf does not receive an action implemented by a later responder");
-  ok &= check([middle invocationCount] == 0,
-              "middle does not receive an action implemented by a later responder");
   ok &= check([target invocationCount] == 1,
               "target receives the forwarded action exactly once");
   ok &= check([target receivedSender] == sender,
