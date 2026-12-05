@@ -9,6 +9,8 @@ on:
       - "tests/xb9/gnustep_responder_chain_contract.m"
       - "tests/xb9/gnustep_view_hierarchy_responder_chain.m"
       - "tests/xb9/gnustep_window_first_responder_transitions.m"
+      - "tests/xb9/gnustep_key_view_loop_navigation.m"
+      - "docs/architecture/xb9-key-view-loop-navigation.md"
       - "README.md"
   push:
     branches:
@@ -20,6 +22,8 @@ on:
       - "tests/xb9/gnustep_responder_chain_contract.m"
       - "tests/xb9/gnustep_view_hierarchy_responder_chain.m"
       - "tests/xb9/gnustep_window_first_responder_transitions.m"
+      - "tests/xb9/gnustep_key_view_loop_navigation.m"
+      - "docs/architecture/xb9-key-view-loop-navigation.md"
       - "README.md"
   workflow_dispatch:
 
@@ -230,6 +234,20 @@ jobs:
           xvfb-run -a ./build/xb9-first-responder/gnustep_window_first_responder_transitions \
             2>&1 | tee build/xb9-first-responder/test.log
 
+      - name: Run XcodeBridge NSView key-view loop navigation probe
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -eo pipefail
+          source "$INSTALL_PATH/share/GNUstep/Makefiles/GNUstep.sh"
+          mkdir -p build/xb9-key-view-loop
+          clang -Wall -Wextra -Werror $(gnustep-config --objc-flags) \
+            tests/xb9/gnustep_key_view_loop_navigation.m \
+            -o build/xb9-key-view-loop/gnustep_key_view_loop_navigation \
+            $(gnustep-config --gui-libs) \
+            2>&1 | tee build/xb9-key-view-loop/compile.log
+          xvfb-run -a ./build/xb9-key-view-loop/gnustep_key_view_loop_navigation \
+            2>&1 | tee build/xb9-key-view-loop/test.log
+
       - name: Record test outcome
         if: always()
         run: |
@@ -262,5 +280,6 @@ jobs:
             build/xb9-contract/*.log
             build/xb9-view-hierarchy/*.log
             build/xb9-first-responder/*.log
+            build/xb9-key-view-loop/*.log
           if-no-files-found: warn
           retention-days: 14
