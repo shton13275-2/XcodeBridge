@@ -57,6 +57,10 @@ Workflow path filters, per-PR concurrency cancellation, and stage-specific valid
 
 - XB9-2: inventory the GNUstep/libobjc2 Objective-C runtime candidate documented for Windows. The toolchain selects the `gnustep-2.0` ABI; libobjc2 documents API overlap with Apple's Objective-C Runtime Reference, while Apple documents its macOS runtime as a Mac-specific implementation. API overlap does not establish Apple ABI identity. The existing XB4 Objective-C smoke test does not identify the runtime vendor or verify Apple ABI metadata/layout. See `docs/architecture/xb9-objective-c-runtime-candidate-inventory.md`.
 
+## XB9 AppKit contract inventory
+
+- XB9-3: compare Apple's public NSApplication/NSWindow/NSView/NSResponder/NSEvent/text-input/menu contracts with the GNUstep GUI source tree. Core class implementation files and corresponding test areas exist in GNUstep, but source/test presence does not prove Apple behavioral, ABI, rendering, or OS-service compatibility. The upstream GNUstep API-gap audit (dated 2026-07-21, revision gui-0_32_0, compared against Xcode 26.3 AppKit headers) reports substantial modern API gaps including TextKit 2, diffable data sources, file promises, window tabs, haptics and macOS 26 UI APIs. GNUstep's Windows toolchain describes optional GUI/AppKit support as experimental. See `docs/architecture/xb9-appkit-contract-inventory.md`.
+
 ## Explicit non-claims
 
 No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/CoreFoundation binary compatibility, CoreGraphics API/ABI compatibility, Darwin service compatibility, full dyld compatibility, Xcode IDE launch, or complete Xcode build workflow has been demonstrated. The host-independent view and event models are project-defined models, not reproductions of AppKit semantics.
