@@ -81,3 +81,8 @@ No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/
 ## XB9-4: GNUstep responder-chain contract probe
 
 - Added a project-owned Objective-C probe for the documented `NSResponder` responder-chain action contract: next-responder links, forwarding to the first handler, sender preservation, and the no-handler result after detaching the target. It compiles and runs against the pinned GNUstep build in the headless CI job and emits `XB9_GNUSTEP_RESPONDER_CHAIN_CONTRACT_OK`. This checks a narrow GNUstep behavior against Apple's published API contract; it does not run Apple AppKit or establish broad AppKit, ABI, macOS, or Xcode compatibility. See `docs/architecture/xb9-responder-chain-contract.md`.
+
+
+## XB9-5: Automatic NSView hierarchy responder-chain probe
+
+- Added a GNUstep/Linux executable that creates a deferred NSWindow, installs nested NSViews, and checks automatic next-responder links, window reachability, and detach/reattach behavior. The test runs under Xvfb in the pinned GNUstep headless workflow and emits `XB9_GNUSTEP_VIEW_HIERARCHY_RESPONDER_CHAIN_OK`. This is a GNUstep implementation check only; it does not execute Apple AppKit or establish Apple ABI, macOS services, or Xcode compatibility. CI result is pending. See `docs/architecture/xb9-view-hierarchy-responder-chain.md`.
