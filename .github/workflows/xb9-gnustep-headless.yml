@@ -320,6 +320,5 @@ jobs:
             build/xb9-key-view-loop/*.log
             build/xb9-keyboard-events/*.log
             build/xb9-input-routing/*.log
-            build/xb9-input-routing/*.log
           if-no-files-found: warn
           retention-days: 14
