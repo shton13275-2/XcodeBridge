@@ -22,6 +22,8 @@ on:
       - "tests/xb9/gnustep_responder_chain_contract.m"
       - "tests/xb9/gnustep_view_hierarchy_responder_chain.m"
       - "tests/xb9/gnustep_window_first_responder_transitions.m"
+      - "tests/xb9/gnustep_key_view_loop_navigation.m"
+      - "docs/architecture/xb9-key-view-loop-navigation.md"
       - "README.md"
   workflow_dispatch:
 
