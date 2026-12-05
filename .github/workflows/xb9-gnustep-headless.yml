@@ -7,6 +7,8 @@ on:
       - "docs/architecture/xb9-gnustep-headless-test-feasibility.md"
       - "docs/architecture/xb9-responder-chain-contract.md"
       - "tests/xb9/gnustep_responder_chain_contract.m"
+      - "tests/xb9/gnustep_nsview_responder_hierarchy.m"
+      - "docs/architecture/xb9-nsview-responder-hierarchy.md"
       - "README.md"
   push:
     branches:
@@ -16,6 +18,8 @@ on:
       - "docs/architecture/xb9-gnustep-headless-test-feasibility.md"
       - "docs/architecture/xb9-responder-chain-contract.md"
       - "tests/xb9/gnustep_responder_chain_contract.m"
+      - "tests/xb9/gnustep_nsview_responder_hierarchy.m"
+      - "docs/architecture/xb9-nsview-responder-hierarchy.md"
       - "README.md"
   workflow_dispatch:
 
@@ -197,6 +201,20 @@ jobs:
             2>&1 | tee build/xb9-contract/compile.log
           ./build/xb9-contract/gnustep_responder_chain_contract \
             2>&1 | tee build/xb9-contract/test.log
+
+      - name: Run XcodeBridge NSView hierarchy responder probe
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -eo pipefail
+          source "$INSTALL_PATH/share/GNUstep/Makefiles/GNUstep.sh"
+          mkdir -p build/xb9-contract
+          clang -Wall -Wextra -Werror $(gnustep-config --objc-flags) \
+            tests/xb9/gnustep_nsview_responder_hierarchy.m \
+            -o build/xb9-contract/gnustep_nsview_responder_hierarchy \
+            $(gnustep-config --gui-libs) \
+            2>&1 | tee build/xb9-contract/nsview-hierarchy-compile.log
+          ./build/xb9-contract/gnustep_nsview_responder_hierarchy \
+            2>&1 | tee build/xb9-contract/nsview-hierarchy-test.log
 
       - name: Record test outcome
         if: always()
