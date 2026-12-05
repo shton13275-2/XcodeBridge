@@ -54,10 +54,11 @@ int main(void)
 
   [window setContentView:content];
   [content addSubview:view];
-  [window orderFrontRegardless];
+  [app activateIgnoringOtherApps:YES];
+  [window makeKeyAndOrderFront:nil];
 
   ok &= check([window isVisible], "window is visible for synthetic event routing");
-  ok &= check(![window isKeyWindow], "probe does not request key-window activation");
+  ok &= check([window isKeyWindow], "window is key before keyboard and mouse dispatch");
   ok &= check([window makeFirstResponder:view], "view becomes first responder");
 
   key = [[NSEvent keyEventWithType:NSKeyDown
@@ -91,6 +92,9 @@ int main(void)
   ok &= check(mouse != nil, "synthetic left mouse-down event is created");
   if (mouse != nil)
     {
+      ok &= check([mouse window] == window, "mouse event resolves to the target window");
+      ok &= check([content hitTest:[mouse locationInWindow]] == view,
+                  "mouse event location hit-tests to the probe view");
       [app sendEvent:mouse];
       ok &= check([view mouseDownCount] == 1,
                   "mouse-down is delivered to the view under the event location");
@@ -98,7 +102,7 @@ int main(void)
                   "mouse-down preserves the Control modifier flag");
     }
 
-  ok &= check(![window isKeyWindow], "synthetic dispatch leaves window non-key");
+  ok &= check([window isKeyWindow], "synthetic dispatch keeps the target window key");
   [window orderOut:nil];
   [mouse release];
   [key release];
