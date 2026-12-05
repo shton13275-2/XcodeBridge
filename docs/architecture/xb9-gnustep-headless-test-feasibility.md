@@ -2,7 +2,7 @@
 
 ## Decision
 
-**A Linux headless GUI test path is technically feasible.** This is now supported by the current upstream `gnustep/libs-gui` GitHub Actions workflow, not merely inferred from the presence of test source files.
+**A Linux headless GUI test path is technically feasible.** This is supported by the current upstream `gnustep/libs-gui` GitHub Actions workflow, not merely inferred from the presence of test source files.
 
 This stage records upstream CI evidence and defines a safe, reproducible next step. It does not claim that XcodeBridge has run GNUstep's tests or that GNUstep is AppKit-compatible.
 
@@ -29,39 +29,13 @@ The GUI test entry point `Tests/GNUmakefile` invokes `gnustep-tests gui` through
 
 ## What this does not prove
 
-- XcodeBridge has not run this upstream suite in this stage.
 - A passing GNUstep test suite would validate the tested GNUstep revision and backend only; it would not establish Apple AppKit behavior, Apple Objective-C ABI identity, macOS window-server behavior, CoreGraphics parity, or Xcode compatibility.
 - Xvfb is a virtual X display server, not a macOS WindowServer.
 - The upstream CI recipe does not establish that GNUstep's experimental Windows GUI toolchain is reliable.
 
-## Reproducible test strategy for the next stage
-
-The next implementation stage should add an isolated, manually triggerable GitHub Actions job that:
-
-1. Pins the GNUstep GUI source to the inspected commit above (rather than tracking a moving `master`).
-2. Uses Ubuntu 24.04 and the same dependency/build sequence as upstream's `linux-headless` job.
-3. Builds the Cairo backend and runs `gdnc` plus `xvfb-run -a make check`.
-4. Uploads `config.log` and `Tests/tests.log` even on failure.
-5. Uses an explicit timeout and reports the upstream commit and test outcome in the job summary.
-6. Does not download, install, cache, or upload Apple SDKs, Xcode, or Apple framework binaries.
-
-Before enabling it as a required check, compare the job's dependency script with the pinned upstream workflow and confirm the run is testing the pinned commit. Do not weaken failure handling by treating skipped GUI tests as passes.
-
-## Scope boundary
-
-This is a GNUstep baseline/reproducibility test, not a test of XcodeBridge's own AppKit implementation (none is claimed here). Any future XcodeBridge compatibility work must add project-owned tests for specific API/behavior contracts and keep their results separate from upstream GNUstep test results.
-
-## Sources
-
-- GNUstep GUI current CI workflow: https://github.com/gnustep/libs-gui/blob/master/.github/workflows/main.yml
-- GNUstep GUI test entry point: https://github.com/gnustep/libs-gui/blob/master/Tests/GNUmakefile
-- GNUstep GUI test makefile: https://github.com/gnustep/libs-gui/blob/master/Tests/gui/GNUmakefile.super
-- GNUstep GUI installation requirements: https://github.com/gnustep/libs-gui/blob/master/INSTALL
-
-
 ## XB9-3b implementation: pinned GitHub Actions baseline
 
-A dedicated workflow has been added at `.github/workflows/xb9-gnustep-headless.yml`.
+A dedicated workflow was added at `.github/workflows/xb9-gnustep-headless.yml`.
 
 ### Pinned source revisions
 
@@ -74,19 +48,47 @@ A dedicated workflow has been added at `.github/workflows/xb9-gnustep-headless.y
 | `libs-base` | `cc09f3f1857373e7b76256ed29ee6ee41d9f76f0` |
 | `libs-back` | `6e815e92b4892322e259d1fdc8a2f5307d29f3b7` |
 
-These revisions were read from the respective public GitHub commit endpoints on 2026-12-05. The workflow checks out each exact commit and verifies the resulting `HEAD` SHA before building. The Ubuntu runner image and apt package repository are not immutable snapshots; the workflow captures installed package versions as an artifact to make that environmental input visible.
+The workflow checks out each exact commit and verifies the resulting `HEAD` SHA before building. The Ubuntu runner image and apt package repository are not immutable snapshots; the workflow captures installed package versions as an artifact to make that environmental input visible.
 
 ### Workflow behavior
 
 - Runs on Ubuntu 24.04 with a 90-minute job timeout.
-- Uses Clang with the GNUstep 2.2 runtime configuration, following the upstream headless job's build path.
+- Uses Clang with the GNUstep 2.2 runtime configuration.
 - Builds the Objective-C runtime and libdispatch before GNUstep Make, then builds GNUstep Base, GUI, and the Cairo backend.
 - Starts `gdnc` and executes the upstream GUI suite with `xvfb-run -a make check`.
 - Uploads configure logs, test logs, CMake cache metadata, and installed system package versions even when the job fails.
 - Does not use Apple SDKs, Xcode, Apple framework binaries, or private Apple components.
 
+### First CI result: run #9 (2026-12-05)
+
+Run: https://github.com/actions/runs/47464084880  
+Artifact: https://github.com/actions/runs/47464084880/artifacts/15907523412
+
+The first execution failed during the GNUstep Base build step, before GNUstep GUI, Cairo backend, or GUI tests ran.
+
+The job log identifies the immediate cause:
+
+```text
+GNUstep.sh: line 61: ZSH_VERSION: unbound variable
+```
+
+The workflow sourced `GNUstep.sh` while Bash `nounset` (`set -u`) was enabled. The script references shell-specific variables that may be unset in Bash. This is a workflow shell-compatibility issue; it is not evidence of a GNUstep source or AppKit compatibility failure.
+
+The same run also exposed a summary-formatting issue: backticks inside shell double-quoted `echo` strings triggered command substitution for commit hashes and the test command. The workflow has been corrected to use `set -eo pipefail` for steps that source `GNUstep.sh`, and to print summary values without shell command substitution.
+
 ### Validation status
 
-The workflow and documentation were committed to the XB9-3a branch and are awaiting a GitHub Actions run from the follow-up PR. YAML/source inspection is not a substitute for an executed CI run. Until the job finishes, build and test success remain **unverified**.
+The correction is committed, but its follow-up GitHub Actions execution has not yet been verified. GNUstep Base compilation, GNUstep GUI compilation, Cairo backend compilation, and the upstream GUI test suite therefore remain **unverified**.
 
-A successful run will establish only that this pinned GNUstep GUI revision and its selected Linux Cairo/Xvfb stack pass the upstream test suite. It will not establish Apple AppKit equivalence, Apple ABI compatibility, macOS WindowServer behavior, or Xcode compatibility.
+Even a successful follow-up run will establish only that this pinned GNUstep GUI revision and selected Linux Cairo/Xvfb stack pass the upstream test suite. It will not establish Apple AppKit equivalence, Apple ABI compatibility, macOS WindowServer behavior, or Xcode compatibility.
+
+## Scope boundary
+
+This is a GNUstep baseline/reproducibility test, not a test of XcodeBridge's own AppKit implementation (none is claimed here). Future compatibility work must add project-owned tests for specific API/behavior contracts and keep their results separate from upstream GNUstep test results.
+
+## Sources
+
+- GNUstep GUI CI workflow: https://github.com/gnustep/libs-gui/blob/master/.github/workflows/main.yml
+- GNUstep GUI test entry point: https://github.com/gnustep/libs-gui/blob/master/Tests/GNUmakefile
+- GNUstep GUI test makefile: https://github.com/gnustep/libs-gui/blob/master/Tests/gui/GNUmakefile.super
+- GNUstep GUI installation requirements: https://github.com/gnustep/libs-gui/blob/master/INSTALL
