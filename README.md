@@ -64,3 +64,15 @@ Workflow path filters, per-PR concurrency cancellation, and stage-specific valid
 ## Explicit non-claims
 
 No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/CoreFoundation binary compatibility, CoreGraphics API/ABI compatibility, Darwin service compatibility, full dyld compatibility, Xcode IDE launch, or complete Xcode build workflow has been demonstrated. The host-independent view and event models are project-defined models, not reproductions of AppKit semantics.
+
+
+## XB9-3a: GNUstep headless GUI test feasibility
+
+- XB9-3a confirms that GNUstep upstream currently runs its GUI test suite on Ubuntu 24.04 using the Cairo backend, Xvfb, `gdnc`, and `xvfb-run -a make check`. The normal Linux jobs are not equivalent: upstream explicitly builds `libs-back` for the headless GUI job because that backend is needed to run GUI tests rather than skip them. This establishes a feasible Linux test route, not XcodeBridge test results or Apple AppKit compatibility. The next stage is an isolated, pinned upstream-baseline workflow with logs and explicit failure handling. See `docs/architecture/xb9-gnustep-headless-test-feasibility.md`.
+
+
+## XB9-3b: Pinned GNUstep headless GUI baseline workflow
+
+- Added `.github/workflows/xb9-gnustep-headless.yml`, an isolated Ubuntu 24.04 workflow that follows the GNUstep upstream Cairo/Xvfb test path. It pins the GNUstep GUI source and its source dependencies by commit SHA, verifies each checkout, builds the GNUstep 2.2 runtime stack, and runs `xvfb-run -a make check`.
+- The workflow captures installed apt package versions and build/test logs, with a 90-minute timeout. The runner's Ubuntu image and apt repository are not immutable, so this is source-pinned rather than fully hermetic.
+- First CI run [#47464084880](https://github.com/actions/runs/47464084880) exposed a shell issue when sourcing GNUstep's `GNUstep.sh`; it was corrected by disabling Bash `nounset` only in the affected steps and fixing summary output. Follow-up run [#47465123463](https://github.com/actions/runs/47465123463) completed all build stages and the upstream GUI suite: **4,940 passed, 6 skipped sets, 0 failed**. The test output ended with `All OK!`. The skipped sets include features unavailable in the selected Linux build (the log notes OpenGL pixel-format and PDF-rendering limitations). This validates the pinned GNUstep/Linux Cairo/Xvfb baseline only; it does not establish Apple AppKit, Apple ABI, macOS WindowServer, or Xcode compatibility. Logs: [artifact 15908769947](https://github.com/actions/runs/47465123463/artifacts/15908769947). See `docs/architecture/xb9-gnustep-headless-test-feasibility.md`.
