@@ -7,6 +7,7 @@ on:
       - "docs/architecture/xb9-gnustep-headless-test-feasibility.md"
       - "docs/architecture/xb9-responder-chain-contract.md"
       - "tests/xb9/gnustep_responder_chain_contract.m"
+      - "tests/xb9/gnustep_view_hierarchy_responder_chain.m"
       - "README.md"
   push:
     branches:
@@ -16,6 +17,7 @@ on:
       - "docs/architecture/xb9-gnustep-headless-test-feasibility.md"
       - "docs/architecture/xb9-responder-chain-contract.md"
       - "tests/xb9/gnustep_responder_chain_contract.m"
+      - "tests/xb9/gnustep_view_hierarchy_responder_chain.m"
       - "README.md"
   workflow_dispatch:
 
@@ -198,6 +200,20 @@ jobs:
           ./build/xb9-contract/gnustep_responder_chain_contract \
             2>&1 | tee build/xb9-contract/test.log
 
+      - name: Run XcodeBridge automatic view-hierarchy responder-chain probe
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -eo pipefail
+          source "$INSTALL_PATH/share/GNUstep/Makefiles/GNUstep.sh"
+          mkdir -p build/xb9-view-hierarchy
+          clang -Wall -Wextra -Werror $(gnustep-config --objc-flags) \
+            tests/xb9/gnustep_view_hierarchy_responder_chain.m \
+            -o build/xb9-view-hierarchy/gnustep_view_hierarchy_responder_chain \
+            $(gnustep-config --gui-libs) \
+            2>&1 | tee build/xb9-view-hierarchy/compile.log
+          xvfb-run -a ./build/xb9-view-hierarchy/gnustep_view_hierarchy_responder_chain \
+            2>&1 | tee build/xb9-view-hierarchy/test.log
+
       - name: Record test outcome
         if: always()
         run: |
@@ -228,5 +244,6 @@ jobs:
             dependencies/libdispatch/build/CMakeCache.txt
             /tmp/xb9-system-packages.txt
             build/xb9-contract/*.log
+            build/xb9-view-hierarchy/*.log
           if-no-files-found: warn
           retention-days: 14
