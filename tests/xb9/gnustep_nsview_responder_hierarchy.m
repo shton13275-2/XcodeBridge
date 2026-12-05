@@ -70,7 +70,7 @@ main(void)
   ok &= check([root receivedSender] == sender,
               "hierarchy forwarding preserves the sender object");
 
-  [root removeSubview: middle];
+  [middle removeFromSuperview];
   ok &= check([middle superview] == nil,
               "removing middle clears its superview");
   ok &= check([middle nextResponder] == nil,
