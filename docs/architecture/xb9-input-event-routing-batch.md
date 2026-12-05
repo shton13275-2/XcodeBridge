@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This probe consolidates basic keyboard and mouse event delivery into one GNUstep/Linux CI executable. It creates a visible but non-key window, installs a custom NSView as first responder, sends a synthetic Command-modified key-down and a synthetic Control-modified left mouse-down through NSApplication -sendEvent:, and checks the callbacks and modifier flags observed by the view.
+This probe consolidates basic keyboard and mouse event delivery into one GNUstep/Linux CI executable. It activates the test application and makes a visible window key, installs a custom NSView as first responder, sends a synthetic Command-modified key-down and a synthetic Control-modified left mouse-down through NSApplication -sendEvent:, and checks the callbacks and modifier flags observed by the view. Before dispatch, it verifies that the mouse event resolves to the intended window and that its window-coordinate location hit-tests to the probe view.
 
 ## What the probe establishes
 
@@ -10,7 +10,7 @@ This probe consolidates basic keyboard and mouse event delivery into one GNUstep
 - The Command modifier flag remains observable in the delivered key event.
 - A synthetic left mouse-down at a point inside the view is delivered to that view.
 - The Control modifier flag remains observable in the delivered mouse event.
-- The test does not request key-window activation.
+- The test explicitly activates the app and key window, matching the normal precondition for keyboard focus and mouse interaction.
 
 ## Boundaries
 
