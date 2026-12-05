@@ -2,37 +2,9 @@ name: XB9 GNUstep headless GUI baseline
 
 on:
   pull_request:
-    paths:
-      - ".github/workflows/xb9-gnustep-headless.yml"
-      - "docs/architecture/xb9-gnustep-headless-test-feasibility.md"
-      - "docs/architecture/xb9-responder-chain-contract.md"
-      - "tests/xb9/gnustep_responder_chain_contract.m"
-      - "tests/xb9/gnustep_view_hierarchy_responder_chain.m"
-      - "tests/xb9/gnustep_window_first_responder_transitions.m"
-      - "tests/xb9/gnustep_key_view_loop_navigation.m"
-      - "docs/architecture/xb9-key-view-loop-navigation.md"
-      - "tests/xb9/gnustep_keyboard_event_dispatch.m"
-      - "docs/architecture/xb9-keyboard-event-dispatch.md"
-      - "tests/xb9/gnustep_input_event_routing_batch.m"
-      - "docs/architecture/xb9-input-event-routing-batch.md"
-      - "README.md"
   push:
     branches:
       - "xb9/**"
-    paths:
-      - ".github/workflows/xb9-gnustep-headless.yml"
-      - "docs/architecture/xb9-gnustep-headless-test-feasibility.md"
-      - "docs/architecture/xb9-responder-chain-contract.md"
-      - "tests/xb9/gnustep_responder_chain_contract.m"
-      - "tests/xb9/gnustep_view_hierarchy_responder_chain.m"
-      - "tests/xb9/gnustep_window_first_responder_transitions.m"
-      - "tests/xb9/gnustep_key_view_loop_navigation.m"
-      - "docs/architecture/xb9-key-view-loop-navigation.md"
-      - "tests/xb9/gnustep_keyboard_event_dispatch.m"
-      - "docs/architecture/xb9-keyboard-event-dispatch.md"
-      - "README.md"
-      - "tests/xb9/gnustep_input_event_routing_batch.m"
-      - "docs/architecture/xb9-input-event-routing-batch.md"
   workflow_dispatch:
 
 permissions:
