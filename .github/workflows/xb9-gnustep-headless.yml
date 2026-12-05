@@ -12,7 +12,11 @@ on:
       - "tests/xb9/gnustep_key_view_loop_navigation.m"
       - "docs/architecture/xb9-key-view-loop-navigation.md"
       - "tests/xb9/gnustep_keyboard_event_dispatch.m"
-      - "docs/architecture/xb9-keyboard-event-dispatch.md"\n      - "tests/xb9/gnustep_input_event_routing_batch.m"\n      - "docs/architecture/xb9-input-event-routing-batch.md"
+      - "docs/architecture/xb9-keyboard-event-dispatch.md"
+      - "tests/xb9/gnustep_input_event_routing_batch.m"
+      - "docs/architecture/xb9-input-event-routing-batch.md"
+      - "tests/xb9/gnustep_input_event_routing_batch.m"
+      - "docs/architecture/xb9-input-event-routing-batch.md"
       - "README.md"
   push:
     branches:
@@ -81,7 +85,8 @@ jobs:
       - name: Record system package versions
         run: |
           set -euo pipefail
-          dpkg-query -W -f='${binary:Package}=${Version}\n' | sort > /tmp/xb9-system-packages.txt
+          dpkg-query -W -f='${binary:Package}=${Version}
+' | sort > /tmp/xb9-system-packages.txt
           {
             echo "### Ubuntu runner package versions"
             echo 'System package versions are captured in the log artifact for this run.'
@@ -112,12 +117,18 @@ jobs:
             echo "### Pinned GNUstep source revisions"
             echo "| Component | Commit |"
             echo "|---|---|"
-            printf '| tools-make | %s |\n' "$TOOLS_MAKE_SHA"
-            printf '| libobjc2 | %s |\n' "$LIBOBJC2_SHA"
-            printf '| swift-corelibs-libdispatch | %s |\n' "$LIBDISPATCH_SHA"
-            printf '| libs-base | %s |\n' "$LIBS_BASE_SHA"
-            printf '| libs-gui | %s |\n' "$LIBS_GUI_SHA"
-            printf '| libs-back | %s |\n' "$LIBS_BACK_SHA"
+            printf '| tools-make | %s |
+' "$TOOLS_MAKE_SHA"
+            printf '| libobjc2 | %s |
+' "$LIBOBJC2_SHA"
+            printf '| swift-corelibs-libdispatch | %s |
+' "$LIBDISPATCH_SHA"
+            printf '| libs-base | %s |
+' "$LIBS_BASE_SHA"
+            printf '| libs-gui | %s |
+' "$LIBS_GUI_SHA"
+            printf '| libs-back | %s |
+' "$LIBS_BACK_SHA"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build and install Objective-C runtime
@@ -313,6 +324,7 @@ jobs:
             build/xb9-view-hierarchy/*.log
             build/xb9-first-responder/*.log
             build/xb9-key-view-loop/*.log
-            build/xb9-keyboard-events/*.log\n            build/xb9-input-routing/*.log
+            build/xb9-keyboard-events/*.log
+            build/xb9-input-routing/*.log
           if-no-files-found: warn
           retention-days: 14
