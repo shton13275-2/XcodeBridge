@@ -69,3 +69,10 @@ No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/
 ## XB9-3a: GNUstep headless GUI test feasibility
 
 - XB9-3a confirms that GNUstep upstream currently runs its GUI test suite on Ubuntu 24.04 using the Cairo backend, Xvfb, `gdnc`, and `xvfb-run -a make check`. The normal Linux jobs are not equivalent: upstream explicitly builds `libs-back` for the headless GUI job because that backend is needed to run GUI tests rather than skip them. This establishes a feasible Linux test route, not XcodeBridge test results or Apple AppKit compatibility. The next stage is an isolated, pinned upstream-baseline workflow with logs and explicit failure handling. See `docs/architecture/xb9-gnustep-headless-test-feasibility.md`.
+
+
+## XB9-3b: Pinned GNUstep headless GUI baseline workflow
+
+- Added `.github/workflows/xb9-gnustep-headless.yml`, an isolated Ubuntu 24.04 workflow that follows the GNUstep upstream Cairo/Xvfb test path. It pins the GNUstep GUI source and its source dependencies by commit SHA, verifies each checkout, builds the GNUstep 2.2 runtime stack, and runs `xvfb-run -a make check`.
+- The workflow captures installed apt package versions and build/test logs, with a 90-minute timeout. The runner's Ubuntu image and apt repository are not immutable, so this is source-pinned rather than fully hermetic.
+- The workflow has been added but its first GitHub Actions result has not yet been verified. A passing run would validate only this GNUstep/Linux baseline, not Apple AppKit or Xcode compatibility. See `docs/architecture/xb9-gnustep-headless-test-feasibility.md`.
