@@ -65,7 +65,7 @@ jobs:
       - name: Record system package versions
         run: |
           set -euo pipefail
-          dpkg-query -W -f='${binary:Package}=${Version}\\n' | sort > /tmp/xb9-system-packages.txt
+          dpkg-query -W -f='${binary:Package}=${Version}\n' | sort > /tmp/xb9-system-packages.txt
           {
             echo "### Ubuntu runner package versions"
             echo 'System package versions are captured in the log artifact for this run.'
@@ -96,12 +96,12 @@ jobs:
             echo "### Pinned GNUstep source revisions"
             echo "| Component | Commit |"
             echo "|---|---|"
-            printf '| tools-make | %s |\\n' "$TOOLS_MAKE_SHA"
-            printf '| libobjc2 | %s |\\n' "$LIBOBJC2_SHA"
-            printf '| swift-corelibs-libdispatch | %s |\\n' "$LIBDISPATCH_SHA"
-            printf '| libs-base | %s |\\n' "$LIBS_BASE_SHA"
-            printf '| libs-gui | %s |\\n' "$LIBS_GUI_SHA"
-            printf '| libs-back | %s |\\n' "$LIBS_BACK_SHA"
+            printf '| tools-make | %s |\n' "$TOOLS_MAKE_SHA"
+            printf '| libobjc2 | %s |\n' "$LIBOBJC2_SHA"
+            printf '| swift-corelibs-libdispatch | %s |\n' "$LIBDISPATCH_SHA"
+            printf '| libs-base | %s |\n' "$LIBS_BASE_SHA"
+            printf '| libs-gui | %s |\n' "$LIBS_GUI_SHA"
+            printf '| libs-back | %s |\n' "$LIBS_BACK_SHA"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build and install Objective-C runtime
