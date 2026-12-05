@@ -105,3 +105,11 @@ No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/
 - PR #53 CI on commit `0fdec9477f114f47ff90ae6c6febd547072354f1` passed. The new probe emitted `XB9_GNUSTEP_KEYBOARD_EVENT_DISPATCH_OK`; the pinned upstream GNUstep GUI suite reported **4,940 passed, 6 skipped sets, 0 failed**, ending with `All OK!`. GNUstep PR run: [#47528832319](https://github.com/actions/runs/47528832319). Logs artifact: [15936088222](https://github.com/actions/runs/47528832319/artifacts/15936088222).
 - Companion Python, Win32/Cairo, Windows API, and Darwin Mach-O workflows passed. Darling/WSL2 run [#47528832294](https://github.com/actions/runs/47528832294) completed with the WSL2 Darling execution job cancelled during package/runtime setup; WSL2 boot, fixture build, Linux Darling execution, and other jobs passed. This run does not prove Darling execution inside WSL2. The partial-run logs artifact is [15935964835](https://github.com/actions/runs/47528832294/artifacts/15935964835).
 - This is synthetic GNUstep/Linux evidence only. It does not test physical keyboard input, real window-server input capture, Full Keyboard Access settings, accessibility, Apple AppKit, Apple API/ABI equivalence, or Xcode on Windows. See `docs/architecture/xb9-keyboard-event-dispatch.md`.
+
+
+## XB9-9: Batched keyboard and pointer event routing
+
+- Added one GNUstep/Linux probe that sends a synthetic Command-modified key-down and Control-modified left mouse-down through `NSApplication -sendEvent:`. It checks first-responder key delivery, mouse hit delivery to a view, and preservation of modifier flags while the test window remains non-key.
+- The test is included in the pinned GNUstep Cairo/Xvfb workflow and its compile/test logs are uploaded as an artifact.
+- CI validation is pending for this branch. No pass is claimed until the workflow completes and emits `XB9_GNUSTEP_INPUT_EVENT_ROUTING_BATCH_OK`.
+- This is synthetic GNUstep/Linux evidence only. It does not establish physical input, native Windows event integration, Apple AppKit equivalence, text input method behavior, or Xcode-on-Windows execution. See `docs/architecture/xb9-input-event-routing-batch.md`.
