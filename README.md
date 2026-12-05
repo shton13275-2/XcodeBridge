@@ -64,3 +64,8 @@ Workflow path filters, per-PR concurrency cancellation, and stage-specific valid
 ## Explicit non-claims
 
 No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/CoreFoundation binary compatibility, CoreGraphics API/ABI compatibility, Darwin service compatibility, full dyld compatibility, Xcode IDE launch, or complete Xcode build workflow has been demonstrated. The host-independent view and event models are project-defined models, not reproductions of AppKit semantics.
+
+
+## XB9-3a: GNUstep headless GUI test feasibility
+
+- XB9-3a confirms that GNUstep upstream currently runs its GUI test suite on Ubuntu 24.04 using the Cairo backend, Xvfb, `gdnc`, and `xvfb-run -a make check`. The normal Linux jobs are not equivalent: upstream explicitly builds `libs-back` for the headless GUI job because that backend is needed to run GUI tests rather than skip them. This establishes a feasible Linux test route, not XcodeBridge test results or Apple AppKit compatibility. The next stage is an isolated, pinned upstream-baseline workflow with logs and explicit failure handling. See `docs/architecture/xb9-gnustep-headless-test-feasibility.md`.
