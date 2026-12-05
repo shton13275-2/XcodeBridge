@@ -10,6 +10,7 @@ on:
       - "docs/architecture/xb8-z-order-parent-clipping.md"
       - "docs/architecture/xb8-view-lifecycle-invalidation.md"
       - "docs/architecture/xb8-focus-capture-lifecycle.md"
+      - "docs/architecture/xb8-win32-pointer-capture-api.md"
       - "README.md"
   push:
     branches:
@@ -19,6 +20,10 @@ on:
       - ".github/workflows/xb8-integrated-host-ui.yml"
       - "docs/architecture/xb8-host-ui-integration.md"
       - "docs/architecture/xb8-logical-view-tree-host-integration.md"
+      - "docs/architecture/xb8-z-order-parent-clipping.md"
+      - "docs/architecture/xb8-view-lifecycle-invalidation.md"
+      - "docs/architecture/xb8-focus-capture-lifecycle.md"
+      - "docs/architecture/xb8-win32-pointer-capture-api.md"
       - "README.md"
 
 permissions:
@@ -50,18 +55,18 @@ jobs:
       - name: Inspect host graphics dependencies
         run: |
           set -euo pipefail
-          printf 'Host: %s\n' "$(uname -a)"
-          printf 'Cairo: %s\n' "$(pkg-config --modversion cairo)"
+          printf 'Host: %s\\n' "$(uname -a)"
+          printf 'Cairo: %s\\n' "$(pkg-config --modversion cairo)"
           grep -E '^#define CAIRO_HAS_WIN32_SURFACE 1' /ucrt64/include/cairo/cairo-features.h
 
       - name: Compile and run two-window host integration
         run: |
           set -euo pipefail
           mkdir -p build/xb8/host-ui
-          gcc -std=c11 -Wall -Wextra -Werror \
-            tests/xb8/integrated_win32_cairo_host_probe.c \
-            -o build/xb8/host-ui/integrated_win32_cairo_host_probe.exe \
-            $(pkg-config --cflags --libs cairo) \
+          gcc -std=c11 -Wall -Wextra -Werror \\
+            tests/xb8/integrated_win32_cairo_host_probe.c \\
+            -o build/xb8/host-ui/integrated_win32_cairo_host_probe.exe \\
+            $(pkg-config --cflags --libs cairo) \\
             -lgdi32 -luser32
           ./build/xb8/host-ui/integrated_win32_cairo_host_probe.exe | tee build/xb8/host-ui/integrated.log
           grep -F "XB8_HOST_UI_INTEGRATION_OK" build/xb8/host-ui/integrated.log
@@ -69,50 +74,54 @@ jobs:
       - name: Compile and run logical view tree integration
         run: |
           set -euo pipefail
-          gcc -std=c11 -Wall -Wextra -Werror \
-            tests/xb8/logical_view_tree_host_integration_probe.c \
-            -o build/xb8/host-ui/logical_view_tree_host_integration_probe.exe \
-            $(pkg-config --cflags --libs cairo) \
+          gcc -std=c11 -Wall -Wextra -Werror \\
+            tests/xb8/logical_view_tree_host_integration_probe.c \\
+            -o build/xb8/host-ui/logical_view_tree_host_integration_probe.exe \\
+            $(pkg-config --cflags --libs cairo) \\
             -lgdi32 -luser32
           ./build/xb8/host-ui/logical_view_tree_host_integration_probe.exe | tee build/xb8/host-ui/logical-tree.log
           grep -F "XB8_LOGICAL_VIEW_TREE_HOST_OK" build/xb8/host-ui/logical-tree.log
 
-
       - name: Compile and run z-order and parent-clipping integration
         run: |
           set -euo pipefail
-          mkdir -p build/xb8/host-ui
-          gcc -std=c11 -Wall -Wextra -Werror \
-            tests/xb8/z_order_parent_clipping_probe.c \
-            -o build/xb8/host-ui/z_order_parent_clipping_probe.exe \
-            $(pkg-config --cflags --libs cairo) \
+          gcc -std=c11 -Wall -Wextra -Werror \\
+            tests/xb8/z_order_parent_clipping_probe.c \\
+            -o build/xb8/host-ui/z_order_parent_clipping_probe.exe \\
+            $(pkg-config --cflags --libs cairo) \\
             -lgdi32 -luser32
           ./build/xb8/host-ui/z_order_parent_clipping_probe.exe | tee build/xb8/host-ui/z-order-parent-clipping.log
           grep -F "XB8_Z_ORDER_PARENT_CLIP_OK" build/xb8/host-ui/z-order-parent-clipping.log
 
-
       - name: Compile and run view lifecycle invalidation integration
         run: |
           set -euo pipefail
-          mkdir -p build/xb8/host-ui
-          gcc -std=c11 -Wall -Wextra -Werror \
-            tests/xb8/view_lifecycle_invalidation_probe.c \
-            -o build/xb8/host-ui/view_lifecycle_invalidation_probe.exe \
-            $(pkg-config --cflags --libs cairo) \
+          gcc -std=c11 -Wall -Wextra -Werror \\
+            tests/xb8/view_lifecycle_invalidation_probe.c \\
+            -o build/xb8/host-ui/view_lifecycle_invalidation_probe.exe \\
+            $(pkg-config --cflags --libs cairo) \\
             -lgdi32 -luser32
           ./build/xb8/host-ui/view_lifecycle_invalidation_probe.exe | tee build/xb8/host-ui/view-lifecycle-invalidation.log
           grep -F "XB8_VIEW_LIFECYCLE_INVALIDATION_OK" build/xb8/host-ui/view-lifecycle-invalidation.log
 
-
       - name: Compile and run focus and pointer-capture lifecycle integration
         run: |
           set -euo pipefail
-          mkdir -p build/xb8/host-ui
-          gcc -std=c11 -Wall -Wextra -Werror \
-            tests/xb8/focus_capture_lifecycle_probe.c \
+          gcc -std=c11 -Wall -Wextra -Werror \\
+            tests/xb8/focus_capture_lifecycle_probe.c \\
             -o build/xb8/host-ui/focus_capture_lifecycle_probe.exe
           ./build/xb8/host-ui/focus_capture_lifecycle_probe.exe | tee build/xb8/host-ui/focus-capture-lifecycle.log
           grep -F "XB8_FOCUS_CAPTURE_LIFECYCLE_OK" build/xb8/host-ui/focus-capture-lifecycle.log
+
+      - name: Compile and run native Win32 pointer-capture API probe
+        run: |
+          set -euo pipefail
+          gcc -std=c11 -Wall -Wextra -Werror \\
+            tests/xb8/win32_pointer_capture_api_probe.c \\
+            -o build/xb8/host-ui/win32_pointer_capture_api_probe.exe \\
+            -luser32
+          ./build/xb8/host-ui/win32_pointer_capture_api_probe.exe | tee build/xb8/host-ui/win32-pointer-capture-api.log
+          grep -F "XB8_WIN32_POINTER_CAPTURE_API_OK" build/xb8/host-ui/win32-pointer-capture-api.log
 
       - name: Upload integrated host UI evidence
         if: always()
