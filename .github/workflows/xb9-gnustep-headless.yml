@@ -269,7 +269,7 @@ jobs:
             2>&1 | tee build/xb9-keyboard-events/test.log
 
       - name: Run XcodeBridge batched keyboard and pointer event routing probe
-        if: github.event_name == 'pull_request'
+        if: hashFiles('tests/xb9/gnustep_input_event_routing_batch.m') != ''
         working-directory: ${{ github.workspace }}
         run: |
           set -eo pipefail
