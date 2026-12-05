@@ -91,3 +91,9 @@ No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/
 ## XB9-6: NSWindow first-responder transition probe
 
 - Added a GNUstep/Linux probe for `NSWindow -makeFirstResponder:` using two attached test views with controllable `becomeFirstResponder` and `resignFirstResponder` results. It checks refusal to resign, fallback to the window when the proposed responder refuses promotion, successful promotion, and the nil-to-window transition. The Apple public contract and pinned GNUstep implementation inspection are documented. The test runs under Xvfb and emits `XB9_GNUSTEP_WINDOW_FIRST_RESPONDER_TRANSITIONS_OK`. CI run [#47526917042](https://github.com/actions/runs/47526917042) passed: the new probe, both preceding XcodeBridge responder-chain probes, and the pinned upstream GNUstep GUI suite. The companion Python, Win32/Cairo, Windows API, Darwin Mach-O, and Darling/WSL2 workflows also completed successfully. Evidence artifact: [15935936347](https://github.com/actions/runs/47526917042/artifacts/15935936347). This is a narrow GNUstep observation, not Apple AppKit execution or Xcode-on-Windows evidence. See `docs/architecture/xb9-window-first-responder-transitions.md`.
+
+
+
+## XB9-7: NSView key-view loop navigation probe
+
+- Added a GNUstep/Linux probe for explicit `NSView` key-view loop links and `NSWindow` forward/backward key-view selection. It verifies reciprocal previous/next links, ordinary traversal, and skipping a view whose `acceptsFirstResponder` returns false. The probe runs under Xvfb in the pinned GNUstep headless workflow and emits `XB9_GNUSTEP_KEY_VIEW_LOOP_NAVIGATION_OK`. CI validation is pending. This checks programmatic GNUstep navigation only; it does not synthesize Tab/Shift-Tab events, activate a key window, execute Apple AppKit, or demonstrate Xcode on Windows. See `docs/architecture/xb9-key-view-loop-navigation.md`.
