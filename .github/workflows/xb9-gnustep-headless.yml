@@ -30,6 +30,8 @@ on:
       - "docs/architecture/xb9-key-view-loop-navigation.md"
       - "tests/xb9/gnustep_keyboard_event_dispatch.m"
       - "docs/architecture/xb9-keyboard-event-dispatch.md"
+      - "tests/xb9/gnustep_input_event_routing_batch.m"
+      - "docs/architecture/xb9-input-event-routing-batch.md"
       - "README.md"
   workflow_dispatch:
 
