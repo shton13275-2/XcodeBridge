@@ -1,0 +1,67 @@
+name: XB9-14 Windows Mach-O entry feasibility
+
+on:
+  pull_request:
+    paths:
+      - "tests/xb9/**"
+      - "tests/test_generate_minimal_macho_fixture.py"
+      - "docs/architecture/xb9-14-windows-macho-entry.md"
+      - "README.md"
+      - ".github/workflows/xb9-windows-macho-entry.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xb9-windows-macho-entry-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-macho-entry:
+    name: Map and enter a controlled x86_64 Mach-O image
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Generate controlled no-import Mach-O fixtures
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/windows-macho-entry"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          python tests/xb9/generate_minimal_macho_fixture.py --output-dir $out |
+            Tee-Object -FilePath (Join-Path $out "fixture-generation.txt")
+          if ($LASTEXITCODE -ne 0) { throw "Mach-O fixture generation failed: $LASTEXITCODE" }
+      - name: Compile the bounded Windows loader probe
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/windows-macho-entry"
+          $exe = Join-Path $out "windows_macho_entry_probe.exe"
+          & cl /nologo /W4 /WX /std:c11 /TC tests/xb9/windows_macho_entry_probe.c "/Fe:$exe"
+          if ($LASTEXITCODE -ne 0) { throw "Windows Mach-O entry probe compilation failed: $LASTEXITCODE" }
+      - name: Execute positive and negative Mach-O fixtures
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/windows-macho-entry"
+          $exe = Join-Path $out "windows_macho_entry_probe.exe"
+          $valid = Join-Path $out "valid.macho"
+          $wrongArch = Join-Path $out "wrong-architecture.macho"
+          $badEntry = Join-Path $out "entry-out-of-range.macho"
+          & $exe $valid $wrongArch $badEntry 2>&1 |
+            Tee-Object -FilePath (Join-Path $out "windows-loader-observation.txt")
+          if ($LASTEXITCODE -ne 0) { throw "Windows Mach-O entry probe failed: $LASTEXITCODE" }
+          if (-not (Select-String -Path (Join-Path $out "windows-loader-observation.txt") -SimpleMatch "XB9_14_WINDOWS_MACHO_ENTRY_OK" -Quiet)) {
+            throw "XB9-14 success marker missing"
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb9-windows-macho-entry-evidence
+          path: build/xb9/windows-macho-entry
+          if-no-files-found: error
+          retention-days: 14
