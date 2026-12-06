@@ -92,6 +92,10 @@ The first Windows attempt compiled the C probe and successfully mapped and execu
 
 The probe now classifies a non-x86_64 CPU type or subtype as `unsupported_architecture`, separately from malformed Mach-O structure. The negative fixture remains required to be rejected before memory allocation. A fresh Windows run is pending.
 
+## Python fixture-test correction
+
+The first full Python test run found one test-only defect: the segment-name assertion used the two-character byte sequence backslash-plus-zero instead of a null byte when stripping the fixed-width Mach-O name field. The generated fixture and Windows execution were already correct. The assertion now uses a single null-byte escape; a fresh full Python test run is required before marking the suite green.
+
 ## Validation status
 
 **Pending Windows CI.** This stage is complete only after:
