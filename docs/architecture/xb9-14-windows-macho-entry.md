@@ -30,7 +30,7 @@ The test does not use private Apple headers, Apple SDKs, Apple frameworks, or Xc
 | `wrong-architecture.macho` | Same structure, but ARM64 CPU type | Reject before memory allocation |
 | `entry-out-of-range.macho` | x86_64, but `LC_MAIN.entryoff` is outside the segment | Reject before memory allocation |
 
-The valid file is exactly 8 KiB. Its entry bytes are `B8 2A 00 00 00 C3`, equivalent to the x86_64 instruction sequence `mov eax, 42; ret`. The entry takes no arguments, does not access the stack, and has no external references. This deliberately avoids claiming general Darwin/Windows calling-convention compatibility.
+The valid file is exactly 8 KiB and is mapped at an arbitrary Windows allocation base; this is safe only for this fixture because the entry contains no absolute addresses or relocations. The segment's maximum and initial protections are both read/execute. Its entry bytes are `B8 2A 00 00 00 C3`, equivalent to the x86_64 instruction sequence `mov eax, 42; ret`. The entry takes no arguments, does not access the stack, and has no external references. This deliberately avoids claiming general Darwin/Windows calling-convention compatibility.
 
 The synthetic image contains:
 - one 64-bit little-endian Mach-O header;
