@@ -64,3 +64,7 @@ The test uses GNUstep/libobjc2 only. It downloads no Apple SDK, Xcode package, A
 ## Validation status
 
 Pending the fresh GitHub Actions run for this change. No pass is claimed until the executable emits the success marker and the complete workflow job succeeds.
+
+## CI setup correction
+
+The first PR run reached the new runtime-reflection step after the pinned GNUstep build, upstream GUI suite, and XB9-4 through XB9-9 probes had passed. It exited before compiling the new probe because the step enabled Bash `nounset` (`set -u`) while sourcing GNUstep's `GNUstep.sh`; that script reads the shell-specific `ZSH_VERSION` variable, which is unset in Bash. The workflow step now uses `set -eo pipefail`, matching the other GNUstep probe steps. The runtime-reflection assertions have not yet executed; validation remains pending until a fresh run emits `XB9_GNUSTEP_RUNTIME_REFLECTION_CONTRACT_OK` and the complete job succeeds.
