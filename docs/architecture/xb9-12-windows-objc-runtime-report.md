@@ -48,6 +48,14 @@ This directly answers:
 
 These facts narrow the compatibility gap. They do not show that an Apple-built Mach-O image can call those entry points safely.
 
+## Linker failure diagnosis and correction
+
+The first CI attempt compiled the report source but failed while linking it. `lld-link` reported unresolved relocations against libobjc2 Objective-C section-boundary symbols such as `__start_.objcrt$SEL`, `__stop.objcrt$CLS`, and related metadata sections. The pre-existing Foundation and Objective-C runtime probes in the same job had already linked and executed successfully.
+
+The report translation unit originally contained no Objective-C class, selector, or method metadata of its own. The compiler-generated Objective-C initialization routine referenced the runtime metadata section boundaries, while that translation unit did not contribute the corresponding metadata sections. The corrected probe adds a small Foundation subclass and actually dispatches one method before collecting the report. This deliberately exercises the same normal Objective-C metadata-registration path as the already-passing runtime probe and ensures the report translation unit contributes metadata sections.
+
+This correction is a targeted response to the observed linker diagnostics. It is not marked fixed until the subsequent Windows CI run links, executes, emits the success marker, and uploads the evidence.
+
 ## Apple compatibility boundary
 
 No Apple SDK, Xcode package, Apple framework binary, private Apple component, or Apple runtime is downloaded, installed, or executed.
@@ -63,7 +71,7 @@ A live Apple-vs-Windows comparison is not part of this stage. The Windows GNUste
 
 ## Validation
 
-The Windows workflow must compile and run the new report, emit `XB9_12_WINDOWS_OBJC_RUNTIME_REPORT_OK`, generate the dispatch assembly, and upload the report and runtime inventory. A passing job proves only that this exact pinned GNUstep Windows candidate produced the recorded observations.
+The Windows workflow must compile and run the metadata-anchor dispatch and new report, emit `XB9_12_WINDOWS_OBJC_RUNTIME_REPORT_OK`, generate the dispatch assembly, and upload the report and runtime inventory. A passing job proves only that this exact pinned GNUstep Windows candidate produced the recorded observations.
 
 The result should be updated with the exact CI run, job, marker, and artifact after the workflow completes. Until then, validation is pending.
 
