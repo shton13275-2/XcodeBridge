@@ -153,9 +153,10 @@ No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/
 ## XB9-14: Windows Mach-O entry feasibility spike
 
 - Added a test-only Windows loader for a strict synthetic x86_64 Mach-O subset: one read/execute `__TEXT` segment, one `LC_MAIN`, and no imports or relocations.
-- The positive fixture contains only `mov eax, 42; ret`; negative fixtures test wrong architecture and an out-of-range entry. Both negative cases must be rejected before memory allocation.
-- The Windows probe validates command/range bounds, maps memory read/write, changes it to read/execute, flushes the instruction cache, and invokes the fixed zero-argument entry.
-- This does not implement general dyld, ABI, framework, or Xcode compatibility. No Apple SDK or third-party source is used. Validation is pending Windows CI. See `docs/architecture/xb9-14-windows-macho-entry.md`.
+- The positive fixture contains only `mov eax, 42; ret`; negative fixtures test wrong architecture and an out-of-range entry. Both negative cases were rejected before memory allocation.
+- The Windows probe validated command/range bounds, mapped memory read/write, changed it to read/execute, flushed the instruction cache, and invoked the fixed zero-argument entry. It returned `42`.
+- Windows CI [#47607744176](https://github.com/actions/runs/47607744176) passed with `XB9_14_WINDOWS_MACHO_ENTRY_OK` and uploaded [artifact #15970545139](https://github.com/actions/runs/47607744176/artifacts/15970545139). The Python suite [#47607744116](https://github.com/actions/runs/47607744116) passed all 132 tests.
+- This does not implement general dyld, ABI, framework, or Xcode compatibility. No Apple SDK or third-party source is used. See `docs/architecture/xb9-14-windows-macho-entry.md`.
 
 ### XB9-14 first Windows attempt
 
