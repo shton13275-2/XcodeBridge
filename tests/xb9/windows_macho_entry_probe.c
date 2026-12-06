@@ -8,6 +8,7 @@
 #define MH_MAGIC_64 0xFEEDFACFu
 #define MH_EXECUTE 2u
 #define CPU_TYPE_X86_64 0x01000007
+#define CPU_SUBTYPE_X86_64_ALL 3
 #define LC_SEGMENT_64 0x19u
 #define LC_MAIN 0x80000028u
 #define VM_PROT_READ 1
@@ -180,6 +181,7 @@ static probe_result inspect_and_run(const wchar_t *path) {
     memcpy(&header, file_bytes, sizeof(header));
 
     if (header.magic != MH_MAGIC_64 || header.filetype != MH_EXECUTE ||
+        header.cpusubtype != CPU_SUBTYPE_X86_64_ALL || header.flags != 0 ||
         header.ncmds != 2 || header.sizeofcmds !=
             sizeof(segment_command_64) + sizeof(entry_point_command) ||
         header.reserved != 0) {
@@ -235,7 +237,7 @@ static probe_result inspect_and_run(const wchar_t *path) {
         segment.fileoff != 0 ||
         segment.filesize != file_size ||
         segment.vmsize != file_size ||
-        segment.maxprot != (VM_PROT_READ | VM_PROT_WRITE | VM_PROT_EXECUTE) ||
+        segment.maxprot != (VM_PROT_READ | VM_PROT_EXECUTE) ||
         segment.initprot != (VM_PROT_READ | VM_PROT_EXECUTE) ||
         (segment.vmaddr & 0xFFFu) != 0 ||
         (segment.vmsize & 0xFFFu) != 0 ||
