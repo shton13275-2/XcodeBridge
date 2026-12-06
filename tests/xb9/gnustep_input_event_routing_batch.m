@@ -43,7 +43,7 @@ int main(void)
   NSApplication *app = [NSApplication sharedApplication];
   NSWindow *window = [[NSWindow alloc]
     initWithContentRect:NSMakeRect(0, 0, 240, 160)
-              styleMask:NSBorderlessWindowMask
+              styleMask:NSTitledWindowMask
                 backing:NSBackingStoreBuffered defer:YES];
   NSView *content = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 240, 160)];
   XB9InputProbeView *view = [[XB9InputProbeView alloc]
@@ -54,6 +54,12 @@ int main(void)
 
   [window setContentView:content];
   [content addSubview:view];
+
+  /* GNUstep's NSWindow implementation only permits titled or resizable
+     windows to become key by default. A borderless test window silently
+     rejects makeKeyAndOrderFront:, so use a titled window for this probe. */
+  ok &= check([window canBecomeKeyWindow],
+              "titled test window is eligible to become key");
   [app activateIgnoringOtherApps:YES];
   [window makeKeyAndOrderFront:nil];
 

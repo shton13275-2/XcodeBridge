@@ -109,7 +109,7 @@ No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/
 
 ## XB9-9: Batched keyboard and pointer event routing
 
-- Added one GNUstep/Linux probe that sends a synthetic Command-modified key-down and Control-modified left mouse-down through `NSApplication -sendEvent:`. It checks first-responder key delivery, verifies the mouse event's target window and hit-test result, then checks mouse delivery to the view and preservation of modifier flags with the test window activated and key.
-- The test is included in the pinned GNUstep Cairo/Xvfb workflow and its compile/test logs are uploaded as an artifact.
-- CI validation is pending for this stacked pull request; the base-branch workflow now contains the pull-request-only probe step. No pass is claimed until the workflow completes and emits `XB9_GNUSTEP_INPUT_EVENT_ROUTING_BATCH_OK`.
+- Added one GNUstep/Linux probe that sends a synthetic Command-modified key-down and Control-modified left mouse-down through `NSApplication -sendEvent:`. The test uses a titled window because the pinned GNUstep `NSWindow -canBecomeKeyWindow` implementation rejects borderless windows by default; it asserts key eligibility and key-window state before event dispatch.
+- The pinned GNUstep `NSWindow -sendEvent:` implementation only delivers an initial left click to the hit-tested view when the window was already key or the view accepts the first mouse. The probe establishes the key-window precondition before checking mouse delivery and modifier preservation.
+- Previous retries [#47531469526](https://github.com/actions/runs/47531469526) and [#47531475680](https://github.com/actions/runs/47531475680) failed because the borderless test window could not become key. The corrected titled-window probe is awaiting fresh CI validation; no pass is claimed until it emits `XB9_GNUSTEP_INPUT_EVENT_ROUTING_BATCH_OK`.
 - This is synthetic GNUstep/Linux evidence only. It does not establish physical input, native Windows event integration, Apple AppKit equivalence, text input method behavior, or Xcode-on-Windows execution. See `docs/architecture/xb9-input-event-routing-batch.md`.
