@@ -145,13 +145,6 @@ No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/
 
 ## XB9-14: Windows Mach-O entry feasibility spike
 
-- Added a test-only Windows loader for a strict synthetic x86_64 Mach-O subset: one `__TEXT` segment, one `LC_MAIN`, and no imports or relocations.
-- The positive fixture contains only `mov eax, 42; ret`; the negative fixtures test wrong architecture and an out-of-range entry. Both negative cases must be rejected before memory allocation.
-- The Windows probe validates ranges and command bounds, maps memory read/write, changes it to read/execute, flushes the instruction cache, and invokes the fixed zero-argument entry.
-- This does not implement general dyld, ABI, framework, or Xcode compatibility. No Apple SDK or third-party source is used. Validation is pending Windows CI. See `docs/architecture/xb9-14-windows-macho-entry.md`.
-
-## XB9-14: Windows Mach-O entry feasibility spike
-
 - Added a test-only Windows loader for a strict synthetic x86_64 Mach-O subset: one read/execute `__TEXT` segment, one `LC_MAIN`, and no imports or relocations.
 - The positive fixture contains only `mov eax, 42; ret`; negative fixtures test wrong architecture and an out-of-range entry. Both negative cases were rejected before memory allocation.
 - The Windows probe validated command/range bounds, mapped memory read/write, changed it to read/execute, flushed the instruction cache, and invoked the fixed zero-argument entry. It returned `42`.
@@ -166,4 +159,13 @@ No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/
 
 ### XB9-14 Python test follow-up
 
-- The first full Python suite found a test-only escaping error in the fixed-width `__TEXT` name assertion (the test attempted to strip backslash-plus-zero rather than a null byte). The generated fixture and Windows execution were correct; the assertion is corrected and the full suite must be rerun.
+- The fixed-width `__TEXT` name assertion was corrected to strip a null byte. The complete Python suite subsequently passed on the XB9-15 head in run [#47609852266](https://github.com/actions/runs/47609852266): **138 tests passed**.
+
+
+## XB9-15: Windows Mach-O in-image pointer rebase
+
+- Added a bounded synthetic x86_64 Mach-O fixture with three segments (`__TEXT`, `__DATA`, `__LINKEDIT`), `LC_DYLD_INFO_ONLY`, and exactly one classic `REBASE_TYPE_POINTER` fixup.
+- The Windows probe validates the single rebase opcode sequence and ULEB128 bounds before allocation, adjusts an in-image pointer to the actual mapping address, verifies the pointer, and executes the fixed synthetic entry (expected return value `42`).
+- Negative fixtures cover an out-of-range `__DATA` rebase offset and a truncated ULEB128 value; both must be rejected before allocation.
+- This is a test-only subset, not general dyld, chained-fixup, binding, dylib, Darwin runtime, framework, or Xcode support. No Apple SDK, Xcode package, Apple framework binary, private header, or third-party source is used. See `docs/architecture/xb9-15-windows-macho-rebase.md`.
+- Verified on the latest code head in Windows workflow [#47609852251](https://github.com/actions/runs/47609852251), job `145956787543`: valid fixture returned `42`, the rebased pointer matched the actual mapped entry address, and both malformed fixtures were rejected before allocation. The workflow emitted `XB9_15_WINDOWS_MACHO_REBASE_OK` and uploaded [artifact #15970578667](https://github.com/actions/runs/47609852251/artifacts/15970578667). The full Python test job in run [#47609852266](https://github.com/actions/runs/47609852266) passed all **138 tests**.

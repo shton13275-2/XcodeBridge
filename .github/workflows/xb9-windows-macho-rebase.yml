@@ -1,0 +1,69 @@
+name: XB9-15 Windows Mach-O in-image rebase
+on:
+  pull_request:
+    paths:
+      - "tests/xb9/generate_macho_rebase_fixture.py"
+      - "tests/xb9/windows_macho_rebase_probe.c"
+      - "tests/test_generate_macho_rebase_fixture.py"
+      - "docs/architecture/xb9-15-windows-macho-rebase.md"
+      - "README.md"
+      - ".github/workflows/xb9-windows-macho-rebase.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: xb9-windows-macho-rebase-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows-macho-rebase:
+    name: Rebase one controlled in-image pointer on Windows
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Generate controlled Mach-O rebase fixtures
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/windows-macho-rebase"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          python tests/xb9/generate_macho_rebase_fixture.py --output-dir $out |
+            Tee-Object -FilePath (Join-Path $out "fixture-generation.txt")
+          if ($LASTEXITCODE -ne 0) { throw "Mach-O rebase fixture generation failed: $LASTEXITCODE" }
+      - name: Run Python fixture tests
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -p test_generate_macho_rebase_fixture.py -v
+          if ($LASTEXITCODE -ne 0) { throw "Mach-O rebase fixture tests failed: $LASTEXITCODE" }
+      - name: Compile bounded Windows rebase probe
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/windows-macho-rebase"
+          $exe = Join-Path $out "windows_macho_rebase_probe.exe"
+          & cl /nologo /W4 /WX /std:c11 /TC tests/xb9/windows_macho_rebase_probe.c "/Fe:$exe"
+          if ($LASTEXITCODE -ne 0) { throw "Windows Mach-O rebase probe compilation failed: $LASTEXITCODE" }
+      - name: Execute positive and negative rebase fixtures
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/windows-macho-rebase"
+          $exe = Join-Path $out "windows_macho_rebase_probe.exe"
+          $valid = Join-Path $out "valid.macho"
+          $badOffset = Join-Path $out "rebase-out-of-range.macho"
+          $truncated = Join-Path $out "rebase-truncated-uleb.macho"
+          & $exe $valid $badOffset $truncated 2>&1 |
+            Tee-Object -FilePath (Join-Path $out "windows-rebase-observation.txt")
+          if ($LASTEXITCODE -ne 0) { throw "Windows Mach-O rebase probe failed: $LASTEXITCODE" }
+          if (-not (Select-String -Path (Join-Path $out "windows-rebase-observation.txt") -SimpleMatch "XB9_15_WINDOWS_MACHO_REBASE_OK" -Quiet)) {
+            throw "XB9-15 success marker missing"
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb9-windows-macho-rebase-evidence
+          path: build/xb9/windows-macho-rebase
+          if-no-files-found: error
+          retention-days: 14
