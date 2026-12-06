@@ -118,5 +118,12 @@ No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/
 ## XB9-10: Objective-C runtime reflection contract probe
 
 - Added a GNUstep/libobjc2 probe based on Apple's public Objective-C Runtime API contracts. It checks class registration/name/superclass, metaclass discovery, inherited method lookup, local method enumeration, method selector/argument/type metadata, inherited class-method lookup, instance-variable metadata/offset/instance size, and actual message dispatch.
-- The test is integrated into the pinned GNUstep headless workflow with warnings treated as errors. It will emit `XB9_GNUSTEP_RUNTIME_REFLECTION_CONTRACT_OK` only after all assertions pass.
+- The test is integrated into the pinned GNUstep headless workflow with warnings treated as errors. CI run [#47603850317](https://github.com/actions/runs/47603850317) completed successfully and emitted `XB9_GNUSTEP_RUNTIME_REFLECTION_CONTRACT_OK`; the upstream GUI suite reported **4,940 passed, 6 skipped sets, 0 failed**. Logs: [artifact 15968148720](https://github.com/actions/runs/47603850317/artifacts/15968148720).
 - This is a GNUstep runtime observation, not a comparison against a live Apple runtime. It does not establish Apple's Objective-C ABI, private metadata layout, Apple framework compatibility, or Xcode-on-Windows execution. No Apple SDK, Xcode, or Apple framework binary is downloaded or used. See `docs/architecture/xb9-runtime-reflection-contract.md`.
+
+
+## XB9-11: Apple Objective-C Runtime and GNUstep/libobjc2 contract comparison
+
+- Added a source-level comparison of Apple's published macOS Objective-C Runtime contract against GNUstep/libobjc2 at pinned source revision `d0b8a0401d030a23e1ca1218290b83b9ba892ed6`, plus Apple's open-source objc4-951.1 public `objc.h` at pinned revision `fb265098298302243cd7eeaa1f63f0ba7786dd9a`.
+- Confirmed distinctions requiring explicit attention: GNUstep runtime ABI selection and its `objc_msg_lookup_sender` path, Apple's documented `objc_msgSend` family, optional runtime capabilities that must be queried at runtime, and the default Windows `BOOL` typedef difference (`int` versus Apple's macOS `signed char` path).
+- This is source/documentation evidence, not a live Apple-runtime comparison. It does not prove an Apple binary can run against libobjc2, nor AppKit/Foundation compatibility or Xcode launch on Windows. No Apple SDK, Xcode package, or Apple framework binary was downloaded or used. See `docs/architecture/xb9-apple-runtime-contract-diff.md`.
