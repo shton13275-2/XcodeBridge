@@ -142,3 +142,10 @@ No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/
 - Wintosh is the closest Windows architecture reference; Morpheus contributes loader/fixup/ABI design references; Darling contributes the separation of Mach-O loading, Darwin services, and frameworks.
 - The gap map identifies Windows guest-image mapping and a no-import Mach-O entry test as the next missing end-to-end loader capability. It does not claim that any reference project runs Xcode on Windows.
 - No third-party source was copied. Wintosh's original MIT notice is not a blanket license for its mixed-provenance tree; Darling-derived GPL and other component notices require file-level review. See `docs/architecture/xb9-13-windows-macho-runtime-gap-map.md`.
+
+## XB9-14: Windows Mach-O entry feasibility spike
+
+- Added a test-only Windows loader for a strict synthetic x86_64 Mach-O subset: one `__TEXT` segment, one `LC_MAIN`, and no imports or relocations.
+- The positive fixture contains only `mov eax, 42; ret`; the negative fixtures test wrong architecture and an out-of-range entry. Both negative cases must be rejected before memory allocation.
+- The Windows probe validates ranges and command bounds, maps memory read/write, changes it to read/execute, flushes the instruction cache, and invokes the fixed zero-argument entry.
+- This does not implement general dyld, ABI, framework, or Xcode compatibility. No Apple SDK or third-party source is used. Validation is pending Windows CI. See `docs/architecture/xb9-14-windows-macho-entry.md`.
