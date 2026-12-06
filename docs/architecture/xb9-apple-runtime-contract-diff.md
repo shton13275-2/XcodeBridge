@@ -60,9 +60,9 @@ Apple documents weak-reference operations such as `objc_loadWeak` and `objc_stor
 
 ### 4. Windows header configuration can change ABI-relevant types
 
-At the pinned libobjc2 revision, `objc/runtime.h` defines `BOOL` as `signed char` when `STRICT_APPLE_COMPATIBILITY` is enabled. Otherwise, its Windows branch defines `BOOL` as `int`, while the ordinary non-Windows branch uses `unsigned char`.
+At the pinned Apple objc4-951.1 public header, the macOS target path selects `signed char BOOL` (unless the compiler's `__OBJC_BOOL_IS_BOOL` setting overrides the selection). At the pinned libobjc2 revision, `objc/runtime.h` defines `BOOL` as `signed char` when `STRICT_APPLE_COMPATIBILITY` is enabled. Otherwise, its Windows branch defines `BOOL` as `int`, while the ordinary non-Windows branch uses `unsigned char`.
 
-**Assessment:** the selected compatibility macros and target headers are part of the binary interface. A Windows build using default libobjc2 header settings must not be assumed to have Apple-compatible type definitions. This observation alone does not establish the complete Apple `BOOL` ABI or prove a particular binary failure; it identifies a configuration that must be made explicit and tested.
+**Assessment:** the selected compatibility macros and target headers are part of the binary interface. A Windows build using default libobjc2 header settings therefore selects a different `BOOL` base type from the normal Apple macOS header path. The strict-compatibility switch can align this particular typedef, but it does not establish overall ABI compatibility; this is one concrete configuration that must be explicit and tested.
 
 ### 5. Public metadata APIs are not permission to depend on private class layouts
 
@@ -85,7 +85,7 @@ Apple's runtime reference includes associated-object operations and block-backed
 | Message dispatch | `objc_msgSend` family and super/return variants | GNUstep 2.0 uses `objc_msg_lookup_sender`; some `objc_msgSend` entry points are architecture-dependent | High-priority ABI gap |
 | ARC / weak references | Public weak load/store and weak-ivar layout APIs | ARC/weak capability identifiers; optional runtime capability checks | Must test installed runtime and behavior |
 | Associated objects | Public get/set/remove APIs | Associated-reference capability | API exists; semantic parity unproven |
-| BOOL on Windows | Apple runtime's public type contract | Windows default header branch uses `int`; strict-compatibility branch uses `signed char` | Header configuration must be explicit |
+| BOOL on Windows | Apple objc4-951.1 macOS header selects `signed char` by default | Windows default libobjc2 header branch uses `int`; strict-compatibility branch uses `signed char` | Header configuration must be explicit |
 | Class metadata layout | Public types are opaque | libobjc2 has ABI-specific internal representations | Never assume layout equivalence |
 | Blocks | Public block-backed IMP APIs | Blocks runtime entry points are declared | Lifetime/ABI parity unproven |
 
