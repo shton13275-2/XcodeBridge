@@ -66,7 +66,7 @@ The wrong-architecture and out-of-range-entry fixtures must be rejected before a
 Run locally with:
 
 ```powershell
-python -m unittest tests/test_generate_minimal_macho_fixture.py -v
+python -m unittest discover -s tests -p test_generate_minimal_macho_fixture.py -v
 ```
 
 The repository's normal Python CI also discovers this test through `python -m unittest discover -s tests -v`.
