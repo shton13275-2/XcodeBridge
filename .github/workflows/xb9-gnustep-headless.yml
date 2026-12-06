@@ -15,6 +15,8 @@ on:
       - "docs/architecture/xb9-keyboard-event-dispatch.md"
       - "tests/xb9/gnustep_input_event_routing_batch.m"
       - "docs/architecture/xb9-input-event-routing-batch.md"
+      - "tests/xb9/gnustep_runtime_reflection_contract.m"
+      - "docs/architecture/xb9-runtime-reflection-contract.md"
       - "README.md"
   push:
     branches:
@@ -285,6 +287,21 @@ jobs:
           xvfb-run -a ./build/xb9-input-routing/gnustep_input_event_routing_batch \
             2>&1 | tee build/xb9-input-routing/test.log
 
+
+      - name: Run XcodeBridge Objective-C runtime reflection contract probe
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          source "$INSTALL_PATH/share/GNUstep/Makefiles/GNUstep.sh"
+          mkdir -p build/xb9-runtime-reflection
+          clang -Wall -Wextra -Werror $(gnustep-config --objc-flags) \
+            tests/xb9/gnustep_runtime_reflection_contract.m \
+            -o build/xb9-runtime-reflection/gnustep_runtime_reflection_contract \
+            $(gnustep-config --base-libs) \
+            2>&1 | tee build/xb9-runtime-reflection/compile.log
+          ./build/xb9-runtime-reflection/gnustep_runtime_reflection_contract \
+            2>&1 | tee build/xb9-runtime-reflection/test.log
+
       - name: Record test outcome
         if: always()
         run: |
@@ -320,5 +337,6 @@ jobs:
             build/xb9-key-view-loop/*.log
             build/xb9-keyboard-events/*.log
             build/xb9-input-routing/*.log
+            build/xb9-runtime-reflection/*.log
           if-no-files-found: warn
           retention-days: 14
