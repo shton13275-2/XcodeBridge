@@ -293,7 +293,9 @@ jobs:
       - name: Run XcodeBridge Objective-C runtime reflection contract probe
         working-directory: ${{ github.workspace }}
         run: |
-          set -euo pipefail
+          # GNUstep.sh reads shell-specific variables such as ZSH_VERSION.
+          # Keep nounset disabled while sourcing it; retain errexit and pipefail.
+          set -eo pipefail
           source "$INSTALL_PATH/share/GNUstep/Makefiles/GNUstep.sh"
           mkdir -p build/xb9-runtime-reflection
           clang -Wall -Wextra -Werror $(gnustep-config --objc-flags) \
