@@ -127,3 +127,9 @@ No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/
 - Added a source-level comparison of Apple's published macOS Objective-C Runtime contract against GNUstep/libobjc2 at pinned source revision `d0b8a0401d030a23e1ca1218290b83b9ba892ed6`, plus Apple's open-source objc4-951.1 public `objc.h` at pinned revision `fb265098298302243cd7eeaa1f63f0ba7786dd9a`.
 - Confirmed distinctions requiring explicit attention: GNUstep runtime ABI selection and its `objc_msg_lookup_sender` path, Apple's documented `objc_msgSend` family, optional runtime capabilities that must be queried at runtime, and the default Windows `BOOL` typedef difference (`int` versus Apple's macOS `signed char` path).
 - This is source/documentation evidence, not a live Apple-runtime comparison. It does not prove an Apple binary can run against libobjc2, nor AppKit/Foundation compatibility or Xcode launch on Windows. No Apple SDK, Xcode package, or Apple framework binary was downloaded or used. See `docs/architecture/xb9-apple-runtime-contract-diff.md`.
+
+
+## XB9-12: Windows Objective-C runtime identity and capability report
+
+- Added a Windows CI report for the actual pinned GNUstep MSVC candidate: Clang target/ABI/flags, Objective-C runtime DLL identity and exports, `objc.lib` symbols, runtime capability queries, Windows `BOOL` representation, and generated assembly for normal and superclass message sends.
+- This stage measures GNUstep on Windows only. It does not execute or compare Apple's runtime, prove Apple ABI compatibility, or demonstrate Apple-built Mach-O loading or Xcode launch. Validation remains pending until the Windows job emits `XB9_12_WINDOWS_OBJC_RUNTIME_REPORT_OK` and uploads its evidence. See `docs/architecture/xb9-12-windows-objc-runtime-report.md`.
