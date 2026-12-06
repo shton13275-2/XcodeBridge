@@ -33,6 +33,10 @@ class MinimalMachOFixtureTests(unittest.TestCase):
         segment_cmd, segment_size = struct.unpack_from("<II", data, 32)
         self.assertEqual(segment_cmd, LC_SEGMENT_64)
         self.assertEqual(segment_size, 72)
+        segment = struct.unpack_from("<II16sQQQQiiII", data, 32)
+        self.assertEqual(segment[2].rstrip(b"\\0"), b"__TEXT")
+        self.assertEqual(segment[7], 5)
+        self.assertEqual(segment[8], 5)
         entry_cmd, entry_size, entry_offset, stack_size = struct.unpack_from(
             "<IIQQ", data, 104
         )
