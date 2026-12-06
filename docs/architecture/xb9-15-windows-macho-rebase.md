@@ -81,3 +81,17 @@ Runner: windows-2025, x64 MSVC. The workflow generates fixtures, runs focused Py
 A pass proves only this exact synthetic x86_64 Mach-O subset on the tested Windows runner. It does not prove general dyld opcode compatibility, chained fixups, binds, dylibs, @rpath, arbitrary segment placement, general ASLR, Darwin process startup, Mach IPC, Apple Objective-C/Swift ABI, Foundation, AppKit, CoreGraphics, Metal, code signing, sandboxing, or Xcode IDE launch.
 
 No Apple SDK, Xcode package, Apple framework binary, or private Apple component is downloaded, installed, cached, or uploaded.
+
+
+## Validation result
+
+Verified on Windows 2025 x64 in GitHub Actions run [#47609852251](https://github.com/actions/runs/47609852251), job ID `145956787543`, head `e5d48f2adedc3e470b6d808475a3515163c4dab7`:
+
+- Valid fixture: `status=executed`, return value `42`, memory allocation attempted.
+- The reported rebased pointer matched the mapped entry address.
+- Out-of-range rebase offset: `invalid_rebase`, rejected before allocation.
+- Truncated ULEB128: `invalid_rebase`, rejected before allocation.
+- Success marker: `XB9_15_WINDOWS_MACHO_REBASE_OK`.
+- Evidence artifact: [#15970578667](https://github.com/actions/runs/47609852251/artifacts/15970578667).
+
+The full Python test job in run [#47609852266](https://github.com/actions/runs/47609852266) passed **138 tests**, including all six XB9-15 fixture tests. These results validate only the synthetic fixture contract described above.
