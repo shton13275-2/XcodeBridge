@@ -135,3 +135,10 @@ No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/
 - This stage measures GNUstep on Windows only. It does not execute or compare Apple's runtime, prove Apple ABI compatibility, or demonstrate Apple-built Mach-O loading or Xcode launch. Validation remains pending until the Windows job emits `XB9_12_WINDOWS_OBJC_RUNTIME_REPORT_OK` and uploads its evidence. See `docs/architecture/xb9-12-windows-objc-runtime-report.md`.
 
 - XB9-12 Windows CI passed in run [#47606791741](https://github.com/actions/runs/47606791741), job `145947134481`. The report emitted `XB9_12_WINDOWS_OBJC_RUNTIME_REPORT_OK`, verified the Objective-C metadata anchor dispatch returned 42, recorded `BOOL` as signed 4-byte `int` (`encoding=i`) under the default Windows configuration, and reported all six queried libobjc2 capabilities as supported. The assembly-only output step also completed and the evidence artifact was uploaded: [15968923116](https://github.com/actions/runs/47606791741/artifacts/15968923116). This is GNUstep/libobjc2 evidence only, not Apple ABI parity. See `docs/architecture/xb9-12-windows-objc-runtime-report.md` and [PR #57](https://github.com/shton13275-2/XcodeBridge/pull/57).
+
+## XB9-13: Windows Mach-O runtime compatibility gap map
+
+- Compared XcodeBridge's current static Mach-O inspection, Windows native-loader boundary, GNUstep/Swift probes, and Win32/Cairo models against pinned Wintosh, Darling, and Morpheus source snapshots.
+- Wintosh is the closest Windows architecture reference; Morpheus contributes loader/fixup/ABI design references; Darling contributes the separation of Mach-O loading, Darwin services, and frameworks.
+- The gap map identifies Windows guest-image mapping and a no-import Mach-O entry test as the next missing end-to-end loader capability. It does not claim that any reference project runs Xcode on Windows.
+- No third-party source was copied. Wintosh's original MIT notice is not a blanket license for its mixed-provenance tree; Darling-derived GPL and other component notices require file-level review. See `docs/architecture/xb9-13-windows-macho-runtime-gap-map.md`.
