@@ -86,6 +86,12 @@ The workflow:
 
 The artifact contains synthetic test data only. No Apple SDK, Xcode package, Apple framework binary, or private Apple component is downloaded, installed, cached, or uploaded.
 
+## First Windows attempt — classification correction
+
+The first Windows attempt compiled the C probe and successfully mapped and executed the valid synthetic image; it returned exactly `42`. The out-of-range entry fixture was also rejected before allocation. The workflow failed only because the wrong-architecture fixture was classified as `invalid_macho`: the x86_64 subtype check ran before the CPU type classification, so the ARM64 fixture's subtype value was rejected as a generic header error.
+
+The probe now classifies a non-x86_64 CPU type or subtype as `unsupported_architecture`, separately from malformed Mach-O structure. The negative fixture remains required to be rejected before memory allocation. A fresh Windows run is pending.
+
 ## Validation status
 
 **Pending Windows CI.** This stage is complete only after:
