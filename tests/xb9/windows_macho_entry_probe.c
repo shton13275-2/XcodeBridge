@@ -181,13 +181,13 @@ static probe_result inspect_and_run(const wchar_t *path) {
     memcpy(&header, file_bytes, sizeof(header));
 
     if (header.magic != MH_MAGIC_64 || header.filetype != MH_EXECUTE ||
-        header.cpusubtype != CPU_SUBTYPE_X86_64_ALL || header.flags != 0 ||
-        header.ncmds != 2 || header.sizeofcmds !=
+        header.flags != 0 || header.ncmds != 2 || header.sizeofcmds !=
             sizeof(segment_command_64) + sizeof(entry_point_command) ||
         header.reserved != 0) {
         goto cleanup;
     }
-    if (header.cputype != CPU_TYPE_X86_64) {
+    if (header.cputype != CPU_TYPE_X86_64 ||
+        header.cpusubtype != CPU_SUBTYPE_X86_64_ALL) {
         result.status = PROBE_UNSUPPORTED_ARCH;
         goto cleanup;
     }
