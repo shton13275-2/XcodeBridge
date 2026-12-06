@@ -16,6 +16,8 @@ Apple documentation consulted:
 - `objc_loadWeak`: https://developer.apple.com/documentation/objectivec/objc_loadweak(_:)
 - `objc_storeWeak`: https://developer.apple.com/documentation/objectivec/objc_storeweak(_:_)
 
+- Apple's open-source macOS Objective-C header (`objc.h`), pinned to objc4-951.1: https://github.com/apple-oss-distributions/objc4/blob/fb265098298302243cd7eeaa1f63f0ba7786dd9a/runtime/objc.h
+
 GNUstep/libobjc2 source was inspected at commit `d0b8a0401d030a23e1ca1218290b83b9ba892ed6` (2026-12-02):
 
 - Runtime API policy: https://github.com/gnustep/libobjc2/blob/d0b8a0401d030a23e1ca1218290b83b9ba892ed6/API
