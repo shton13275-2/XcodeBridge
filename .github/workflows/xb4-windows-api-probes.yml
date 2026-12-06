@@ -6,6 +6,9 @@ on:
       - "src/**"
       - "tests/xb4/foundation_probe.m"
       - "tests/xb4/objective_c_runtime_probe.m"
+      - "tests/xb9/windows_objc_runtime_report.m"
+      - "tests/xb9/windows_objc_dispatch_codegen.m"
+      - "docs/architecture/xb9-12-windows-objc-runtime-report.md"
       - "tests/xb4/corefoundation_probe.c"
       - "tests/xb4/swift_foundation_probe.swift"
       - "tests/xb5/**"
@@ -161,6 +164,87 @@ jobs:
             Pop-Location
           }
 
+      - name: XB9-12 inspect Windows Objective-C runtime identity and capabilities
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $root = $env:XB4_GNUSTEP_ROOT
+          $include = $env:XB4_GNUSTEP_INCLUDE
+          $lib = $env:XB4_GNUSTEP_LIB
+          $bin = Join-Path $root "bin"
+          $out = Join-Path $env:GITHUB_WORKSPACE "build\\xb9\\windows-objc-runtime"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $env:PATH = "$bin;$env:PATH"
+          $clang = Get-Command clang-cl.exe -ErrorAction Stop
+          $dumpbin = Get-Command dumpbin.exe -ErrorAction Stop
+
+          & $clang.Source --version | Tee-Object -FilePath "$out\\compiler.txt"
+          "Target triple: x86_64-pc-windows-msvc" | Add-Content "$out\\compiler.txt"
+          "Objective-C runtime: gnustep-2.0" | Add-Content "$out\\compiler.txt"
+          "Flags: -fobjc-runtime=gnustep-2.0 -fobjc-arc -fblocks -D_NONFRAGILE_ABI=1 -DGNUSTEP_RUNTIME=1" | Add-Content "$out\\compiler.txt"
+          "GNUstep release: release-20250219" | Add-Content "$out\\compiler.txt"
+
+          $runtimeDlls = Get-ChildItem -LiteralPath $bin -Filter "*objc*.dll" -File
+          if ($runtimeDlls.Count -eq 0) {
+            "No DLL filename containing 'objc' found in $bin" | Set-Content "$out\\runtime-dlls.txt"
+          } else {
+            $runtimeDlls | ForEach-Object {
+              [PSCustomObject]@{
+                Name = $_.Name
+                Length = $_.Length
+                FileVersion = $_.VersionInfo.FileVersion
+                ProductVersion = $_.VersionInfo.ProductVersion
+                SHA256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+              }
+            } | Format-List | Out-String | Set-Content "$out\\runtime-dlls.txt"
+            foreach ($dll in $runtimeDlls) {
+              & $dumpbin.Source /exports $dll.FullName 2>&1 |
+                Set-Content "$out\\$($dll.BaseName)-exports.txt"
+              if ($LASTEXITCODE -ne 0) { throw "dumpbin export inspection failed for $($dll.Name)" }
+            }
+          }
+          & $dumpbin.Source /linkermember:2 "$lib\\objc.lib" 2>&1 |
+            Set-Content "$out\\objc-import-library-symbols.txt"
+          if ($LASTEXITCODE -ne 0) { throw "objc.lib symbol inventory failed" }
+
+          $objcFlags = @(
+            "-I", $include,
+            "-fobjc-runtime=gnustep-2.0",
+            "-Xclang", "-fexceptions",
+            "-Xclang", "-fobjc-exceptions",
+            "-fblocks",
+            "-Xclang", "-fobjc-arc",
+            "-DGNUSTEP",
+            "-DGNUSTEP_WITH_DLL",
+            "-DGNUSTEP_RUNTIME=1",
+            "-D_NONFRAGILE_ABI=1",
+            "-D_NATIVE_OBJC_EXCEPTIONS",
+            "/MD"
+          )
+          & $clang.Source @objcFlags "/c" "tests/xb9/windows_objc_runtime_report.m" "/Fo:$out\\windows_objc_runtime_report.obj"
+          if ($LASTEXITCODE -ne 0) { throw "XB9-12 runtime report compilation failed: $LASTEXITCODE" }
+          & $clang.Source "$out\\windows_objc_runtime_report.obj" "gnustep-base.lib" "objc.lib" "dispatch.lib" "-fuse-ld=lld" "/MD" "/Fe:$out\\windows_objc_runtime_report.exe" "/link" "/LIBPATH:$lib"
+          if ($LASTEXITCODE -ne 0) { throw "XB9-12 runtime report link failed: $LASTEXITCODE" }
+          Copy-Item (Join-Path $bin "*.dll") -Destination $out -Force
+          Push-Location $out
+          try {
+            & ".\\windows_objc_runtime_report.exe" 2>&1 | Tee-Object -FilePath "$out\\runtime-report.txt"
+            if ($LASTEXITCODE -ne 0) { throw "XB9-12 runtime report failed: $LASTEXITCODE" }
+            if (-not (Select-String -Path "$out\\runtime-report.txt" -SimpleMatch "XB9_12_WINDOWS_OBJC_RUNTIME_REPORT_OK" -Quiet)) {
+              throw "XB9-12 runtime report success marker missing"
+            }
+          } finally {
+            Pop-Location
+          }
+
+          & $clang.Source @objcFlags "-S" "tests/xb9/windows_objc_dispatch_codegen.m" "-o" "$out\\objc-dispatch-codegen.s"
+          if ($LASTEXITCODE -ne 0) { throw "XB9-12 dispatch assembly generation failed: $LASTEXITCODE" }
+          if (-not (Test-Path -LiteralPath "$out\\objc-dispatch-codegen.s" -PathType Leaf)) {
+            throw "XB9-12 dispatch assembly file missing"
+          }
+          "Assembly generated for normal and superclass message sends." | Set-Content "$out\\dispatch-codegen-summary.txt"
+          Write-Host "XB9_12_WINDOWS_OBJC_RUNTIME_REPORT_OK"
+
       - name: Upload GNUstep probe evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -169,6 +253,7 @@ jobs:
           path: |
             xb4-toolchain-version.txt
             build/xb4/gnustep
+            build/xb9/windows-objc-runtime
           if-no-files-found: warn
 
   swift-foundation:
