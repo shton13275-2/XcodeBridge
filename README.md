@@ -142,3 +142,28 @@ No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/
 - Wintosh is the closest Windows architecture reference; Morpheus contributes loader/fixup/ABI design references; Darling contributes the separation of Mach-O loading, Darwin services, and frameworks.
 - The gap map identifies Windows guest-image mapping and a no-import Mach-O entry test as the next missing end-to-end loader capability. It does not claim that any reference project runs Xcode on Windows.
 - No third-party source was copied. Wintosh's original MIT notice is not a blanket license for its mixed-provenance tree; Darling-derived GPL and other component notices require file-level review. See `docs/architecture/xb9-13-windows-macho-runtime-gap-map.md`.
+
+## XB9-14: Windows Mach-O entry feasibility spike
+
+- Added a test-only Windows loader for a strict synthetic x86_64 Mach-O subset: one `__TEXT` segment, one `LC_MAIN`, and no imports or relocations.
+- The positive fixture contains only `mov eax, 42; ret`; the negative fixtures test wrong architecture and an out-of-range entry. Both negative cases must be rejected before memory allocation.
+- The Windows probe validates ranges and command bounds, maps memory read/write, changes it to read/execute, flushes the instruction cache, and invokes the fixed zero-argument entry.
+- This does not implement general dyld, ABI, framework, or Xcode compatibility. No Apple SDK or third-party source is used. Validation is pending Windows CI. See `docs/architecture/xb9-14-windows-macho-entry.md`.
+
+## XB9-14: Windows Mach-O entry feasibility spike
+
+- Added a test-only Windows loader for a strict synthetic x86_64 Mach-O subset: one read/execute `__TEXT` segment, one `LC_MAIN`, and no imports or relocations.
+- The positive fixture contains only `mov eax, 42; ret`; negative fixtures test wrong architecture and an out-of-range entry. Both negative cases were rejected before memory allocation.
+- The Windows probe validated command/range bounds, mapped memory read/write, changed it to read/execute, flushed the instruction cache, and invoked the fixed zero-argument entry. It returned `42`.
+- Latest Windows CI [#47607838229](https://github.com/actions/runs/47607838229) passed with `XB9_14_WINDOWS_MACHO_ENTRY_OK` and uploaded [artifact #15970031479](https://github.com/actions/runs/47607838229/artifacts/15970031479). The Python suite [#47607838219](https://github.com/actions/runs/47607838219) passed all 132 tests.
+- This does not implement general dyld, ABI, framework, or Xcode compatibility. No Apple SDK or third-party source is used. See `docs/architecture/xb9-14-windows-macho-entry.md`.
+
+### XB9-14 first Windows attempt
+
+- The valid synthetic Mach-O image was mapped and entered successfully; it returned `42`.
+- The out-of-range entry fixture was rejected before allocation.
+- The wrong-architecture fixture was also rejected before allocation, but was classified as generic `invalid_macho` because the CPU subtype check ran before architecture classification. The check order has been corrected; the fresh run is pending.
+
+### XB9-14 Python test follow-up
+
+- The first full Python suite found a test-only escaping error in the fixed-width `__TEXT` name assertion (the test attempted to strip backslash-plus-zero rather than a null byte). The generated fixture and Windows execution were correct; the assertion is corrected and the full suite must be rerun.
