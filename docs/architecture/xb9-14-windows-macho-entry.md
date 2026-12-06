@@ -99,12 +99,12 @@ The first full Python test run found one test-only defect: the segment-name asse
 ## Validation result
 
 **Verified pass:**
-- Windows workflow [run #47607744176](https://github.com/actions/runs/47607744176), job ID `145950133644`, head `eae4ec9fb2afb3b3176b811209be31192df89b94`.
+- Latest verified Windows workflow [run #47607838229](https://github.com/actions/runs/47607838229), job ID `145950416312`, head `a5925cf8d2ae09983ec87fc0dcb26a077ffb7a1a`.
 - The valid image was mapped and entered; result: `status=executed`, `return=42`, `allocation_attempted=true`.
 - The ARM64 fixture was rejected as `unsupported_architecture` with `allocation_attempted=false`.
 - The out-of-range entry fixture was rejected as `invalid_entry` with `allocation_attempted=false`.
 - The workflow emitted `XB9_14_WINDOWS_MACHO_ENTRY_OK` and uploaded [artifact #15970545139](https://github.com/actions/runs/47607744176/artifacts/15970545139).
-- Full Python unit suite [run #47607744116](https://github.com/actions/runs/47607744116) passed; it ran 132 tests, including the four new fixture tests.
+- Full Python unit suite [run #47607838219](https://github.com/actions/runs/47607838219) passed; it ran 132 tests, including the four new fixture tests.
 
 This verifies the exact synthetic x86_64 Mach-O subset on the tested Windows runner. It does not establish a general Mach-O loader or Apple application compatibility.
 
