@@ -308,9 +308,9 @@ int wmain(int argc, wchar_t **argv) {
     bad_entry = inspect_and_run(argv[3]);
 
     wprintf(
-        L"{\"valid\":{\"status\":\"%ls\",\"return\":%d,\"allocation_attempted\":%s},"
-        L"\"wrong_arch\":{\"status\":\"%ls\",\"allocation_attempted\":%s},"
-        L"\"bad_entry\":{\"status\":\"%ls\",\"allocation_attempted\":%s}}\n",
+        L"{\"valid\":{\"status\":\"%ls\",\"return\":%d,\"allocation_attempted\":%ls},"
+        L"\"wrong_arch\":{\"status\":\"%ls\",\"allocation_attempted\":%ls},"
+        L"\"bad_entry\":{\"status\":\"%ls\",\"allocation_attempted\":%ls}}\n",
         status_name(valid.status), valid.entry_return,
         valid.allocation_attempted ? L"true" : L"false",
         status_name(wrong_arch.status),
