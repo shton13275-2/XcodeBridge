@@ -162,3 +162,7 @@ No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/
 - The valid synthetic Mach-O image was mapped and entered successfully; it returned `42`.
 - The out-of-range entry fixture was rejected before allocation.
 - The wrong-architecture fixture was also rejected before allocation, but was classified as generic `invalid_macho` because the CPU subtype check ran before architecture classification. The check order has been corrected; the fresh run is pending.
+
+### XB9-14 Python test follow-up
+
+- The first full Python suite found a test-only escaping error in the fixed-width `__TEXT` name assertion (the test attempted to strip backslash-plus-zero rather than a null byte). The generated fixture and Windows execution were correct; the assertion is corrected and the full suite must be rerun.
