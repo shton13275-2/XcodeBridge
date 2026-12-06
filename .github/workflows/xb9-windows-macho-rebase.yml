@@ -12,7 +12,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: xb9-windows-macho-rebase-\${"$"}{{ github.event.pull_request.number || github.ref }}
+  group: xb9-windows-macho-rebase-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
   windows-macho-rebase:
