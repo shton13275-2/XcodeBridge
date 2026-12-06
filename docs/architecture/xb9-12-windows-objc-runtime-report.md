@@ -71,9 +71,17 @@ A live Apple-vs-Windows comparison is not part of this stage. The Windows GNUste
 
 ## Validation
 
-The Windows workflow must compile and run the metadata-anchor dispatch and new report, emit `XB9_12_WINDOWS_OBJC_RUNTIME_REPORT_OK`, generate the dispatch assembly, and upload the report and runtime inventory. A passing job proves only that this exact pinned GNUstep Windows candidate produced the recorded observations.
+The Windows job passed in GitHub Actions run [#47606791741](https://github.com/actions/runs/47606791741), job ID `145947134481`, on head `c349864d5c541912a83bdd508a656b151dd697ee`.
 
-The result should be updated with the exact CI run, job, marker, and artifact after the workflow completes. Until then, validation is pending.
+Verified output:
+- Clang 20.1.8; target `x86_64-pc-windows-msvc`; runtime selection `gnustep-2.0`.
+- The metadata-anchor class registered and dispatched successfully, returning `42`.
+- `BOOL.size=4`, `BOOL.encoding=i`, `BOOL.signed=1`; `STRICT_APPLE_COMPATIBILITY=0`.
+- Runtime capability queries returned `1` for ARC, associated references, non-fragile ivars, exceptions, properties, and optional protocols.
+- The report emitted `XB9_12_WINDOWS_OBJC_RUNTIME_REPORT_OK` and the workflow completed the assembly-only output step successfully.
+- Evidence artifact: [xb4-gnustep-windows-probes](https://github.com/actions/runs/47606791741/artifacts/15968923116), artifact ID `15968923116`.
+
+This is a verified pass for the pinned GNUstep Windows candidate only. In particular, the observed default Windows `BOOL` representation remains different from Apple's macOS `signed char` path identified in XB9-11. All six capability results indicate only that this installed libobjc2 runtime reports those capabilities; they do not prove Apple's semantics or ABI.
 
 ## Next decision
 
