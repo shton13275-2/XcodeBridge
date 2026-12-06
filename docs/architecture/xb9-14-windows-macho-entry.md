@@ -96,9 +96,21 @@ The probe now classifies a non-x86_64 CPU type or subtype as `unsupported_archit
 
 The first full Python test run found one test-only defect: the segment-name assertion used the two-character byte sequence backslash-plus-zero instead of a null byte when stripping the fixed-width Mach-O name field. The generated fixture and Windows execution were already correct. The assertion now uses a single null-byte escape; a fresh full Python test run is required before marking the suite green.
 
+## Validation result
+
+**Verified pass:**
+- Windows workflow [run #47607744176](https://github.com/actions/runs/47607744176), job ID `145950133644`, head `eae4ec9fb2afb3b3176b811209be31192df89b94`.
+- The valid image was mapped and entered; result: `status=executed`, `return=42`, `allocation_attempted=true`.
+- The ARM64 fixture was rejected as `unsupported_architecture` with `allocation_attempted=false`.
+- The out-of-range entry fixture was rejected as `invalid_entry` with `allocation_attempted=false`.
+- The workflow emitted `XB9_14_WINDOWS_MACHO_ENTRY_OK` and uploaded [artifact #15970545139](https://github.com/actions/runs/47607744176/artifacts/15970545139).
+- Full Python unit suite [run #47607744116](https://github.com/actions/runs/47607744116) passed; it ran 132 tests, including the four new fixture tests.
+
+This verifies the exact synthetic x86_64 Mach-O subset on the tested Windows runner. It does not establish a general Mach-O loader or Apple application compatibility.
+
 ## Validation status
 
-**Pending Windows CI.** This stage is complete only after:
+**Satisfied for the bounded fixture contract.** The stage passed the following requirements:
 - Python fixture tests pass;
 - the Windows C probe compiles with warnings treated as errors;
 - the valid fixture returns exactly 42;
