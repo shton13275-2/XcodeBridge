@@ -63,8 +63,10 @@ The test uses GNUstep/libobjc2 only. It downloads no Apple SDK, Xcode package, A
 
 ## Validation status
 
-Pending the fresh GitHub Actions run for this change. No pass is claimed until the executable emits the success marker and the complete workflow job succeeds.
+**Verified pass:** GitHub Actions run [#47603850317](https://github.com/actions/runs/47603850317), head SHA `1d80cfbb94dff1442251c796b258498390b61b15`, completed successfully. The Ubuntu 24.04 / Cairo / Xvfb job completed all 21 substantive steps, including the runtime-reflection probe, and emitted `XB9_GNUSTEP_RUNTIME_REFLECTION_CONTRACT_OK`. The pinned upstream GNUstep GUI suite reported **4,940 passed, 6 skipped sets, 0 failed**, ending with `All OK!`. Logs artifact: [15968148720](https://github.com/actions/runs/47603850317/artifacts/15968148720).
+
+This validates the selected GNUstep/libobjc2 behavior on Ubuntu 24.04 only; it is not an Apple-runtime comparison.
 
 ## CI setup correction
 
-The first PR run reached the new runtime-reflection step after the pinned GNUstep build, upstream GUI suite, and XB9-4 through XB9-9 probes had passed. It exited before compiling the new probe because the step enabled Bash `nounset` (`set -u`) while sourcing GNUstep's `GNUstep.sh`; that script reads the shell-specific `ZSH_VERSION` variable, which is unset in Bash. The workflow step now uses `set -eo pipefail`, matching the other GNUstep probe steps. The runtime-reflection assertions have not yet executed; validation remains pending until a fresh run emits `XB9_GNUSTEP_RUNTIME_REFLECTION_CONTRACT_OK` and the complete job succeeds.
+The first PR run reached the new runtime-reflection step after the pinned GNUstep build, upstream GUI suite, and XB9-4 through XB9-9 probes had passed. It exited before compiling the new probe because the step enabled Bash `nounset` (`set -u`) while sourcing GNUstep's `GNUstep.sh`; that script reads the shell-specific `ZSH_VERSION` variable, which is unset in Bash. The workflow step now uses `set -eo pipefail`, matching the other GNUstep probe steps. The fresh run [#47603850317](https://github.com/actions/runs/47603850317) subsequently executed the assertions, emitted `XB9_GNUSTEP_RUNTIME_REFLECTION_CONTRACT_OK`, and completed successfully.
