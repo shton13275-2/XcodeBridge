@@ -237,7 +237,22 @@ jobs:
             Pop-Location
           }
 
-          & $clang.Source @objcFlags "-S" "tests/xb9/windows_objc_dispatch_codegen.m" "-o" "$out\\objc-dispatch-codegen.s"
+          $clangDriver = Get-Command clang.exe -ErrorAction Stop
+          $assemblyFlags = @(
+            "--target=x86_64-pc-windows-msvc",
+            "-I", $include,
+            "-fobjc-runtime=gnustep-2.0",
+            "-fexceptions",
+            "-fobjc-exceptions",
+            "-fblocks",
+            "-fobjc-arc",
+            "-DGNUSTEP",
+            "-DGNUSTEP_WITH_DLL",
+            "-DGNUSTEP_RUNTIME=1",
+            "-D_NONFRAGILE_ABI=1",
+            "-D_NATIVE_OBJC_EXCEPTIONS"
+          )
+          & $clangDriver.Source @assemblyFlags "-S" "tests/xb9/windows_objc_dispatch_codegen.m" "-o" "$out\\objc-dispatch-codegen.s"
           if ($LASTEXITCODE -ne 0) { throw "XB9-12 dispatch assembly generation failed: $LASTEXITCODE" }
           if (-not (Test-Path -LiteralPath "$out\\objc-dispatch-codegen.s" -PathType Leaf)) {
             throw "XB9-12 dispatch assembly file missing"
