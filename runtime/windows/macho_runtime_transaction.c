@@ -269,7 +269,7 @@ xb_macho_runtime_status xb_macho_run_load_transaction(
             return xb_runtime_finish_failure(
                 XB_MACHO_RUNTIME_BIND_FAILED, XB_MACHO_RUNTIME_STAGE_BIND,
                 index, &lifecycle, handles,
-                mapped, bound, rolled_back, result);
+                mapped, bound, rolled_back, partially_mapped, result);
         }
         bound[index] = 1u;
         ++result->bound_count;
@@ -280,7 +280,7 @@ xb_macho_runtime_status xb_macho_run_load_transaction(
             return xb_runtime_finish_failure(
                 XB_MACHO_RUNTIME_LIFECYCLE_ERROR,
                 XB_MACHO_RUNTIME_STAGE_BIND, index, &lifecycle,
-                handles, mapped, bound, rolled_back,
+                handles, mapped, bound, rolled_back, partially_mapped,
                 result);
         }
     }
