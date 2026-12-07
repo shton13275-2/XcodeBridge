@@ -133,8 +133,20 @@ int main(void) {
         result.images[0].image_handle != &first_image.mapped_image ||
         result.images[1].image_handle != &second_image.mapped_image ||
         result.images[0].last_lifecycle_state != XB_IMAGE_BOUND ||
-        result.images[1].last_lifecycle_state != XB_IMAGE_BOUND)
+        result.images[1].last_lifecycle_state != XB_IMAGE_BOUND) {
+        printf("adapter success diagnostic: status=%d stage=%d failed=%u valid=%zu mapped=%zu partial=%zu bound=%zu rollback=%zu remaining=%zu alloc1=%p alloc2=%p handle1=%p handle2=%p state1=%d state2=%d\\n",
+            (int)status, (int)result.failure_stage,
+            (unsigned)result.failed_image_index,
+            result.validated_count, result.mapped_count,
+            result.partial_map_count, result.bound_count,
+            result.rollback_count, result.mapped_after_return_count,
+            first_image.mapped_image.allocation,
+            second_image.mapped_image.allocation,
+            result.images[0].image_handle, result.images[1].image_handle,
+            (int)result.images[0].last_lifecycle_state,
+            (int)result.images[1].last_lifecycle_state);
         return 2;
+    }
 
     {
         const uint8_t *first_text = (const uint8_t *)
