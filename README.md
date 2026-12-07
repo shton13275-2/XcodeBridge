@@ -192,3 +192,11 @@ No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/
 - The mapper copies file-backed segments into a zero-initialized reservation, leaves VM gaps PAGE_NOACCESS, applies per-segment initial protections, and translates preferred VM addresses only when they land inside a mapped segment.
 - The allowlist deliberately rejects dependency commands, classic or chained fixup metadata, export/symbol tables, initializers, and all other unsupported load commands before allocation. This is a mapping primitive only; it does not bind or execute a dylib. See docs/architecture/xb9-57-bounded-dylib-image-mapping.md.
 
+
+## XB9-58: Read-only dylib validation plans and tracked unmapping
+
+- Added a read-only validation API that produces a bounded MH_DYLIB mapping plan without reserving guest memory. A separate map API revalidates the supplied bytes and compares the complete plan before allocation, preventing a modified or stale plan from bypassing parser checks.
+- Kept the existing validate-and-map API as a convenience wrapper.
+- Changed dylib unmapping to report whether VirtualFree actually released the reservation. When release fails, the mapped-image structure is preserved; if cleanup fails during mapping setup, the API returns CLEANUP_FAILED and leaves the outstanding allocation visible to the caller.
+- Windows fixtures cover plan metadata, malformed-input rejection with cleared plan output, tampered-plan rejection before allocation, map-from-plan behavior, and idempotent release of an already-cleared image. No OS-level VirtualFree failure is artificially claimed or simulated.
+- The accepted image subset is unchanged: no dependency loading, rebasing, symbol resolution, binding, initializers, or code execution. See docs/architecture/xb9-58-dylib-validation-plan.md.

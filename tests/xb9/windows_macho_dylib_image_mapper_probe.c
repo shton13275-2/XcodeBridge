@@ -150,16 +150,49 @@ static int expect_protection(const void *address, DWORD expected) {
            information.Protect == expected;
 }
 
+static int expect_validation_rejected(fixture_variant variant,
+                                      xb_macho_dylib_map_status expected) {
+    uint8_t bytes[FIXTURE_FILE_SIZE];
+    xb_macho_dylib_image_plan plan;
+    size_t size = build_fixture(bytes, variant);
+    memset(&plan, 0xA5, sizeof(plan));
+    if (xb_macho_validate_dylib_image(bytes, size, &plan) != expected)
+        return 0;
+    return plan.format_version == 0u && plan.segment_count == 0u &&
+           plan.allocation_size == 0u && plan.install_name[0] == '\0';
+}
+
 int main(void) {
     uint8_t bytes[FIXTURE_FILE_SIZE];
     xb_macho_mapped_dylib image;
+    xb_macho_dylib_image_plan plan;
     xb_macho_dylib_map_status status;
     size_t size;
     uint8_t *text_address, *data_address, *linkedit_address;
     uint64_t gap_vm = FIXTURE_TEXT_VM + UINT64_C(0x1000);
 
     size = build_fixture(bytes, FIXTURE_VALID);
-    status = xb_macho_map_dylib_image(bytes, size, &image);
+    status = xb_macho_validate_dylib_image(bytes, size, &plan);
+    if (status != XB_MACHO_DYLIB_MAP_OK ||
+        plan.format_version != XB_MACHO_DYLIB_PLAN_VERSION ||
+        plan.allocation_size != 0x4000u ||
+        plan.minimum_vm_address != FIXTURE_TEXT_VM ||
+        plan.maximum_vm_address != FIXTURE_TEXT_VM + UINT64_C(0x4000) ||
+        plan.segment_count != 3u ||
+        strcmp(plan.install_name, "@rpath/libFixture.dylib") != 0)
+        return 1;
+
+    {
+        xb_macho_dylib_image_plan tampered = plan;
+        tampered.allocation_size += 0x1000u;
+        status = xb_macho_map_validated_dylib_image(
+            bytes, size, &tampered, &image);
+        if (status != XB_MACHO_DYLIB_MAP_MALFORMED ||
+            image.allocation != NULL || image.allocation_attempted != 0)
+            return 2;
+    }
+
+    status = xb_macho_map_validated_dylib_image(bytes, size, &plan, &image);
     if (status != XB_MACHO_DYLIB_MAP_OK ||
         image.allocation == NULL ||
         image.allocation_size != 0x4000u ||
@@ -167,7 +200,7 @@ int main(void) {
         image.minimum_vm_address != FIXTURE_TEXT_VM ||
         image.segment_count != 3u ||
         strcmp(image.install_name, "@rpath/libFixture.dylib") != 0)
-        return 1;
+        return 3;
 
     text_address = (uint8_t *)xb_macho_dylib_vm_address_to_host(
         &image, FIXTURE_TEXT_VM + UINT64_C(0x400));
@@ -194,10 +227,35 @@ int main(void) {
                            PAGE_NOACCESS))
         return 4;
 
-    xb_macho_unmap_dylib_image(&image);
-    if (image.allocation != NULL || image.allocation_size != 0u ||
-        image.segment_count != 0u || image.install_name[0] != '\0')
+    if (!xb_macho_unmap_dylib_image(&image) ||
+        image.allocation != NULL || image.allocation_size != 0u ||
+        image.segment_count != 0u || image.install_name[0] != '\0' ||
+        !xb_macho_unmap_dylib_image(&image))
         return 5;
+
+    status = xb_macho_map_dylib_image(bytes, size, &image);
+    if (status != XB_MACHO_DYLIB_MAP_OK || image.allocation == NULL)
+        return 16;
+    if (!xb_macho_unmap_dylib_image(&image))
+        return 17;
+
+    if (!expect_validation_rejected(FIXTURE_WRONG_FILETYPE,
+                                     XB_MACHO_DYLIB_MAP_UNSUPPORTED_IMAGE) ||
+        !expect_validation_rejected(FIXTURE_WRONG_CPU,
+                                     XB_MACHO_DYLIB_MAP_UNSUPPORTED_IMAGE) ||
+        !expect_validation_rejected(FIXTURE_WITH_CHAINED_FIXUPS,
+                                     XB_MACHO_DYLIB_MAP_MALFORMED) ||
+        !expect_validation_rejected(FIXTURE_DUPLICATE_ID,
+                                     XB_MACHO_DYLIB_MAP_MALFORMED) ||
+        !expect_validation_rejected(FIXTURE_MISSING_ID,
+                                     XB_MACHO_DYLIB_MAP_MALFORMED) ||
+        !expect_validation_rejected(FIXTURE_OVERLAPPING_VM,
+                                     XB_MACHO_DYLIB_MAP_MALFORMED) ||
+        !expect_validation_rejected(FIXTURE_WRITABLE_EXECUTABLE_TEXT,
+                                     XB_MACHO_DYLIB_MAP_MALFORMED) ||
+        !expect_validation_rejected(FIXTURE_BAD_FILE_RANGE,
+                                     XB_MACHO_DYLIB_MAP_MALFORMED))
+        return 100;
 
     if (!expect_rejected(FIXTURE_WRONG_FILETYPE,
                          XB_MACHO_DYLIB_MAP_UNSUPPORTED_IMAGE))
@@ -224,14 +282,22 @@ int main(void) {
                          XB_MACHO_DYLIB_MAP_MALFORMED))
         return 13;
 
-    if (xb_macho_map_dylib_image(NULL, size, &image) !=
+    if (xb_macho_validate_dylib_image(NULL, size, &plan) !=
+            XB_MACHO_DYLIB_MAP_INVALID_ARGUMENT ||
+        xb_macho_validate_dylib_image(bytes, 0u, &plan) !=
+            XB_MACHO_DYLIB_MAP_INVALID_ARGUMENT ||
+        xb_macho_validate_dylib_image(bytes, size, NULL) !=
+            XB_MACHO_DYLIB_MAP_INVALID_ARGUMENT ||
+        xb_macho_map_dylib_image(NULL, size, &image) !=
             XB_MACHO_DYLIB_MAP_INVALID_ARGUMENT ||
         xb_macho_map_dylib_image(bytes, 0u, &image) !=
             XB_MACHO_DYLIB_MAP_INVALID_ARGUMENT ||
         xb_macho_map_dylib_image(bytes, size, NULL) !=
+            XB_MACHO_DYLIB_MAP_INVALID_ARGUMENT ||
+        xb_macho_map_validated_dylib_image(bytes, size, NULL, &image) !=
             XB_MACHO_DYLIB_MAP_INVALID_ARGUMENT)
         return 14;
 
-    puts("XB9_57_DYLIB_IMAGE_MAPPING_OK");
+    puts("XB9_58_DYLIB_VALIDATION_PLAN_OK");
     return 0;
 }

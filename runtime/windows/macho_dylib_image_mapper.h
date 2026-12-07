@@ -32,7 +32,8 @@ typedef enum xb_macho_dylib_map_status {
     XB_MACHO_DYLIB_MAP_MALFORMED,
     XB_MACHO_DYLIB_MAP_CAPACITY_EXCEEDED,
     XB_MACHO_DYLIB_MAP_ALLOCATION_FAILED,
-    XB_MACHO_DYLIB_MAP_PROTECTION_FAILED
+    XB_MACHO_DYLIB_MAP_PROTECTION_FAILED,
+    XB_MACHO_DYLIB_MAP_CLEANUP_FAILED
 } xb_macho_dylib_map_status;
 
 typedef struct xb_macho_dylib_segment {
@@ -43,6 +44,18 @@ typedef struct xb_macho_dylib_segment {
     uint64_t file_size;
     int32_t initial_protection;
 } xb_macho_dylib_segment;
+
+typedef struct xb_macho_dylib_image_plan {
+    uint32_t format_version;
+    size_t segment_count;
+    uint64_t minimum_vm_address;
+    uint64_t maximum_vm_address;
+    size_t allocation_size;
+    char install_name[XB_MACHO_DYLIB_NAME_CAPACITY];
+    xb_macho_dylib_segment segments[XB_MACHO_DYLIB_MAX_SEGMENTS];
+} xb_macho_dylib_image_plan;
+
+#define XB_MACHO_DYLIB_PLAN_VERSION 1u
 
 typedef struct xb_macho_mapped_dylib {
     void *allocation;
@@ -56,25 +69,41 @@ typedef struct xb_macho_mapped_dylib {
 } xb_macho_mapped_dylib;
 
 /*
- * Validate, map, copy, and protect a bounded x86_64 MH_DYLIB.
+ * Perform read-only validation and produce a bounded mapping plan.
  *
- * Supported load commands are exactly LC_SEGMENT_64 (without sections) and
- * one LC_ID_DYLIB. Images containing dependency commands, dyld rebase/bind
- * streams, chained fixups, exports, initializers, or other load commands are
- * rejected before allocation. Every file-backed segment is copied into a
- * zero-initialized image allocation. VM gaps remain PAGE_NOACCESS.
- *
- * The mapper does not apply relocations or import bindings. Consequently,
- * this API is only useful for controlled no-fixup dylib fixtures at this
- * stage. A successful result does not mean the image is ready to execute.
+ * This function never reserves guest memory. Supported load commands are
+ * exactly LC_SEGMENT_64 (without sections) and one LC_ID_DYLIB. Dependencies,
+ * fixups, exports, symbols, initializers, and unknown commands are rejected.
  */
+xb_macho_dylib_map_status xb_macho_validate_dylib_image(
+    const uint8_t *file_bytes,
+    size_t file_size,
+    xb_macho_dylib_image_plan *out_plan);
+
+/*
+ * Map only when a previously produced plan still matches a fresh validation
+ * of the supplied bytes. The plan is a value object and may be copied.
+ * If post-allocation protection setup fails and release also fails, this
+ * returns CLEANUP_FAILED and out_image retains ownership of the allocation.
+ */
+xb_macho_dylib_map_status xb_macho_map_validated_dylib_image(
+    const uint8_t *file_bytes,
+    size_t file_size,
+    const xb_macho_dylib_image_plan *validated_plan,
+    xb_macho_mapped_dylib *out_image);
+
+/* Convenience validate-and-map entry point. */
 xb_macho_dylib_map_status xb_macho_map_dylib_image(
     const uint8_t *file_bytes,
     size_t file_size,
     xb_macho_mapped_dylib *out_image);
 
-/* Release a successfully mapped dylib. Safe on a zeroed structure. */
-void xb_macho_unmap_dylib_image(xb_macho_mapped_dylib *image);
+/*
+ * Release a mapped dylib. Returns nonzero only when ownership was released.
+ * On VirtualFree failure, the structure is preserved so the allocation can
+ * still be tracked and release can be retried.
+ */
+int xb_macho_unmap_dylib_image(xb_macho_mapped_dylib *image);
 
 /* Translate a preferred VM address only when it falls inside a mapped segment. */
 void *xb_macho_dylib_vm_address_to_host(
