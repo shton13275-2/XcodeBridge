@@ -233,7 +233,7 @@ def analyze_bundle(
             "No symlink is followed; candidate paths are rechecked before parsing.",
             "Files above configured size/count limits are skipped.",
             "Dependency resolution is limited to explicitly supplied bundle images.",
-            "@rpath search order and @loader_path/@executable_path expansion are not implemented by this bundle-level graph stage.",
+            "Only lexical @loader_path expansion and ordered @rpath evaluation rooted at @loader_path are supported; @executable_path, absolute runpath roots, and dyld fallback locations remain context-dependent.",
             "System dependencies are classified by path prefix and are not verified on disk.",
             "No binary is loaded or executed; this is not a dyld implementation.",
             "A complete report does not mean every dependency is resolved or Xcode is runnable.",
