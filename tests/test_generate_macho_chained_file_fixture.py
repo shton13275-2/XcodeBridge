@@ -49,11 +49,11 @@ class ChainedFileFixtureTests(unittest.TestCase):
             manifest = write_fixtures(output)
             record = manifest["cases"]["valid"]
             data = (output / record["file"]).read_bytes()
-    
+            self.assertTrue((output / "fixture-manifest.json").is_file())
+
         self.assertEqual(record["size_bytes"], len(data))
         self.assertEqual(record["sha256"], hashlib.sha256(data).hexdigest())
         self.assertFalse(manifest["apple_sdk_used"])
-        self.assertTrue((output / "fixture-manifest.json").is_file())
 
 
 if __name__ == "__main__":
