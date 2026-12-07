@@ -134,13 +134,14 @@ static int xb_read_uleb(const uint8_t *bytes, size_t length, size_t *cursor,
 }
 
 static int xb_add_fixup(const uint8_t *file_bytes, size_t file_size,
-                        const xb_parse_state *state, size_t segment_index,
+                        xb_parse_state *state, size_t segment_index,
                         uint64_t segment_offset) {
     const xb_segment_command_64 *segment = &state->segments[segment_index];
     uint64_t file_offset;
     uint64_t vm_address;
     uint64_t target;
     size_t i;
+    size_t target_segment;
 
     if (state->fixup_count >= XB_MACHO_MAX_FIXUPS ||
         segment_offset > segment->file_size ||
@@ -158,10 +159,11 @@ static int xb_add_fixup(const uint8_t *file_bytes, size_t file_size,
     }
 
     memcpy(&target, file_bytes + (size_t)file_offset, sizeof(target));
-    if (!xb_find_vm_segment(state, target, 1u, NULL)) return 0;
+    if (!xb_find_vm_segment(state, target, 1u, &target_segment) ||
+        (state->segments[target_segment].initial_protection & 4) == 0) return 0;
     state->fixups[state->fixup_count].vm_address = vm_address;
     state->fixups[state->fixup_count].target_vm_address = target;
-    ((xb_parse_state *)state)->fixup_count++;
+    state->fixup_count++;
     return 1;
 }
 
@@ -393,6 +395,11 @@ xb_macho_status xb_macho_load_image(const uint8_t *file_bytes,
     out_image->minimum_vm_address = state.minimum_vm;
     out_image->segment_count = state.segment_count;
     out_image->fixup_count = state.fixup_count;
+
+    if (!VirtualProtect(mapping, span, PAGE_NOACCESS, &old_protection)) {
+        xb_macho_unload_image(out_image);
+        return XB_MACHO_PROTECTION_FAILED;
+    }
 
     for (i = 0; i < state.segment_count; ++i) {
         const xb_segment_command_64 *segment = &state.segments[i];
