@@ -122,34 +122,6 @@ int main(void) {
     images[1].install_name = "@rpath/libSecond.dylib";
     images[1].user_context = &second_image;
 
-    {
-        xb_macho_dylib_image_plan check_plan;
-        xb_macho_dylib_map_status check_status =
-            xb_macho_validate_dylib_image(
-                first_bytes, sizeof(first_bytes), &check_plan);
-        printf("plan diagnostic: validate=%d versions=%u/%u counts=%zu/%zu min=%llx/%llx max=%llx/%llx sizes=%zu/%zu names=[%s]/[%s] namecmp=%d segcmp=%d speccmp=%d\\n",
-            (int)check_status,
-            first_image.validated_plan.format_version,
-            check_plan.format_version,
-            first_image.validated_plan.segment_count,
-            check_plan.segment_count,
-            (unsigned long long)first_image.validated_plan.minimum_vm_address,
-            (unsigned long long)check_plan.minimum_vm_address,
-            (unsigned long long)first_image.validated_plan.maximum_vm_address,
-            (unsigned long long)check_plan.maximum_vm_address,
-            first_image.validated_plan.allocation_size,
-            check_plan.allocation_size,
-            first_image.validated_plan.install_name,
-            check_plan.install_name,
-            memcmp(first_image.validated_plan.install_name,
-                   check_plan.install_name,
-                   sizeof(check_plan.install_name)),
-            memcmp(first_image.validated_plan.segments,
-                   check_plan.segments,
-                   check_plan.segment_count * sizeof(check_plan.segments[0])),
-            strcmp(images[0].install_name,
-                   first_image.validated_plan.install_name));
-    }
     status = xb_macho_run_load_transaction(
         images, 2u, NULL, 0u, ops, NULL, &result);
     if (status != XB_MACHO_RUNTIME_OK ||
@@ -161,20 +133,8 @@ int main(void) {
         result.images[0].image_handle != &first_image.mapped_image ||
         result.images[1].image_handle != &second_image.mapped_image ||
         result.images[0].last_lifecycle_state != XB_IMAGE_BOUND ||
-        result.images[1].last_lifecycle_state != XB_IMAGE_BOUND) {
-        printf("adapter success diagnostic: status=%d stage=%d failed=%u valid=%zu mapped=%zu partial=%zu bound=%zu rollback=%zu remaining=%zu alloc1=%p alloc2=%p handle1=%p handle2=%p state1=%d state2=%d\\n",
-            (int)status, (int)result.failure_stage,
-            (unsigned)result.failed_image_index,
-            result.validated_count, result.mapped_count,
-            result.partial_map_count, result.bound_count,
-            result.rollback_count, result.mapped_after_return_count,
-            first_image.mapped_image.allocation,
-            second_image.mapped_image.allocation,
-            result.images[0].image_handle, result.images[1].image_handle,
-            (int)result.images[0].last_lifecycle_state,
-            (int)result.images[1].last_lifecycle_state);
+        result.images[1].last_lifecycle_state != XB_IMAGE_BOUND)
         return 2;
-    }
 
     {
         const uint8_t *first_text = (const uint8_t *)
