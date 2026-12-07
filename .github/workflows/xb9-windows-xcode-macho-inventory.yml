@@ -14,7 +14,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: xb9-windows-xcode-macho-inventory-\${{ github.event.pull_request.number || github.ref }}
+  group: xb9-windows-xcode-macho-inventory-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
   inventory-cli:
