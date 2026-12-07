@@ -188,6 +188,119 @@ def _cstring(data: bytes, offset: int, limit: int, label: str) -> str:
     return data[offset:end].decode("utf-8", errors="replace")
 
 
+def _read_uleb(data: bytes, cursor: int, label: str) -> tuple[int, int]:
+    value = 0
+    shift = 0
+    for _ in range(10):
+        if cursor >= len(data):
+            raise MachOParseError(f"truncated {label} ULEB128")
+        byte = data[cursor]
+        cursor += 1
+        payload = byte & 0x7F
+        if shift == 63 and payload > 1:
+            raise MachOParseError(f"overflowing {label} ULEB128")
+        value |= payload << shift
+        if byte & 0x80 == 0:
+            return value, cursor
+        shift += 7
+    raise MachOParseError(f"overlong {label} ULEB128")
+
+
+def _read_sleb(data: bytes, cursor: int, label: str) -> tuple[int, int]:
+    value = 0
+    shift = 0
+    byte = 0
+    for _ in range(10):
+        if cursor >= len(data):
+            raise MachOParseError(f"truncated {label} SLEB128")
+        byte = data[cursor]
+        cursor += 1
+        value |= (byte & 0x7F) << shift
+        shift += 7
+        if byte & 0x80 == 0:
+            if shift < 64 and byte & 0x40:
+                value |= -(1 << shift)
+            if value < -(1 << 63) or value > (1 << 63) - 1:
+                raise MachOParseError(f"overflowing {label} SLEB128")
+            return value, cursor
+    raise MachOParseError(f"overlong {label} SLEB128")
+
+
+def _read_stream_string(data: bytes, cursor: int, label: str) -> tuple[str, int]:
+    end = data.find(b"\0", cursor)
+    if end < 0:
+        raise MachOParseError(f"unterminated {label} symbol string")
+    return data[cursor:end].decode("utf-8", errors="replace"), end + 1
+
+
+def _decode_dyld_stream(data: bytes, stream_name: str) -> list[dict[str, Any]]:
+    """Decode dyld opcode syntax into metadata; never applies fixups."""
+    if stream_name == "rebase":
+        names = {
+            0x00: "DONE", 0x10: "SET_TYPE_IMM",
+            0x20: "SET_SEGMENT_AND_OFFSET_ULEB", 0x30: "ADD_ADDR_ULEB",
+            0x40: "ADD_ADDR_IMM_SCALED", 0x50: "DO_REBASE_IMM_TIMES",
+            0x60: "DO_REBASE_ULEB_TIMES", 0x70: "DO_REBASE_ADD_ADDR_ULEB",
+            0x80: "DO_REBASE_ULEB_TIMES_SKIPPING_ULEB",
+        }
+    elif stream_name in {"bind", "weak_bind", "lazy_bind"}:
+        names = {
+            0x00: "DONE", 0x10: "SET_DYLIB_ORDINAL_IMM",
+            0x20: "SET_DYLIB_ORDINAL_ULEB", 0x30: "SET_DYLIB_SPECIAL_IMM",
+            0x40: "SET_SYMBOL_TRAILING_FLAGS_IMM", 0x50: "SET_TYPE_IMM",
+            0x60: "SET_ADDEND_SLEB", 0x70: "SET_SEGMENT_AND_OFFSET_ULEB",
+            0x80: "ADD_ADDR_ULEB", 0x90: "DO_BIND",
+            0xA0: "DO_BIND_ADD_ADDR_ULEB", 0xB0: "DO_BIND_ADD_ADDR_IMM_SCALED",
+            0xC0: "DO_BIND_ULEB_TIMES_SKIPPING_ULEB",
+        }
+    else:
+        return []
+
+    operations: list[dict[str, Any]] = []
+    cursor = 0
+    while cursor < len(data):
+        byte = data[cursor]
+        cursor += 1
+        opcode, immediate = byte & 0xF0, byte & 0x0F
+        if opcode not in names:
+            raise MachOParseError(f"unsupported {stream_name} opcode 0x{byte:02x}")
+        item: dict[str, Any] = {"opcode": names[opcode], "immediate": immediate}
+        if opcode in {0x20, 0x30, 0x60, 0x70, 0x80} and stream_name == "rebase":
+            if opcode in {0x20, 0x30, 0x60, 0x80}:
+                value, cursor = _read_uleb(data, cursor, stream_name)
+                item["value"] = value
+            if opcode == 0x80:
+                skip, cursor = _read_uleb(data, cursor, stream_name)
+                item["skip"] = skip
+        elif stream_name != "rebase":
+            if opcode in {0x20, 0x80, 0xA0}:
+                value, cursor = _read_uleb(data, cursor, stream_name)
+                item["value"] = value
+            elif opcode == 0x30:
+                item["special_ordinal"] = immediate - 16 if immediate >= 8 else immediate
+            elif opcode == 0x40:
+                item["symbol"], cursor = _read_stream_string(data, cursor, stream_name)
+            elif opcode == 0x60:
+                item["addend"], cursor = _read_sleb(data, cursor, stream_name)
+            elif opcode == 0x70:
+                offset, cursor = _read_uleb(data, cursor, stream_name)
+                item["segment_index"] = immediate
+                item["offset"] = offset
+            elif opcode == 0xC0:
+                count, cursor = _read_uleb(data, cursor, stream_name)
+                skip, cursor = _read_uleb(data, cursor, stream_name)
+                item["count"] = count
+                item["skip"] = skip
+        if opcode == 0x00:
+            if stream_name != "lazy_bind":
+                operations.append(item)
+                break
+            operations.append(item)
+            continue
+        operations.append(item)
+    return operations
+
+
 def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
     _need(data, 0, 4, "Mach-O magic")
     magic = data[:4]
@@ -269,6 +382,11 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
                 if stream_size:
                     _need(data, stream_offset, stream_size, f"{name} {stream_name} stream")
                 streams[stream_name] = {"offset": stream_offset, "size": stream_size}
+            for stream_name, stream_info in streams.items():
+                stream_size = stream_info["size"]
+                if stream_size and stream_name in {"rebase", "bind", "weak_bind", "lazy_bind"}:
+                    stream_data = data[stream_info["offset"]:stream_info["offset"] + stream_size]
+                    stream_info["operations"] = _decode_dyld_stream(stream_data, stream_name)
             details["streams"] = streams
 
         elif cmd in {0x80000033, 0x80000034}:
