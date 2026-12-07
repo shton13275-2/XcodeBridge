@@ -1,0 +1,42 @@
+name: XB9-78 Darwin and Windows long double ABI comparison
+
+on:
+  pull_request:
+    paths:
+      - "tests/xb9/long_double_abi_probe.c"
+      - "tests/xb9/verify_long_double_abi.py"
+      - "docs/architecture/xb9-78-long-double-abi.md"
+      - ".github/workflows/xb9-windows-long-double-abi.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  long-double-abi:
+    name: Compare Darwin and Windows x86_64 long double code generation
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Generate and verify target assembly
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/long-double-abi"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $clang = (Get-Command clang.exe -ErrorAction Stop).Source
+          & $clang --version
+          python tests/xb9/verify_long_double_abi.py --clang $clang --source tests/xb9/long_double_abi_probe.c --output-dir $out
+          if ($LASTEXITCODE -ne 0) { throw "Long double ABI comparison failed: $LASTEXITCODE" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb9-long-double-abi
+          path: build/xb9/long-double-abi
+          if-no-files-found: warn
+          retention-days: 14
