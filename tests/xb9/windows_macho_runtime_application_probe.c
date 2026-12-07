@@ -5,13 +5,15 @@
 #include <string.h>
 
 #define MACH_HEADER_SIZE 32u
-#define ROOT_FILE_SIZE 0x2000u
+#define ROOT_FILE_SIZE 0x3000u
 #define DYLIB_FILE_SIZE 0x3000u
 #define LC_SEGMENT_64 UINT32_C(0x19)
 #define LC_MAIN UINT32_C(0x80000028)
 #define LC_LOAD_DYLIB UINT32_C(0x0000000C)
 #define LC_ID_DYLIB UINT32_C(0x0000000D)
 #define LC_RPATH UINT32_C(0x8000001C)
+#define LC_DYLD_INFO_ONLY UINT32_C(0x80000022)
+#define LC_SYMTAB UINT32_C(0x00000002)
 #define MH_EXECUTE UINT32_C(2)
 #define MH_DYLIB UINT32_C(6)
 #define CPU_X86_64 UINT32_C(0x01000007)
@@ -85,15 +87,38 @@ static size_t add_rpath(uint8_t *bytes, size_t cursor, const char *path) {
     return cursor + command_size;
 }
 
+static size_t add_symtab_command(uint8_t *bytes, size_t cursor) {
+    put32(bytes, cursor, LC_SYMTAB);
+    put32(bytes, cursor + 4u, 24u);
+    put32(bytes, cursor + 8u, UINT32_C(0x2800));
+    put32(bytes, cursor + 12u, 1u);
+    put32(bytes, cursor + 16u, UINT32_C(0x2810));
+    put32(bytes, cursor + 20u, 32u);
+    return cursor + 24u;
+}
+
 static size_t build_root(
     uint8_t *bytes, const char *dependency_name, uint64_t entry_offset) {
+    const size_t bind_offset = 0x2080u;
+    static const uint8_t bind_stream[] = {
+        0x11u, 0x40u,
+        '_','r','o','o','t','_','s','y','m','b','o','l',0u,
+        0x51u, 0x71u, 0x20u, 0x90u, 0x00u
+    };
     size_t cursor = MACH_HEADER_SIZE;
-    size_t command_count = 4u;
+    const size_t command_count = 7u;
 
     memset(bytes, 0, ROOT_FILE_SIZE);
     cursor = add_segment(
-        bytes, cursor, "__TEXT", ROOT_VM, ROOT_FILE_SIZE,
-        0u, ROOT_FILE_SIZE, 5);
+        bytes, cursor, "__TEXT", ROOT_VM, UINT64_C(0x1000),
+        0u, UINT64_C(0x1000), 5);
+    cursor = add_segment(
+        bytes, cursor, "__DATA", ROOT_VM + UINT64_C(0x1000),
+        UINT64_C(0x1000), UINT64_C(0x1000), UINT64_C(0x1000), 3);
+    cursor = add_segment(
+        bytes, cursor, "__LINKEDIT", ROOT_VM + UINT64_C(0x2000),
+        UINT64_C(0x1000), UINT64_C(0x2000), UINT64_C(0x1000), 1);
+
     put32(bytes, cursor, LC_MAIN);
     put32(bytes, cursor + 4u, 24u);
     put64(bytes, cursor + 8u, entry_offset);
@@ -103,25 +128,43 @@ static size_t build_root(
         bytes, cursor, LC_LOAD_DYLIB, dependency_name);
     cursor = add_rpath(bytes, cursor, PROVIDER_RPATH);
 
+    put32(bytes, cursor, LC_DYLD_INFO_ONLY);
+    put32(bytes, cursor + 4u, 48u);
+    put32(bytes, cursor + 8u, 0u);
+    put32(bytes, cursor + 12u, 0u);
+    put32(bytes, cursor + 16u, (uint32_t)bind_offset);
+    put32(bytes, cursor + 20u, (uint32_t)sizeof(bind_stream));
+    put32(bytes, cursor + 24u, 0u);
+    put32(bytes, cursor + 28u, 0u);
+    put32(bytes, cursor + 32u, 0u);
+    put32(bytes, cursor + 36u, 0u);
+    put32(bytes, cursor + 40u, 0u);
+    put32(bytes, cursor + 44u, 0u);
+    cursor += 48u;
+
     put32(bytes, 0u, UINT32_C(0xFEEDFACF));
     put32(bytes, 4u, CPU_X86_64);
     put32(bytes, 8u, 3u);
     put32(bytes, 12u, MH_EXECUTE);
     put32(bytes, 16u, (uint32_t)command_count);
     put32(bytes, 20u, (uint32_t)(cursor - MACH_HEADER_SIZE));
+    memcpy(bytes + bind_offset, bind_stream, sizeof(bind_stream));
 
     /* Controlled entry: mov eax, 42; ret. */
-    bytes[0x1000u] = 0xB8u;
-    bytes[0x1001u] = 42u;
-    bytes[0x1002u] = 0u;
-    bytes[0x1003u] = 0u;
-    bytes[0x1004u] = 0u;
-    bytes[0x1005u] = 0xC3u;
+    bytes[0x400u] = 0xB8u;
+    bytes[0x401u] = 42u;
+    bytes[0x402u] = 0u;
+    bytes[0x403u] = 0u;
+    bytes[0x404u] = 0u;
+    bytes[0x405u] = 0xC3u;
     return ROOT_FILE_SIZE;
 }
 
-static size_t build_provider(uint8_t *bytes) {
+static size_t build_provider_variant(
+    uint8_t *bytes, int include_symbol) {
+    const char symbol_name[] = "_root_symbol";
     size_t cursor = MACH_HEADER_SIZE;
+    size_t command_count = include_symbol ? 5u : 4u;
 
     memset(bytes, 0, DYLIB_FILE_SIZE);
     cursor = add_segment(
@@ -135,15 +178,34 @@ static size_t build_provider(uint8_t *bytes) {
         UINT64_C(0x1000), UINT64_C(0x2000), UINT64_C(0x1000), 1);
     cursor = add_dylib_command(
         bytes, cursor, LC_ID_DYLIB, PROVIDER_NAME);
+    if (include_symbol) cursor = add_symtab_command(bytes, cursor);
 
     put32(bytes, 0u, UINT32_C(0xFEEDFACF));
     put32(bytes, 4u, CPU_X86_64);
     put32(bytes, 8u, 3u);
     put32(bytes, 12u, MH_DYLIB);
-    put32(bytes, 16u, 4u);
+    put32(bytes, 16u, (uint32_t)command_count);
     put32(bytes, 20u, (uint32_t)(cursor - MACH_HEADER_SIZE));
+
+    if (include_symbol) {
+        /* One external N_SECT symbol at __TEXT+0x400. */
+        put32(bytes, 0x2800u, 1u);
+        bytes[0x2804u] = UINT8_C(0x0F);
+        bytes[0x2805u] = 1u;
+        put64(bytes, 0x2808u, DYLIB_VM + UINT64_C(0x400));
+        bytes[0x2810u] = 0u;
+        memcpy(bytes + 0x2811u, symbol_name, sizeof(symbol_name));
+    }
     bytes[0x400u] = 0xCCu;
     return DYLIB_FILE_SIZE;
+}
+
+static size_t build_provider(uint8_t *bytes) {
+    return build_provider_variant(bytes, 1);
+}
+
+static size_t build_provider_without_export(uint8_t *bytes) {
+    return build_provider_variant(bytes, 0);
 }
 
 static int append_host_path(
@@ -197,7 +259,7 @@ static int build_discovery(
     xb_macho_path_mapping mapping;
     xb_macho_runtime_discovery_diagnostic diagnostic;
 
-    if (!write_root(root_path, PROVIDER_NAME, UINT64_C(0x1000)) ||
+    if (!write_root(root_path, PROVIDER_NAME, UINT64_C(0x400)) ||
         !write_provider(provider_path))
         return 0;
     initialize_options(&options, &mapping, root_path, host_root);
@@ -252,18 +314,47 @@ static int test_root_entry_range_rejected(
            write_provider(provider_path);
 }
 
+static int test_root_bind_missing_export(
+    const char *root_path, const char *provider_path) {
+    xb_macho_runtime_application_result untouched;
+    xb_macho_runtime_application_diagnostic diagnostic;
+    xb_macho_runtime_application_status status;
+
+    memset(&untouched, 0, sizeof(untouched));
+    g_unchanged = untouched;
+    if (!write_root(root_path, PROVIDER_NAME, UINT64_C(0x400)))
+        return 0;
+    {
+        uint8_t provider_bytes[DYLIB_FILE_SIZE];
+        if (!write_bytes(provider_path, provider_bytes,
+                         build_provider_without_export(provider_bytes)))
+            return 0;
+    }
+
+    status = xb_macho_map_discovered_application(
+        &g_discovery, &untouched, &diagnostic);
+    return status == XB_MACHO_RUNTIME_APPLICATION_ROOT_BIND_FAILED &&
+           diagnostic.status == status &&
+           diagnostic.root_bind_status == XB_MACHO_ROOT_BIND_SYMBOL_UNRESOLVED &&
+           memcmp(&untouched, &g_unchanged, sizeof(untouched)) == 0 &&
+           write_provider(provider_path);
+}
+
 static int test_application_mapping_and_entry(
     const char *root_path, const char *provider_path) {
     xb_macho_runtime_application_diagnostic diagnostic;
     xb_macho_runtime_application_status status;
     uint8_t *entry_bytes;
     uint64_t entry_offset;
+    void *root_bind_slot;
+    void *provider_symbol;
+    uint64_t bound_value = 0u;
     union {
         uintptr_t address;
         int (__cdecl *function)(void);
     } entry;
 
-    if (!write_root(root_path, PROVIDER_NAME, UINT64_C(0x1000)) ||
+    if (!write_root(root_path, PROVIDER_NAME, UINT64_C(0x400)) ||
         !write_provider(provider_path))
         return 0;
 
@@ -280,6 +371,8 @@ static int test_application_mapping_and_entry(
         g_application.dylibs.transaction.bound_count != 1u ||
         g_application.dylibs.images[0].runtime_image.mapped_image.allocation ==
             NULL ||
+        g_application.dylibs.images[0].runtime_image.file_bytes == NULL ||
+        g_application.root_image.bind_count != 1u ||
         g_application.dylibs.transaction.images[0].image_handle !=
             &g_application.dylibs.images[0].runtime_image.mapped_image)
         return 0;
@@ -292,7 +385,16 @@ static int test_application_mapping_and_entry(
     entry_offset = (uint64_t)(
         (uintptr_t)g_application.root_image.entry_address -
         (uintptr_t)g_application.root_image.allocation);
-    if (entry_offset != UINT64_C(0x1000)) return 0;
+    if (entry_offset != UINT64_C(0x400)) return 0;
+
+    root_bind_slot = xb_macho_vm_address_to_host(
+        &g_application.root_image, ROOT_VM + UINT64_C(0x1020));
+    provider_symbol = xb_macho_dylib_vm_address_to_host(
+        &g_application.dylibs.images[0].runtime_image.mapped_image,
+        DYLIB_VM + UINT64_C(0x400));
+    if (root_bind_slot == NULL || provider_symbol == NULL) return 0;
+    memcpy(&bound_value, root_bind_slot, sizeof(bound_value));
+    if (bound_value != (uint64_t)(uintptr_t)provider_symbol) return 0;
 
     /* Execute only the controlled zero-argument fixture entry after deps BOUND. */
     entry.address = g_application.root_image.entry_address;
@@ -319,8 +421,9 @@ int main(int argc, char **argv) {
     if (!build_discovery(root_path, provider_path, argv[1])) return 12;
     if (!test_root_metadata_revalidation(root_path, provider_path)) return 1;
     if (!test_root_entry_range_rejected(root_path, provider_path)) return 2;
+    if (!test_root_bind_missing_export(root_path, provider_path)) return 4;
     if (!test_application_mapping_and_entry(root_path, provider_path)) return 3;
 
-    puts("XB9_70_ROOT_EXECUTABLE_DEPENDENCY_TRANSACTION_OK");
+    puts("XB9_71_ROOT_CLASSIC_IMPORT_BIND_OK");
     return 0;
 }

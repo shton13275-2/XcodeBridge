@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "macho_bind_stream.h"
+
 #define XB_MH_MAGIC_64 0xFEEDFACFu
 #define XB_MH_EXECUTE 2u
 #define XB_CPU_TYPE_X86_64 0x01000007
@@ -92,6 +94,9 @@ typedef struct xb_parse_state {
     xb_dyld_info_command dyld;
     int has_entry;
     int has_dyld;
+    size_t dependency_count;
+    size_t bind_count;
+    xb_bind_intent bind_intents[XB_BIND_MAX_INTENTS];
     uint64_t minimum_vm;
     uint64_t maximum_vm;
     uint64_t entry_vm;
@@ -187,13 +192,15 @@ static int xb_parse_rebases(const uint8_t *file_bytes, size_t file_size,
     int done = 0;
 
     if (!state->has_dyld) return 1;
-    if (state->dyld.bind_offset || state->dyld.bind_size ||
-        state->dyld.weak_bind_offset || state->dyld.weak_bind_size ||
+    if (state->dyld.weak_bind_offset || state->dyld.weak_bind_size ||
         state->dyld.lazy_bind_offset || state->dyld.lazy_bind_size ||
-        state->dyld.export_offset || state->dyld.export_size ||
-        state->dyld.rebase_size == 0u ||
-        !xb_range(file_size, state->dyld.rebase_offset,
-                  state->dyld.rebase_size)) return 0;
+        state->dyld.export_offset || state->dyld.export_size)
+        return 0;
+    if (state->dyld.rebase_size == 0u)
+        return state->dyld.rebase_offset == 0u;
+    if (!xb_range(file_size, state->dyld.rebase_offset,
+                  state->dyld.rebase_size))
+        return 0;
 
     for (linkedit_index = 0; linkedit_index < state->segment_count;
          ++linkedit_index) {
@@ -298,6 +305,55 @@ static int xb_is_dylib_load_command(uint32_t command) {
            command == XB_LC_LOAD_UPWARD_DYLIB;
 }
 
+static int xb_parse_classic_binds(
+    const uint8_t *file_bytes,
+    size_t file_size,
+    xb_parse_state *state) {
+    uint64_t segment_sizes[XB_MACHO_MAX_SEGMENTS];
+    size_t i, linkedit_count = 0u;
+    uint64_t bind_offset, bind_size;
+
+    if (file_bytes == NULL || state == NULL) return 0;
+    state->bind_count = 0u;
+    if (!state->has_dyld) return 1;
+
+    bind_offset = state->dyld.bind_offset;
+    bind_size = state->dyld.bind_size;
+    if (bind_size == 0u) return bind_offset == 0u;
+    if (bind_offset == 0u ||
+        !xb_range(file_size, bind_offset, bind_size))
+        return 0;
+
+    for (i = 0u; i < state->segment_count; ++i) {
+        const xb_segment_command_64 *segment = &state->segments[i];
+        if (segment->vm_size == 0u ||
+            segment->vm_size > (uint64_t)SIZE_MAX)
+            return 0;
+        segment_sizes[i] = segment->vm_size;
+        if (memcmp(segment->name, "__LINKEDIT", 10u) == 0) {
+            uint64_t relative;
+            if (++linkedit_count != 1u ||
+                bind_offset < segment->file_offset)
+                return 0;
+            relative = bind_offset - segment->file_offset;
+            if (relative > segment->file_size ||
+                bind_size > segment->file_size - relative)
+                return 0;
+        }
+    }
+    if (linkedit_count != 1u) return 0;
+
+    return xb_macho_parse_classic_bind_stream(
+        file_bytes + (size_t)bind_offset,
+        (size_t)bind_size,
+        state->dependency_count,
+        segment_sizes,
+        state->segment_count,
+        state->bind_intents,
+        XB_BIND_MAX_INTENTS,
+        &state->bind_count) == XB_BIND_OK;
+}
+
 static int xb_parse_image(const uint8_t *bytes, size_t size,
                           xb_parse_state *state) {
     xb_mach_header_64 header;
@@ -371,8 +427,10 @@ static int xb_parse_image(const uint8_t *bytes, size_t size,
             state->has_dyld = 1;
         } else if (xb_is_dylib_load_command(command.command)) {
             if (!xb_validate_load_command_string(
-                    bytes, cursor, command.command_size, 8u, 24u))
+                    bytes, cursor, command.command_size, 8u, 24u) ||
+                state->dependency_count >= XB_MACHO_MAX_DEPENDENCIES)
                 return 0;
+            ++state->dependency_count;
         } else if (command.command == XB_LC_RPATH) {
             if (!xb_validate_load_command_string(
                     bytes, cursor, command.command_size, 8u, 12u))
@@ -419,7 +477,9 @@ static int xb_parse_image(const uint8_t *bytes, size_t size,
         if (!found) return 0;
     }
 
-    if (!xb_parse_rebases(bytes, size, state)) return 0;
+    if (!xb_parse_rebases(bytes, size, state) ||
+        !xb_parse_classic_binds(bytes, size, state))
+        return 0;
     return 1;
 }
 
@@ -464,6 +524,18 @@ xb_macho_status xb_macho_load_image(const uint8_t *file_bytes,
     out_image->minimum_vm_address = state.minimum_vm;
     out_image->segment_count = state.segment_count;
     out_image->fixup_count = state.fixup_count;
+    out_image->dependency_count = state.dependency_count;
+    out_image->bind_count = state.bind_count;
+    memcpy(out_image->bind_intents, state.bind_intents,
+           state.bind_count * sizeof(state.bind_intents[0]));
+    for (i = 0u; i < state.segment_count; ++i) {
+        out_image->segments[i].vm_address = state.segments[i].vm_address;
+        out_image->segments[i].vm_size = state.segments[i].vm_size;
+        out_image->segments[i].file_offset = state.segments[i].file_offset;
+        out_image->segments[i].file_size = state.segments[i].file_size;
+        out_image->segments[i].initial_protection =
+            state.segments[i].initial_protection;
+    }
 
     for (i = 0; i < state.segment_count; ++i) {
         const xb_segment_command_64 *segment = &state.segments[i];

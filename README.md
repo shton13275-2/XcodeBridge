@@ -293,5 +293,13 @@ required zero high8 field in the narrow x86_64 rebase subset.
 
 - Added an application layer that revalidates the root executable's dependency and runpath metadata against recursive discovery, maps the root with the existing bounded x86_64 MH_EXECUTE loader, then maps/binds all non-root dylibs through the existing dependency transaction.
 - The application result owns both the root mapping and the dependency mappings, with retryable cleanup when Windows refuses a mapping release. The API exposes LC_MAIN but leaves invocation to the caller.
-- The Windows fixture builds a root executable with LC_LOAD_DYLIB and LC_RPATH plus one private provider dylib. It verifies root metadata revalidation, rejects an out-of-range entry, maps and binds the provider, then enters only the controlled synthetic root stub and expects 42.
-- **Boundary:** root symbol binding, root chained fixups, initializers, Darwin argv/envp startup, Objective-C/Swift process startup, Apple frameworks, AppKit, and Xcode launch remain unsupported. See docs/architecture/xb9-70-root-executable-dependency-transaction.md.
+- The Windows fixture builds a root executable with LC_LOAD_DYLIB, LC_RPATH, and one regular classic pointer bind. It verifies root metadata revalidation, rejects an out-of-range entry and a missing provider export, maps/binds the provider, checks the root pointer contains the provider's actual Windows host address, then enters only the controlled synthetic root stub and expects 42.
+- **Boundary:** root weak/lazy/special-ordinal binds, root chained fixups, self-ordinal binds, initializers, Darwin argv/envp startup, Objective-C/Swift process startup, Apple frameworks, AppKit, and Xcode launch remain unsupported. See docs/architecture/xb9-71-root-classic-import-binding.md.
+
+## XB9-71: Bind root MH_EXECUTE classic imports to mapped dylibs
+
+- Extended the bounded root executable mapper to parse regular classic pointer-bind streams and retain bind intents plus segment metadata. Only positive dependency ordinals are accepted; weak/lazy, special ordinals, and self-symbol binds remain rejected.
+- Added a root binding phase that runs only after the discovered dylib transaction has mapped and BOUND every provider. Each import is resolved through its exact root dependency ordinal and the shared N_SECT / Export Trie resolver.
+- The complete root pointer batch is validated before segment protections change. Root segments are temporarily writable/non-executable, all pointers are applied together, and original protections are restored.
+- Dependency mapping results now retain their immutable source file slices until release so the root binder can safely inspect provider symbol tables and export tries.
+- **Boundary:** root chained fixups, weak/lazy/special binds, root self-ordinal lookup, initializers, process startup ABI, Objective-C/Swift startup, Apple frameworks, AppKit, and Xcode launch remain unsupported. See docs/architecture/xb9-71-root-classic-import-binding.md.

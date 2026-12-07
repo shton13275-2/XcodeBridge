@@ -75,11 +75,12 @@ typedef struct xb_macho_runtime_dependency_mapping_diagnostic {
  * Weak imports, special ordinals, unsupported export terminals, other chained
  * pointer formats, and initializer commands remain unsupported.
  *
- * The total selected-slice memory held during preparation is capped at
- * XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_MAX_TOTAL_BYTES. The output must be
- * zero-initialized or previously released. On success, the result owns the
- * mappings. On cleanup-pending failure, it retains mappings whose rollback
- * could not be completed so the caller can retry release.
+ * The total selected-slice memory retained by the result is capped at
+ * XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_MAX_TOTAL_BYTES. On success, the result
+ * owns both mappings and immutable source file slices used for export lookup
+ * by the root-image bind phase; the release API frees both. On cleanup-pending
+ * failure, it retains mappings whose rollback could not be completed so the
+ * caller can retry release.
  *
  * The output is unchanged for failures that leave no owned mappings.
  */

@@ -49,11 +49,13 @@ typedef struct xb_macho_loaded_image {
  * Parse, validate, map, rebase, and protect a bounded synthetic Mach-O image.
  * Supported commands: LC_SEGMENT_64, LC_MAIN, bounded dylib load commands,
  * LC_RPATH, and optional LC_DYLD_INFO_ONLY. Dylib load commands and LC_RPATH
- * are metadata-only; this loader does not resolve the root's imports.
- * Supported fixups: classic REBASE_TYPE_POINTER with bounded SET_TYPE,
- * SET_SEGMENT_AND_OFFSET_ULEB, DO_REBASE_IMM_TIMES, DO_REBASE_ULEB_TIMES,
- * and DONE opcodes. Imports, dylibs, binds, chained fixups, and initializers
- * are intentionally unsupported.
+ * are structurally validated and retained as dependency metadata for the
+ * application layer. Supported fixups: classic REBASE_TYPE_POINTER with
+ * bounded SET_TYPE, SET_SEGMENT_AND_OFFSET_ULEB, DO_REBASE_IMM_TIMES,
+ * DO_REBASE_ULEB_TIMES, DONE, and regular pointer-bind opcodes. Positive bind
+ * ordinals are retained as intents and resolved by the application layer.
+ * Weak/lazy binds, special ordinals, root chained fixups, and initializers
+ * remain unsupported.
  *
  * The function validates the complete image and every fixup before allocating
  * guest memory. On failure, out_image is zeroed and status explains the stage.

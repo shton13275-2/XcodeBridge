@@ -3,6 +3,7 @@
 
 #include "macho_loader_core.h"
 #include "macho_runtime_dependency_mapping.h"
+#include "macho_runtime_root_binding.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -16,6 +17,7 @@ typedef enum xb_macho_runtime_application_status {
     XB_MACHO_RUNTIME_APPLICATION_ROOT_FILE_READ_FAILED,
     XB_MACHO_RUNTIME_APPLICATION_ROOT_METADATA_MISMATCH,
     XB_MACHO_RUNTIME_APPLICATION_ROOT_MAPPER_REJECTED,
+    XB_MACHO_RUNTIME_APPLICATION_ROOT_BIND_FAILED,
     XB_MACHO_RUNTIME_APPLICATION_DEPENDENCY_MAPPING_FAILED,
     XB_MACHO_RUNTIME_APPLICATION_CLEANUP_PENDING
 } xb_macho_runtime_application_status;
@@ -35,6 +37,7 @@ typedef struct xb_macho_runtime_application_diagnostic {
     xb_macho_file_reader_status file_reader_status;
     xb_dylib_metadata_status metadata_status;
     xb_macho_status root_loader_status;
+    xb_macho_root_bind_status root_bind_status;
     xb_macho_runtime_dependency_mapping_status dependency_mapping_status;
 } xb_macho_runtime_application_diagnostic;
 
@@ -47,10 +50,11 @@ typedef struct xb_macho_runtime_application_diagnostic {
  * The root's LC_MAIN entry is exposed through root_image.entry_address but is
  * NOT invoked here; callers decide whether to enter a controlled fixture.
  *
- * Supported root images must have no bind imports or chained fixups. Optional
- * LC_DYLD_INFO_ONLY data may contain only the bounded classic pointer-rebase
- * subset already supported by macho_loader_core. Dylib load commands and
- * LC_RPATH are validated and compared with the discovery snapshot.
+ * Root images may contain the bounded regular classic pointer-bind stream.
+ * Positive ordinals are resolved against already mapped dependency dylibs;
+ * weak/lazy binds, special ordinals, root chained fixups, and root self-symbol
+ * binds remain unsupported. Dylib load commands and LC_RPATH are validated
+ * and compared with the discovery snapshot.
  *
  * The output must be zero-initialized or previously released. On an error
  * with no retained mappings it remains unchanged. Cleanup-pending results

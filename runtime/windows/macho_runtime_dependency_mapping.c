@@ -428,9 +428,9 @@ xb_macho_map_discovered_dylib_images(
             xb_macho_run_load_transaction(
                 specs, image_count, edges, edge_count,
                 ops, &binding_context, &staged->transaction);
-        xb_mapping_free_file_buffers(staged);
 
         if (transaction_status != XB_MACHO_RUNTIME_OK) {
+            xb_mapping_free_file_buffers(staged);
             if (staged->transaction.mapped_after_return_count != 0u) {
                 xb_mapping_copy_result_and_rebase_handles(staged, out_result);
                 xb_mapping_set_diagnostic(
