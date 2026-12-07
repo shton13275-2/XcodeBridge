@@ -1,0 +1,57 @@
+name: XB9-31 Xcode bundle Mach-O scan
+on:
+  pull_request:
+    paths:
+      - "scripts/macho_bundle_scan.c"
+      - "runtime/windows/macho_file_reader.c"
+      - "runtime/windows/macho_file_reader.h"
+      - "runtime/windows/macho_dylib_metadata.c"
+      - "runtime/windows/macho_dylib_metadata.h"
+      - "tests/xb9/windows_macho_file_reader_probe.c"
+      - ".github/workflows/xb9-windows-xcode-bundle-scan.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: xb9-windows-xcode-bundle-scan-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  bundle-scan:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build disk-backed fixture generator and scanner
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/xcode-bundle-scan"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $probe = Join-Path $out "windows_macho_file_reader_probe.exe"
+          $scan = Join-Path $out "macho_bundle_scan.exe"
+          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_dylib_metadata.c runtime/windows/macho_file_reader.c tests/xb9/windows_macho_file_reader_probe.c "/Fe:$probe"
+          if ($LASTEXITCODE -ne 0) { throw "Fixture generator build failed: $LASTEXITCODE" }
+          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_dylib_metadata.c runtime/windows/macho_file_reader.c scripts/macho_bundle_scan.c "/Fe:$scan"
+          if ($LASTEXITCODE -ne 0) { throw "Bundle scanner build failed: $LASTEXITCODE" }
+      - name: Scan a synthetic bundle tree
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/xcode-bundle-scan"
+          $bundle = Join-Path $out "Xcode.app"
+          $nested = Join-Path $bundle "Contents/Developer/Toolchains/Test.xctoolchain/usr/bin"
+          New-Item -ItemType Directory -Force -Path $nested | Out-Null
+          & "$out/windows_macho_file_reader_probe.exe" (Join-Path $out "thin.macho") (Join-Path $out "universal.macho")
+          if ($LASTEXITCODE -ne 0) { throw "Fixture generation failed: $LASTEXITCODE" }
+          Copy-Item (Join-Path $out "thin.macho") (Join-Path $nested "clang")
+          Copy-Item (Join-Path $out "universal.macho") (Join-Path $bundle "Contents/MacOS/Xcode")
+          New-Item -ItemType Directory -Force -Path (Join-Path $bundle "Contents/Resources") | Out-Null
+          Set-Content -Path (Join-Path $bundle "Contents/Resources/Info.plist") -Value "not a Mach-O file"
+          $reportPath = Join-Path $out "bundle-inventory.json"
+          & "$out/macho_bundle_scan.exe" "$bundle" | Set-Content -Encoding utf8 $reportPath
+          if ($LASTEXITCODE -ne 0) { throw "Bundle scan failed: $LASTEXITCODE" }
+          $report = Get-Content -Raw $reportPath | ConvertFrom-Json
+          if ($report.status -ne "ok" -or $report.files_scanned -ne 3 -or $report.macho_candidates -ne 2) { throw "Unexpected bundle inventory counts" }
+          if ($report.images.Count -ne 2) { throw "Expected two Mach-O images" }
+          if (@($report.images | Where-Object { $_.status -eq "ok" }).Count -ne 2) { throw "A fixture image failed inspection" }
+          Write-Host "XB9_31_XCODE_BUNDLE_SCAN_OK"
