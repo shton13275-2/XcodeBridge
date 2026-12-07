@@ -13,6 +13,11 @@
 #define LC_ID_DYLIB UINT32_C(0x0D)
 #define LC_DYLD_CHAINED_FIXUPS UINT32_C(0x80000034)
 
+static void put16(uint8_t *bytes, size_t offset, uint16_t value) {
+    bytes[offset] = (uint8_t)value;
+    bytes[offset + 1u] = (uint8_t)(value >> 8u);
+}
+
 static void put32(uint8_t *bytes, size_t offset, uint32_t value) {
     bytes[offset] = (uint8_t)value;
     bytes[offset + 1u] = (uint8_t)(value >> 8u);
