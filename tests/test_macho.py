@@ -1,7 +1,7 @@
 import struct
 import unittest
 
-from xcodebridge.macho import MachOParseError, _decode_chained_ptr_64, _decode_chained_ptr_arm64e, parse_file, parse_macho
+from xcodebridge.macho import MachOParseError, _decode_chained_ptr_64, _decode_chained_ptr_arm64e, _decode_chained_ptr_arm64e_shared_cache, parse_file, parse_macho
 
 
 def thin64(commands=b"", ncmds=0, cpu_type=0x01000007, cpu_subtype=3):
@@ -502,6 +502,43 @@ class MachOParserTests(unittest.TestCase):
         self.assertEqual(bind["diversity"], 0xBEEF)
         self.assertEqual(bind["key"], 3)
 
+    def test_arm64e_shared_cache_unauthenticated_rebase_fields(self):
+        raw = 0x123456789 | (0xAB << 34) | (0x155 << 42) | (0x21 << 52)
+        decoded = _decode_chained_ptr_arm64e_shared_cache(raw)
+        self.assertEqual(decoded["kind"], "rebase")
+        self.assertFalse(decoded["authenticated"])
+        self.assertEqual(decoded["target"], 0x123456789)
+        self.assertEqual(decoded["target_kind"], "shared_cache_offset")
+        self.assertEqual(decoded["high8"], 0xAB)
+        self.assertEqual(decoded["unused"], 0x155)
+        self.assertEqual(decoded["next"], 0x21)
+
+    def test_arm64e_shared_cache_authenticated_rebase_fields(self):
+        raw = (1 << 63) | 0x123456789 | (0xBEEF << 34) | (1 << 50) | (1 << 51) | (0x31 << 52)
+        decoded = _decode_chained_ptr_arm64e_shared_cache(raw)
+        self.assertEqual(decoded["kind"], "rebase")
+        self.assertTrue(decoded["authenticated"])
+        self.assertEqual(decoded["target"], 0x123456789)
+        self.assertEqual(decoded["diversity"], 0xBEEF)
+        self.assertTrue(decoded["address_diversity"])
+        self.assertTrue(decoded["key_is_data"])
+        self.assertEqual(decoded["next"], 0x31)
+
+    def test_arm64e_shared_cache_rejects_out_of_range_word(self):
+        with self.assertRaises(MachOParseError):
+            _decode_chained_ptr_arm64e_shared_cache(1 << 64)
+
+    def test_arm64e_shared_cache_chain_uses_eight_byte_next_stride(self):
+        first = 0x12345678 | (1 << 52)
+        second = (1 << 63) | 0x3456789
+        data = self._chained_ptr_64_page_fixture(
+            raw_word=first, pointer_format=13, additional_words=[(24, second)]
+        )
+        parsed = parse_macho(data)
+        segment = parsed.slices[0].image.commands[1].details["chained_fixups"]["segments"][0]
+        chains = segment["page_start_chains_decoded"]
+        self.assertEqual(chains[0]["next_stride_bytes"], 8)
+        self.assertEqual([word["page_offset"] for word in chains[0]["words"]], [16, 24])
     def test_arm64e_userland24_unauthenticated_bind_decodes_24_bit_ordinal(self):
         raw = (1 << 62) | 0xABCDE1 | (0x7F << 24) | (((1 << 19) - 5) << 32) | (7 << 51)
         decoded = _decode_chained_ptr_arm64e(raw, 12)
