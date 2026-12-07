@@ -45,7 +45,22 @@ python -m unittest discover -s tests -p test_generate_macho_multi_rebase_fixture
 
 Windows workflow: `.github/workflows/xb9-windows-macho-multi-rebase.yml`, using Windows 2025 x64 and MSVC with /W4 /WX.
 
-The stage is complete only after the Python tests, MSVC compilation, Windows positive/negative execution, success marker, and evidence artifact have all been inspected on the same commit.
+## Verified result
+
+Verified against implementation head `5963df22277cbb9b7d83ec145d0cfee6183ccee0`:
+
+- Windows 2025 x64 / MSVC workflow [#47730416737](https://github.com/actions/runs/47730416737), job `146338271096`: success.
+- Focused Python fixture tests: success.
+- MSVC compile with `/W4 /WX`: success.
+- Valid image: the two fixed synthetic entries returned `42` and `43`; all three pointers were rebased and verified against the actual Windows mapping address.
+- Invalid data offset, truncated ULEB count, and out-of-range pointer target: each returned `invalid_rebase` and was rejected before allocation.
+- Required marker: `XB9_16_WINDOWS_MACHO_MULTI_REBASE_OK`.
+- Evidence artifact: [#16020539094](https://github.com/actions/runs/47730416737/artifacts/16020539094).
+- Repository-wide Python workflow [#47730416827](https://github.com/actions/runs/47730416827): success.
+
+The initial Windows attempt caught two uninitialized command structures at compile time; these were initialized. A subsequent run exposed a fixture-writing mistake at the third pointer offset; the generator and its unit test were corrected before the successful run.
+
+The stage is complete for this deliberately narrow synthetic fixture only. It is not evidence that arbitrary Mach-O files or Xcode can run on Windows.
 
 ## Explicit limitations
 
