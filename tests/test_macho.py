@@ -208,6 +208,46 @@ class MachOParserTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_file("path-does-not-need-to-exist", max_file_size=True)
 
+    def test_dyld_info_stream_ranges_are_inventoried(self):
+        command = struct.pack("<12I", 0x22, 48, 80, 4, 0, 0, 0, 0, 0, 0, 0, 0)
+        parsed = parse_macho(thin64(command, 1) + b"REBA")
+        details = parsed.slices[0].image.commands[0].details
+        self.assertEqual(details["streams"]["rebase"], {"offset": 80, "size": 4})
+        self.assertEqual(details["streams"]["bind"]["size"], 0)
+
+    def test_dyld_info_stream_out_of_bounds_is_rejected(self):
+        command = struct.pack("<12I", 0x80000022, 48, 0xFFFFFFF0, 32, 0, 0, 0, 0, 0, 0, 0, 0)
+        with self.assertRaises(MachOParseError):
+            parse_macho(thin64(command, 1))
+
+    def test_chained_fixups_header_is_inventoried(self):
+        command = struct.pack("<IIII", 0x80000034, 16, 48, 32)
+        payload = struct.pack("<7I", 0, 28, 28, 28, 0, 1, 0) + b"DATA"
+        parsed = parse_macho(thin64(command, 1) + payload)
+        details = parsed.slices[0].image.commands[0].details["chained_fixups"]
+        self.assertEqual(details["version"], 0)
+        self.assertEqual(details["imports_count"], 0)
+
+    def test_chained_fixups_import_table_bounds_are_enforced(self):
+        command = struct.pack("<IIII", 0x80000034, 16, 48, 32)
+        payload = struct.pack("<7I", 0, 28, 28, 28, 2, 3, 0) + b"DATA"
+        with self.assertRaises(MachOParseError):
+            parse_macho(thin64(command, 1) + payload)
+
+    def test_section_relocation_table_range_is_validated(self):
+        section = struct.pack("<16s16sQQIIIIIIII", b"__text", b"__TEXT", 0x1000, 4, 184, 2, 188, 1, 0x80000400, 0, 0, 0)
+        segment_header = struct.pack("<II16sQQQQIIII", 0x19, 152, b"__TEXT", 0x1000, 4, 184, 4, 7, 5, 1, 0)
+        parsed = parse_macho(thin64(segment_header + section, 1) + b"CODE" + b"RELOCATE")
+        parsed_section = parsed.slices[0].image.segments[0].sections[0]
+        self.assertEqual(parsed_section.relocation_offset, 188)
+        self.assertEqual(parsed_section.relocation_count, 1)
+
+    def test_section_relocation_table_out_of_bounds_is_rejected(self):
+        section = struct.pack("<16s16sQQIIIIIIII", b"__text", b"__TEXT", 0x1000, 4, 184, 2, 0xFFFFFFF0, 2, 0x80000400, 0, 0, 0)
+        segment_header = struct.pack("<II16sQQQQIIII", 0x19, 152, b"__TEXT", 0x1000, 4, 184, 4, 7, 5, 1, 0)
+        with self.assertRaises(MachOParseError):
+            parse_macho(thin64(segment_header + section, 1) + b"CODE")
+
 
 if __name__ == "__main__":
     unittest.main()
