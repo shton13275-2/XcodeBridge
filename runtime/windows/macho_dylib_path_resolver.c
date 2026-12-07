@@ -170,6 +170,46 @@ xb_macho_path_status xb_macho_resolve_dylib_path_candidates(
     return XB_MACHO_PATH_OK;
 }
 
+
+xb_macho_path_status xb_macho_resolve_dylib_path_candidates_from_image(
+    const char *install_name,
+    const char *loader_image_path,
+    const char *executable_path,
+    const uint8_t *loader_image_bytes,
+    size_t loader_image_size,
+    xb_macho_path_candidate *candidates,
+    size_t candidate_capacity,
+    size_t *candidate_count) {
+    char runpaths[XB_MACHO_PATH_MAX_RUNPATHS][XB_DYLIB_METADATA_NAME_CAPACITY];
+    const char *runpath_refs[XB_MACHO_PATH_MAX_RUNPATHS];
+    xb_macho_path_context context;
+    size_t runpath_count = 0u, i;
+    xb_dylib_metadata_status metadata_status;
+
+    if (candidate_count == NULL) return XB_MACHO_PATH_INVALID_ARGUMENT;
+    *candidate_count = 0u;
+    if (install_name == NULL || loader_image_bytes == NULL ||
+        candidates == NULL)
+        return XB_MACHO_PATH_INVALID_ARGUMENT;
+    metadata_status = xb_macho_inspect_rpaths(
+        loader_image_bytes, loader_image_size, runpaths,
+        XB_MACHO_PATH_MAX_RUNPATHS, &runpath_count);
+    if (metadata_status == XB_DYLIB_METADATA_MALFORMED)
+        return XB_MACHO_PATH_MALFORMED;
+    if (metadata_status == XB_DYLIB_METADATA_CAPACITY_EXCEEDED)
+        return XB_MACHO_PATH_CAPACITY_EXCEEDED;
+    if (metadata_status != XB_DYLIB_METADATA_OK)
+        return XB_MACHO_PATH_INVALID_ARGUMENT;
+    for (i = 0u; i < runpath_count; ++i) runpath_refs[i] = runpaths[i];
+    context.loader_image_path = loader_image_path;
+    context.executable_path = executable_path;
+    context.runpaths = runpath_count == 0u ? NULL : runpath_refs;
+    context.runpath_count = runpath_count;
+    return xb_macho_resolve_dylib_path_candidates(
+        install_name, &context, candidates, candidate_capacity,
+        candidate_count);
+}
+
 const char *xb_macho_path_status_name(xb_macho_path_status status) {
     switch (status) {
     case XB_MACHO_PATH_OK: return "ok";
