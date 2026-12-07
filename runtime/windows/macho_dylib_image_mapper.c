@@ -241,17 +241,14 @@ static int xb_parse_dylib(const uint8_t *bytes, size_t size,
     return 1;
 }
 
-xb_macho_dylib_map_status xb_macho_map_dylib_image(
+xb_macho_dylib_map_status xb_macho_validate_dylib_image(
     const uint8_t *file_bytes,
     size_t file_size,
-    xb_macho_mapped_dylib *out_image) {
+    xb_macho_dylib_image_plan *out_plan) {
     xb_dylib_parse_state state;
-    size_t span, i;
-    uint8_t *mapping;
-    DWORD old_protection;
 
-    if (out_image == NULL) return XB_MACHO_DYLIB_MAP_INVALID_ARGUMENT;
-    memset(out_image, 0, sizeof(*out_image));
+    if (out_plan == NULL) return XB_MACHO_DYLIB_MAP_INVALID_ARGUMENT;
+    memset(out_plan, 0, sizeof(*out_plan));
     memset(&state, 0, sizeof(state));
     if (file_bytes == NULL || file_size == 0u)
         return XB_MACHO_DYLIB_MAP_INVALID_ARGUMENT;
@@ -270,27 +267,65 @@ xb_macho_dylib_map_status xb_macho_map_dylib_image(
     if (!xb_parse_dylib(file_bytes, file_size, &state))
         return XB_MACHO_DYLIB_MAP_MALFORMED;
 
-    span = (size_t)(state.maximum_vm - state.minimum_vm);
+    out_plan->format_version = XB_MACHO_DYLIB_PLAN_VERSION;
+    out_plan->segment_count = state.segment_count;
+    out_plan->minimum_vm_address = state.minimum_vm;
+    out_plan->maximum_vm_address = state.maximum_vm;
+    out_plan->allocation_size =
+        (size_t)(state.maximum_vm - state.minimum_vm);
+    memcpy(out_plan->install_name, state.install_name,
+           sizeof(out_plan->install_name));
+    memcpy(out_plan->segments, state.segments,
+           state.segment_count * sizeof(state.segments[0]));
+    return XB_MACHO_DYLIB_MAP_OK;
+}
+
+static int xb_dylib_plans_equal(
+    const xb_macho_dylib_image_plan *left,
+    const xb_macho_dylib_image_plan *right) {
+    if (left->format_version != right->format_version ||
+        left->segment_count != right->segment_count ||
+        left->minimum_vm_address != right->minimum_vm_address ||
+        left->maximum_vm_address != right->maximum_vm_address ||
+        left->allocation_size != right->allocation_size ||
+        memcmp(left->install_name, right->install_name,
+               sizeof(left->install_name)) != 0 ||
+        left->segment_count > XB_MACHO_DYLIB_MAX_SEGMENTS)
+        return 0;
+    return memcmp(left->segments, right->segments,
+                  left->segment_count * sizeof(left->segments[0])) == 0;
+}
+
+static xb_macho_dylib_map_status xb_macho_map_from_plan(
+    const uint8_t *file_bytes,
+    const xb_macho_dylib_image_plan *plan,
+    xb_macho_mapped_dylib *out_image) {
+    size_t i;
+    uint8_t *mapping;
+    DWORD old_protection;
+
+    memset(out_image, 0, sizeof(*out_image));
     out_image->allocation_attempted = 1;
-    mapping = (uint8_t *)VirtualAlloc(NULL, span, MEM_RESERVE | MEM_COMMIT,
+    mapping = (uint8_t *)VirtualAlloc(NULL, plan->allocation_size,
+                                      MEM_RESERVE | MEM_COMMIT,
                                       PAGE_READWRITE);
     if (mapping == NULL) return XB_MACHO_DYLIB_MAP_ALLOCATION_FAILED;
 
     out_image->allocation = mapping;
-    out_image->allocation_size = span;
-    out_image->preferred_base = state.minimum_vm;
-    out_image->minimum_vm_address = state.minimum_vm;
-    out_image->segment_count = state.segment_count;
-    memcpy(out_image->install_name, state.install_name,
+    out_image->allocation_size = plan->allocation_size;
+    out_image->preferred_base = plan->minimum_vm_address;
+    out_image->minimum_vm_address = plan->minimum_vm_address;
+    out_image->segment_count = plan->segment_count;
+    memcpy(out_image->install_name, plan->install_name,
            sizeof(out_image->install_name));
-    memcpy(out_image->segments, state.segments,
-           state.segment_count * sizeof(state.segments[0]));
+    memcpy(out_image->segments, plan->segments,
+           plan->segment_count * sizeof(plan->segments[0]));
 
     /* VirtualAlloc zeroes the entire reservation, including segment tails and gaps. */
-    for (i = 0u; i < state.segment_count; ++i) {
-        const xb_macho_dylib_segment *segment = &state.segments[i];
+    for (i = 0u; i < plan->segment_count; ++i) {
+        const xb_macho_dylib_segment *segment = &plan->segments[i];
         size_t destination =
-            (size_t)(segment->vm_address - state.minimum_vm);
+            (size_t)(segment->vm_address - plan->minimum_vm_address);
         if (segment->file_size != 0u) {
             memcpy(mapping + destination,
                    file_bytes + (size_t)segment->file_offset,
@@ -298,33 +333,75 @@ xb_macho_dylib_map_status xb_macho_map_dylib_image(
         }
     }
 
-    if (!VirtualProtect(mapping, span, PAGE_NOACCESS, &old_protection)) {
-        xb_macho_unmap_dylib_image(out_image);
-        return XB_MACHO_DYLIB_MAP_PROTECTION_FAILED;
+    if (!VirtualProtect(mapping, plan->allocation_size,
+                        PAGE_NOACCESS, &old_protection)) {
+        return xb_macho_unmap_dylib_image(out_image)
+            ? XB_MACHO_DYLIB_MAP_PROTECTION_FAILED
+            : XB_MACHO_DYLIB_MAP_CLEANUP_FAILED;
     }
-    for (i = 0u; i < state.segment_count; ++i) {
-        const xb_macho_dylib_segment *segment = &state.segments[i];
+    for (i = 0u; i < plan->segment_count; ++i) {
+        const xb_macho_dylib_segment *segment = &plan->segments[i];
         size_t destination =
-            (size_t)(segment->vm_address - state.minimum_vm);
+            (size_t)(segment->vm_address - plan->minimum_vm_address);
         if (!VirtualProtect(mapping + destination, (SIZE_T)segment->vm_size,
                             xb_page_protection(segment->initial_protection),
                             &old_protection)) {
-            xb_macho_unmap_dylib_image(out_image);
-            return XB_MACHO_DYLIB_MAP_PROTECTION_FAILED;
+            return xb_macho_unmap_dylib_image(out_image)
+                ? XB_MACHO_DYLIB_MAP_PROTECTION_FAILED
+                : XB_MACHO_DYLIB_MAP_CLEANUP_FAILED;
         }
     }
-    if (!FlushInstructionCache(GetCurrentProcess(), mapping, span)) {
-        xb_macho_unmap_dylib_image(out_image);
-        return XB_MACHO_DYLIB_MAP_PROTECTION_FAILED;
+    if (!FlushInstructionCache(GetCurrentProcess(), mapping,
+                               plan->allocation_size)) {
+        return xb_macho_unmap_dylib_image(out_image)
+            ? XB_MACHO_DYLIB_MAP_PROTECTION_FAILED
+            : XB_MACHO_DYLIB_MAP_CLEANUP_FAILED;
     }
     return XB_MACHO_DYLIB_MAP_OK;
 }
 
-void xb_macho_unmap_dylib_image(xb_macho_mapped_dylib *image) {
-    if (image == NULL) return;
-    if (image->allocation != NULL)
-        VirtualFree(image->allocation, 0, MEM_RELEASE);
+xb_macho_dylib_map_status xb_macho_map_validated_dylib_image(
+    const uint8_t *file_bytes,
+    size_t file_size,
+    const xb_macho_dylib_image_plan *validated_plan,
+    xb_macho_mapped_dylib *out_image) {
+    xb_macho_dylib_image_plan current_plan;
+    xb_macho_dylib_map_status status;
+
+    if (out_image == NULL) return XB_MACHO_DYLIB_MAP_INVALID_ARGUMENT;
+    memset(out_image, 0, sizeof(*out_image));
+    if (validated_plan == NULL)
+        return XB_MACHO_DYLIB_MAP_INVALID_ARGUMENT;
+
+    status = xb_macho_validate_dylib_image(
+        file_bytes, file_size, &current_plan);
+    if (status != XB_MACHO_DYLIB_MAP_OK) return status;
+    if (!xb_dylib_plans_equal(validated_plan, &current_plan))
+        return XB_MACHO_DYLIB_MAP_MALFORMED;
+    return xb_macho_map_from_plan(file_bytes, &current_plan, out_image);
+}
+
+xb_macho_dylib_map_status xb_macho_map_dylib_image(
+    const uint8_t *file_bytes,
+    size_t file_size,
+    xb_macho_mapped_dylib *out_image) {
+    xb_macho_dylib_image_plan plan;
+    xb_macho_dylib_map_status status;
+
+    if (out_image == NULL) return XB_MACHO_DYLIB_MAP_INVALID_ARGUMENT;
+    memset(out_image, 0, sizeof(*out_image));
+    status = xb_macho_validate_dylib_image(file_bytes, file_size, &plan);
+    if (status != XB_MACHO_DYLIB_MAP_OK) return status;
+    return xb_macho_map_from_plan(file_bytes, &plan, out_image);
+}
+
+int xb_macho_unmap_dylib_image(xb_macho_mapped_dylib *image) {
+    if (image == NULL) return 0;
+    if (image->allocation != NULL &&
+        !VirtualFree(image->allocation, 0, MEM_RELEASE))
+        return 0;
     memset(image, 0, sizeof(*image));
+    return 1;
 }
 
 void *xb_macho_dylib_vm_address_to_host(
@@ -359,6 +436,7 @@ const char *xb_macho_dylib_map_status_name(
     case XB_MACHO_DYLIB_MAP_CAPACITY_EXCEEDED: return "capacity_exceeded";
     case XB_MACHO_DYLIB_MAP_ALLOCATION_FAILED: return "allocation_failed";
     case XB_MACHO_DYLIB_MAP_PROTECTION_FAILED: return "protection_failed";
+    case XB_MACHO_DYLIB_MAP_CLEANUP_FAILED: return "cleanup_failed";
     default: return "unknown";
     }
 }
