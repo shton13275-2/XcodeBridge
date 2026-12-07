@@ -18,6 +18,7 @@
 #define XB_REBASE_DO_ULEB_TIMES 0x60u
 #define XB_REBASE_TYPE_POINTER 1u
 #define XB_PAGE_SIZE 4096u
+#define XB_MACHO_MAX_VM_SPAN (64u * 1024u * 1024u)
 
 #pragma pack(push, 1)
 typedef struct xb_mach_header_64 {
@@ -303,7 +304,8 @@ static int xb_parse_image(const uint8_t *bytes, size_t size,
                 segment.max_protection < 0 ||
                 (segment.initial_protection & ~7) != 0 ||
                 (segment.max_protection & ~7) != 0 ||
-                (segment.initial_protection & ~segment.max_protection) != 0)
+                (segment.initial_protection & ~segment.max_protection) != 0 ||
+                (segment.initial_protection & 6) == 6)
                 return 0;
             for (j = 0; j < state->segment_count; ++j) {
                 const xb_segment_command_64 *prior = &state->segments[j];
@@ -348,7 +350,8 @@ static int xb_parse_image(const uint8_t *bytes, size_t size,
         if (end > state->maximum_vm) state->maximum_vm = end;
     }
     if (state->maximum_vm <= state->minimum_vm ||
-        state->maximum_vm - state->minimum_vm > (uint64_t)SIZE_MAX)
+        state->maximum_vm - state->minimum_vm > (uint64_t)SIZE_MAX ||
+        state->maximum_vm - state->minimum_vm > XB_MACHO_MAX_VM_SPAN)
         return 0;
 
     {
