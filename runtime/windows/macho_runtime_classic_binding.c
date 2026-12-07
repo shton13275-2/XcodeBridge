@@ -265,15 +265,6 @@ static int xb_bind_find_export(
     return 1;
 }
 
-static DWORD xb_bind_protection_for(int32_t protection) {
-    int read = (protection & 1) != 0;
-    int execute = (protection & 4) != 0;
-    if (execute) return read ? PAGE_EXECUTE_READ : PAGE_EXECUTE;
-    if ((protection & 2) != 0) return PAGE_READWRITE;
-    if (read) return PAGE_READONLY;
-    return PAGE_NOACCESS;
-}
-
 static int xb_bind_apply_to_mapped_image(
     xb_macho_dylib_runtime_image *runtime_image,
     const xb_bind_intent *intents,
