@@ -13,6 +13,7 @@ from generate_macho_chained_file_fixture import (
     POINTER_TARGET_OFFSET,
     SEGMENT_FILE_OFFSET,
     PAGE_START,
+    DATA_SEGMENT_INDEX,
     build_fixture,
     write_fixtures,
 )
@@ -31,10 +32,11 @@ class ChainedFileFixtureTests(unittest.TestCase):
             if item.name == "LC_DYLD_CHAINED_FIXUPS"
         )
         chained = command.details["chained_fixups"]
-        segment = chained["segments"][0]
+        segment = chained["segments"][DATA_SEGMENT_INDEX]
         word = segment["page_start_chains_decoded"][0]["words"][0]
 
         self.assertEqual(image.cpu_type, 0x0100000C)
+        self.assertEqual(segment["segment_index"], DATA_SEGMENT_INDEX)
         self.assertEqual(segment["pointer_format"], POINTER_FORMAT)
         self.assertEqual(word["file_offset"], SEGMENT_FILE_OFFSET + PAGE_START)
         self.assertEqual(word["decoded"]["kind"], "rebase")
