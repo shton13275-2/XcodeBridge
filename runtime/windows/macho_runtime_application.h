@@ -30,6 +30,8 @@ typedef enum xb_macho_runtime_application_status {
 typedef struct xb_macho_runtime_application_result {
     xb_macho_loaded_image root_image;
     xb_macho_runtime_dependency_mapping_result dylibs;
+    uint8_t *root_file_bytes;
+    size_t root_file_size;
 } xb_macho_runtime_application_result;
 
 typedef struct xb_macho_runtime_application_diagnostic {
@@ -50,11 +52,14 @@ typedef struct xb_macho_runtime_application_diagnostic {
  * The root's LC_MAIN entry is exposed through root_image.entry_address but is
  * NOT invoked here; callers decide whether to enter a controlled fixture.
  *
- * Root images may contain the bounded regular classic pointer-bind stream.
- * Positive ordinals are resolved against already mapped dependency dylibs;
- * weak/lazy binds, special ordinals, root chained fixups, and root self-symbol
- * binds remain unsupported. Dylib load commands and LC_RPATH are validated
- * and compared with the discovery snapshot.
+ * Root images may contain the bounded regular classic pointer-bind stream
+ * and the supported x86_64 format-6 chained-fixup subset. Positive import
+ * ordinals are resolved against already mapped dependency dylibs after their
+ * own rebase/bind transactions complete. Weak/lazy binds, special ordinals,
+ * and root self-symbol imports remain unsupported. The immutable root file
+ * slice is retained until the application result is released so chained
+ * import names can be resolved safely. Dylib load commands and LC_RPATH are
+ * validated and compared with the discovery snapshot.
  *
  * The output must be zero-initialized or previously released. On an error
  * with no retained mappings it remains unchanged. Cleanup-pending results
