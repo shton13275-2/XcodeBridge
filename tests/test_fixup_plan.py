@@ -147,6 +147,7 @@ class ChainedFixupPlanTests(unittest.TestCase):
         plan = build_chained_fixup_plan(image)
         entry = plan["entries"][0]
         self.assertEqual(entry["kind"], "bind")
+        self.assertFalse(entry["pointer_authenticated"])
         self.assertEqual(entry["import_index"], 0)
         self.assertEqual(entry["status"], "symbol_metadata_available")
         self.assertTrue(entry["symbol_metadata_available"])
@@ -202,6 +203,10 @@ class ChainedFixupPlanTests(unittest.TestCase):
         )
         entry = build_chained_fixup_plan(image)["entries"][0]
         self.assertIsNone(entry["pointer_addend"])
+        self.assertTrue(entry["pointer_authenticated"])
+        self.assertEqual(entry["pointer_authentication"]["diversity"], 0x1234)
+        self.assertTrue(entry["pointer_authentication"]["address_diversity"])
+        self.assertEqual(entry["pointer_authentication"]["key"], 2)
         self.assertEqual(entry["import_addend"], 5)
         self.assertTrue(entry["symbol_resolution"]["resolved"])
         self.assertEqual(entry["symbol_resolution"]["status"], "resolved_export_metadata")
