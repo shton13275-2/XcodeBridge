@@ -82,6 +82,8 @@ typedef struct xb_dylib_parse_state {
     int has_export_trie;
     uint32_t rebase_stream_offset;
     uint32_t rebase_stream_size;
+    uint32_t bind_stream_offset;
+    uint32_t bind_stream_size;
     uint32_t export_trie_offset;
     uint32_t export_trie_size;
 } xb_dylib_parse_state;
@@ -89,6 +91,14 @@ typedef struct xb_dylib_parse_state {
 static int xb_range(size_t total, uint64_t offset, uint64_t length) {
     return offset <= (uint64_t)total &&
            length <= (uint64_t)total - offset;
+}
+
+static int xb_ranges_overlap(
+    uint64_t left_offset, uint64_t left_size,
+    uint64_t right_offset, uint64_t right_size) {
+    if (left_size == 0u || right_size == 0u) return 0;
+    return left_offset < right_offset + right_size &&
+           right_offset < left_offset + left_size;
 }
 
 static int xb_valid_protection(int32_t initial, int32_t maximum) {
@@ -252,6 +262,14 @@ static int xb_parse_dyld_info_command(
         state->rebase_stream_offset = rebase_offset;
         state->rebase_stream_size = rebase_size;
     }
+    if (bind_size != 0u) {
+        if (state == NULL) return 0;
+        state->bind_stream_offset = bind_offset;
+        state->bind_stream_size = bind_size;
+    }
+    if (xb_ranges_overlap(rebase_offset, rebase_size,
+                          bind_offset, bind_size))
+        return 0;
     if (export_size != 0u) {
         if (state == NULL || state->has_export_trie ||
             export_size > XB_EXPORT_TRIE_MAX_BYTES ||
@@ -497,6 +515,13 @@ static int xb_parse_dylib(const uint8_t *bytes, size_t size,
         return 0;
     if (state->has_export_trie &&
         state->export_trie_offset < command_end)
+        return 0;
+    if (xb_ranges_overlap(
+            state->rebase_stream_offset, state->rebase_stream_size,
+            state->export_trie_offset, state->export_trie_size) ||
+        xb_ranges_overlap(
+            state->bind_stream_offset, state->bind_stream_size,
+            state->export_trie_offset, state->export_trie_size))
         return 0;
 
     state->minimum_vm = UINT64_MAX;
