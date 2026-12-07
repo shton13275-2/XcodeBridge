@@ -313,6 +313,17 @@ xb_macho_map_discovered_dylib_images(
             return XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_FILE_READ_FAILED;
         }
 
+        if ((uint64_t)slice_size != discovered->selected_slice_size) {
+            xb_macho_free_file_slice(slice_bytes);
+            xb_mapping_set_diagnostic(
+                diagnostic,
+                XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_METADATA_MISMATCH,
+                (uint32_t)discovery_index,
+                XB_MACHO_RUNTIME_DISCOVERY_NO_IMAGE);
+            xb_mapping_free_file_buffers(staged);
+            free(staged);
+            return XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_METADATA_MISMATCH;
+        }
         if (slice_size > XB_MACHO_DYLIB_MAPPING_FILE_LIMIT ||
             slice_size > XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_MAX_TOTAL_BYTES -
                          total_file_bytes) {
