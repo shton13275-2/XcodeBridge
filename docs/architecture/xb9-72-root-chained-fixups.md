@@ -56,9 +56,12 @@ application result so release can be retried safely.
 The root application probe now includes one chained rebase and one chained
 import bind in the root DATA segment. The rebase targets a location in the
 root image. The bind selects the first declared dependency and resolves
-`_root_symbol` from its mapped export. The test checks both final host pointer
-values, including the pointer addend, before entering the controlled synthetic
-root entry. It also verifies that the retained root source slice is freed by
+`_root_symbol` from its mapped export. The positive test checks both final host pointer values,
+including the pointer addend, before entering the controlled synthetic root
+entry. A negative case changes only the chained import's symbol name while
+leaving the classic root import resolvable; the chained phase must report
+SYMBOL_UNRESOLVED and leave the caller's application result unchanged. The
+positive test also verifies that the retained root source slice is freed by
 application release.
 
 The loader-core workflow additionally links `macho_chained_fixups.c` into

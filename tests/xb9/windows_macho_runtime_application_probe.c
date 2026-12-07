@@ -385,6 +385,33 @@ static int test_root_bind_missing_export(
            write_provider(provider_path);
 }
 
+static int test_root_chained_bind_missing_export(
+    const char *root_path, const char *provider_path) {
+    static const char missing_symbol[] = "_missing_sym";
+    uint8_t root_bytes[ROOT_FILE_SIZE];
+    xb_macho_runtime_application_result untouched;
+    xb_macho_runtime_application_diagnostic diagnostic;
+    xb_macho_runtime_application_status status;
+
+    memset(&untouched, 0, sizeof(untouched));
+    g_unchanged = untouched;
+    (void)build_root(root_bytes, PROVIDER_NAME, UINT64_C(0x400));
+    memcpy(root_bytes + ROOT_CHAINED_FIXUPS_OFFSET + 72u,
+           missing_symbol, sizeof(missing_symbol));
+    if (!write_bytes(root_path, root_bytes, sizeof(root_bytes)) ||
+        !write_provider(provider_path))
+        return 0;
+
+    status = xb_macho_map_discovered_application(
+        &g_discovery, &untouched, &diagnostic);
+    return status == XB_MACHO_RUNTIME_APPLICATION_ROOT_BIND_FAILED &&
+           diagnostic.status == status &&
+           diagnostic.root_bind_status ==
+               XB_MACHO_ROOT_BIND_SYMBOL_UNRESOLVED &&
+           memcmp(&untouched, &g_unchanged, sizeof(untouched)) == 0 &&
+           write_provider(provider_path);
+}
+
 static int test_application_mapping_and_entry(
     const char *root_path, const char *provider_path) {
     xb_macho_runtime_application_diagnostic diagnostic;
@@ -498,6 +525,9 @@ int main(int argc, char **argv) {
     if (!test_root_metadata_revalidation(root_path, provider_path)) return 1;
     if (!test_root_entry_range_rejected(root_path, provider_path)) return 2;
     if (!test_root_bind_missing_export(root_path, provider_path)) return 4;
+    if (!test_root_chained_bind_missing_export(
+            root_path, provider_path))
+        return 5;
     if (!test_application_mapping_and_entry(root_path, provider_path)) return 3;
 
     puts("XB9_71_ROOT_CLASSIC_IMPORT_BIND_OK");
