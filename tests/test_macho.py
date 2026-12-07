@@ -327,7 +327,7 @@ class MachOParserTests(unittest.TestCase):
     def _chained_imports_command(self, imports_format=1, symbols_format=0, bad_name_offset=False):
         entry_sizes = {1: 4, 2: 8, 3: 16}
         entry_size = entry_sizes[imports_format]
-        name_offset = 0xFFFFFFFF if bad_name_offset else 1
+        name_offset = (0x7FFFFF if imports_format in {1, 2} else 0xFFFFFFFF) if bad_name_offset else 1
         if imports_format == 1:
             packed = (name_offset << 9) | (1 << 8) | 0xFF
             entry = struct.pack("<I", packed)
