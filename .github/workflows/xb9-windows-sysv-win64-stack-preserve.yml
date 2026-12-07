@@ -1,0 +1,49 @@
+name: XB9-76 Windows SysV and Win64 stack and register preservation
+
+on:
+  pull_request:
+    paths:
+      - "tests/xb9/windows_sysv_win64_stack_preserve_probe.c"
+      - "docs/architecture/xb9-76-stack-register-preservation.md"
+      - ".github/workflows/xb9-windows-sysv-win64-stack-preserve.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-stack-register-preservation:
+    name: Verify cross-ABI stack and nonvolatile register contract
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile executable and retain assembly evidence
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/sysv-win64-stack-preserve"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $clang = (Get-Command clang.exe -ErrorAction Stop).Source
+          & $clang --version
+          & $clang -target x86_64-pc-windows-msvc -std=c11 -O2 -Wall -Wextra -Werror tests/xb9/windows_sysv_win64_stack_preserve_probe.c -o (Join-Path $out "sysv_win64_stack_preserve_probe.exe")
+          if ($LASTEXITCODE -ne 0) { throw "Stack/register probe compilation failed: $LASTEXITCODE" }
+          & $clang -target x86_64-pc-windows-msvc -std=c11 -O0 -S tests/xb9/windows_sysv_win64_stack_preserve_probe.c -o (Join-Path $out "sysv_win64_stack_preserve_probe.s")
+          if ($LASTEXITCODE -ne 0) { throw "Stack/register assembly generation failed: $LASTEXITCODE" }
+      - name: Execute stack alignment, shadow-space and preservation checks
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:GITHUB_WORKSPACE "build/xb9/sysv-win64-stack-preserve/sysv_win64_stack_preserve_probe.exe"
+          $output = & $exe
+          $exitCode = $LASTEXITCODE
+          $output | Tee-Object -FilePath (Join-Path (Split-Path $exe) "execution.txt")
+          if ($exitCode -ne 0) { throw "SysV/Win64 stack/register probe failed: $exitCode" }
+          if (-not ($output -match "XB9_76_SYSV_WIN64_STACK_PRESERVE_OK")) { throw "Expected success marker was not emitted" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb9-sysv-win64-stack-preserve
+          path: build/xb9/sysv-win64-stack-preserve
+          if-no-files-found: warn
+          retention-days: 14
