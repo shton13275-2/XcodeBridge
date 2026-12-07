@@ -7,6 +7,7 @@
 
 #include "macho_bind_apply.h"
 #include "macho_bind_stream.h"
+#include "macho_export_trie.h"
 
 #define XB_MH_MAGIC_64 UINT32_C(0xFEEDFACF)
 #define XB_MH_DYLIB UINT32_C(6)
@@ -14,6 +15,7 @@
 #define XB_LC_SYMTAB UINT32_C(0x00000002)
 #define XB_LC_DYLD_INFO UINT32_C(0x00000022)
 #define XB_LC_DYLD_INFO_ONLY UINT32_C(0x80000022)
+#define XB_LC_DYLD_EXPORTS_TRIE UINT32_C(0x80000033)
 #define XB_N_STAB UINT8_C(0xE0)
 #define XB_N_PEXT UINT8_C(0x10)
 #define XB_N_TYPE UINT8_C(0x0E)
@@ -63,6 +65,13 @@ typedef struct xb_bind_dyld_info_command {
     uint32_t export_size;
 } xb_bind_dyld_info_command;
 
+typedef struct xb_bind_linkedit_data_command {
+    uint32_t command;
+    uint32_t command_size;
+    uint32_t data_offset;
+    uint32_t data_size;
+} xb_bind_linkedit_data_command;
+
 typedef struct xb_bind_nlist_64 {
     uint32_t string_index;
     uint8_t type;
@@ -75,8 +84,11 @@ typedef struct xb_bind_nlist_64 {
 typedef struct xb_bind_file_metadata {
     xb_bind_symtab_command symtab;
     xb_bind_dyld_info_command dyld_info;
+    uint32_t export_trie_offset;
+    uint32_t export_trie_size;
     int has_symtab;
     int has_dyld_info;
+    int has_export_trie;
 } xb_bind_file_metadata;
 
 static int xb_bind_range(size_t size, uint64_t offset, uint64_t length) {
@@ -155,11 +167,37 @@ static int xb_bind_parse_file_metadata(
             if (info->rebase_size != 0u ||
                 info->weak_bind_size != 0u ||
                 info->lazy_bind_size != 0u ||
-                info->export_size != 0u ||
                 info->bind_size > XB_BIND_STREAM_LIMIT ||
                 !xb_bind_range(size, info->bind_offset, info->bind_size))
                 return 0;
+            if (info->export_size != 0u) {
+                if (metadata->has_export_trie ||
+                    info->export_size > XB_EXPORT_TRIE_MAX_BYTES ||
+                    info->export_offset == 0u ||
+                    !xb_bind_range(size, info->export_offset,
+                                   info->export_size))
+                    return 0;
+                metadata->has_export_trie = 1;
+                metadata->export_trie_offset = info->export_offset;
+                metadata->export_trie_size = info->export_size;
+            }
             metadata->has_dyld_info = 1;
+        } else if (command.command == XB_LC_DYLD_EXPORTS_TRIE) {
+            xb_bind_linkedit_data_command exports_command;
+            if (metadata->has_export_trie ||
+                command.command_size != sizeof(exports_command))
+                return 0;
+            memcpy(&exports_command, bytes + cursor,
+                   sizeof(exports_command));
+            if (exports_command.data_size == 0u ||
+                exports_command.data_size > XB_EXPORT_TRIE_MAX_BYTES ||
+                exports_command.data_offset == 0u ||
+                !xb_bind_range(size, exports_command.data_offset,
+                               exports_command.data_size))
+                return 0;
+            metadata->has_export_trie = 1;
+            metadata->export_trie_offset = exports_command.data_offset;
+            metadata->export_trie_size = exports_command.data_size;
         }
         cursor += command.command_size;
     }
@@ -174,6 +212,10 @@ static int xb_bind_parse_file_metadata(
         metadata->dyld_info.bind_size != 0u &&
         (metadata->dyld_info.bind_offset < command_end ||
          metadata->dyld_info.bind_offset == 0u))
+        return 0;
+    if (metadata->has_export_trie &&
+        (metadata->export_trie_offset < command_end ||
+         metadata->export_trie_size == 0u))
         return 0;
     return 1;
 }
@@ -201,6 +243,42 @@ static int xb_bind_find_context_image(
  * Return 1 for a usable export, 0 when the name is absent, and -1 when the
  * symbol table is malformed or contains ambiguous definitions.
  */
+static int xb_bind_find_export_trie(
+    const xb_macho_dylib_runtime_image *runtime_image,
+    const xb_bind_file_metadata *metadata,
+    const char *requested_name,
+    uint64_t *out_address) {
+    uint64_t image_offset, vm_address;
+    xb_export_trie_status status;
+    void *host_address;
+
+    if (runtime_image == NULL || metadata == NULL ||
+        requested_name == NULL || out_address == NULL ||
+        !metadata->has_export_trie)
+        return 0;
+    status = xb_macho_export_trie_lookup(
+        (const uint8_t *)runtime_image->file_bytes +
+            metadata->export_trie_offset,
+        metadata->export_trie_size, requested_name, &image_offset);
+    if (status == XB_EXPORT_TRIE_NOT_FOUND) return 0;
+    if (status != XB_EXPORT_TRIE_OK ||
+        image_offset > UINT64_MAX -
+            runtime_image->mapped_image.minimum_vm_address)
+        return -1;
+    vm_address = runtime_image->mapped_image.minimum_vm_address +
+                 image_offset;
+    host_address = xb_macho_dylib_vm_address_to_host(
+        &runtime_image->mapped_image, vm_address);
+    if (host_address == NULL) return -1;
+    *out_address = (uint64_t)(uintptr_t)host_address;
+    return 1;
+}
+
+/*
+ * Return 1 for a usable export, 0 when absent, and -1 when malformed or
+ * ambiguous. LC_SYMTAB is preferred when it contains the requested symbol;
+ * otherwise the bounded regular-export trie is used.
+ */
 static int xb_bind_find_export(
     const xb_macho_dylib_runtime_image *runtime_image,
     const char *requested_name,
@@ -220,51 +298,55 @@ static int xb_bind_find_export(
     size = runtime_image->file_size;
     if (!xb_bind_parse_file_metadata(bytes, size, &metadata))
         return -1;
-    if (!metadata.has_symtab) return 0;
 
-    for (i = 0u; i < metadata.symtab.symbol_count; ++i) {
-        xb_bind_nlist_64 symbol;
-        const char *name;
-        const char *terminator;
-        size_t remaining;
-        void *host_address;
+    if (metadata.has_symtab) {
+        for (i = 0u; i < metadata.symtab.symbol_count; ++i) {
+            xb_bind_nlist_64 symbol;
+            const char *name;
+            const char *terminator;
+            size_t remaining;
+            void *host_address;
 
-        memcpy(&symbol,
-               bytes + metadata.symtab.symbol_offset +
-                   (size_t)i * sizeof(symbol),
-               sizeof(symbol));
-        if ((symbol.type & XB_N_STAB) != 0u ||
-            (symbol.type & XB_N_EXT) == 0u ||
-            (symbol.type & XB_N_PEXT) != 0u ||
-            (symbol.type & XB_N_TYPE) != XB_N_SECT)
-            continue;
-        if (symbol.section == 0u ||
-            symbol.string_index >= metadata.symtab.string_size)
-            return -1;
-        name = (const char *)(bytes + metadata.symtab.string_offset +
-                              symbol.string_index);
-        remaining = (size_t)metadata.symtab.string_size -
-                    (size_t)symbol.string_index;
-        terminator = (const char *)memchr(name, '\0', remaining);
-        if (terminator == NULL ||
-            (size_t)(terminator - name) >= XB_BIND_SYMBOL_CAPACITY)
-            return -1;
-        if (strcmp(name, requested_name) != 0) continue;
+            memcpy(&symbol,
+                   bytes + metadata.symtab.symbol_offset +
+                       (size_t)i * sizeof(symbol),
+                   sizeof(symbol));
+            if ((symbol.type & XB_N_STAB) != 0u ||
+                (symbol.type & XB_N_EXT) == 0u ||
+                (symbol.type & XB_N_PEXT) != 0u ||
+                (symbol.type & XB_N_TYPE) != XB_N_SECT)
+                continue;
+            if (symbol.section == 0u ||
+                symbol.string_index >= metadata.symtab.string_size)
+                return -1;
+            name = (const char *)(bytes + metadata.symtab.string_offset +
+                                  symbol.string_index);
+            remaining = (size_t)metadata.symtab.string_size -
+                        (size_t)symbol.string_index;
+            terminator = (const char *)memchr(name, 0, remaining);
+            if (terminator == NULL ||
+                (size_t)(terminator - name) >= XB_BIND_SYMBOL_CAPACITY)
+                return -1;
+            if (strcmp(name, requested_name) != 0) continue;
 
-        host_address = xb_macho_dylib_vm_address_to_host(
-            &runtime_image->mapped_image, symbol.value);
-        if (host_address == NULL) return -1;
-        if (found && found_address != (uint64_t)(uintptr_t)host_address)
-            return -1;
-        found = 1;
-        found_address = (uint64_t)(uintptr_t)host_address;
+            host_address = xb_macho_dylib_vm_address_to_host(
+                &runtime_image->mapped_image, symbol.value);
+            if (host_address == NULL) return -1;
+            if (found && found_address !=
+                    (uint64_t)(uintptr_t)host_address)
+                return -1;
+            found = 1;
+            found_address = (uint64_t)(uintptr_t)host_address;
+        }
     }
 
-    if (!found) return 0;
-    *out_address = found_address;
-    return 1;
+    if (found) {
+        *out_address = found_address;
+        return 1;
+    }
+    return xb_bind_find_export_trie(
+        runtime_image, &metadata, requested_name, out_address);
 }
-
 static int xb_bind_apply_to_mapped_image(
     xb_macho_dylib_runtime_image *runtime_image,
     const xb_bind_intent *intents,
