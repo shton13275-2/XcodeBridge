@@ -1,0 +1,38 @@
+name: XB9-29 Real Mach-O file reader
+on:
+  pull_request:
+    paths:
+      - "runtime/windows/macho_file_reader.c"
+      - "runtime/windows/macho_file_reader.h"
+      - "runtime/windows/macho_dylib_metadata.c"
+      - "runtime/windows/macho_dylib_metadata.h"
+      - "tests/xb9/windows_macho_file_reader_probe.c"
+      - ".github/workflows/xb9-windows-real-macho-file-reader.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: xb9-windows-real-macho-file-reader-\${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  file-reader:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile bounded file reader
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/real-macho-file-reader"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $exe = Join-Path $out "windows_macho_file_reader_probe.exe"
+          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_dylib_metadata.c runtime/windows/macho_file_reader.c tests/xb9/windows_macho_file_reader_probe.c "/Fe:$exe"
+          if ($LASTEXITCODE -ne 0) { throw "File reader compilation failed: $LASTEXITCODE" }
+      - name: Read thin and universal Mach-O files from disk
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/real-macho-file-reader"
+          & "$out/windows_macho_file_reader_probe.exe" "$out/thin.macho" "$out/universal.macho"
+          if ($LASTEXITCODE -ne 0) { throw "Real file reader probe failed: $LASTEXITCODE" }
