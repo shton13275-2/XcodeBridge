@@ -15,10 +15,14 @@ MH_DYLIB = 6
 LC_SEGMENT_64 = 0x19
 LC_DYLD_CHAINED_FIXUPS = 0x80000034
 PAGE_SIZE = 0x1000
-SEGMENT_FILE_OFFSET = 0x100
-SEGMENT_VM_ADDRESS = 0x100000000
+TEXT_FILE_SIZE = 0x100
+DATA_FILE_OFFSET = 0x100
+DATA_FILE_SIZE = PAGE_SIZE
+TEXT_VM_ADDRESS = 0x100000000
+DATA_VM_ADDRESS = TEXT_VM_ADDRESS + TEXT_FILE_SIZE
+DATA_SEGMENT_INDEX = 1
 PAGE_START = 0x10
-CHAINED_FIXUPS_FILE_OFFSET = 0x1100
+CHAINED_FIXUPS_FILE_OFFSET = DATA_FILE_OFFSET + DATA_FILE_SIZE
 POINTER_FORMAT = 6  # DYLD_CHAINED_PTR_64_OFFSET
 POINTER_TARGET_OFFSET = 0x123
 
@@ -28,45 +32,65 @@ FIXUPS_COMMAND = struct.Struct("<IIII")
 
 
 def build_payload() -> bytes:
-    """Build a v0 starts-in-image payload with one segment and one page start."""
+    """Build a v0 starts table with one chained page in segment index one."""
     payload = bytearray(struct.pack(
         "<7I",
         0,   # fixups_version
         28,  # starts_offset
-        60,  # imports_offset (empty import table)
-        60,  # symbols_offset (empty symbol pool)
+        64,  # imports_offset (empty import table)
+        64,  # symbols_offset (empty symbol pool)
         0,   # imports_count
         1,   # DYLD_CHAINED_IMPORT
         0,   # uncompressed symbol pool
     ))
-    payload += struct.pack("<II", 1, 8)  # one segment; starts record at +8
+    payload += struct.pack("<III", 2, 0, 12)  # two segments; segment 1 starts at +12
     payload += struct.pack(
         "<IHHQIH",
-        24, PAGE_SIZE, POINTER_FORMAT, 0, 0, 1,
+        24, PAGE_SIZE, POINTER_FORMAT, TEXT_FILE_SIZE, 0, 1,
     )
     payload += struct.pack("<H", PAGE_START)
     payload += b"\0"  # keep the empty symbols-pool offset inside the payload
     return bytes(payload)
 
 
-def build_fixture(*, include_chained_fixups: bool = True) -> bytes:
-    """Create a complete thin ARM64 Mach-O file without an Apple SDK."""
-    payload = build_payload()
-    segment_command = SEGMENT.pack(
+def _segment_command(
+    name: bytes,
+    vm_address: int,
+    vm_size: int,
+    file_offset: int,
+    file_size: int,
+    max_protection: int,
+    initial_protection: int,
+) -> bytes:
+    return SEGMENT.pack(
         LC_SEGMENT_64,
         SEGMENT.size,
-        b"__DATA".ljust(16, b"\0"),
-        SEGMENT_VM_ADDRESS,
-        PAGE_SIZE,
-        SEGMENT_FILE_OFFSET,
-        PAGE_SIZE,
-        7,
-        3,
+        name.ljust(16, b"\0"),
+        vm_address,
+        vm_size,
+        file_offset,
+        file_size,
+        max_protection,
+        initial_protection,
         0,
         0,
     )
-    commands = segment_command
-    command_count = 1
+
+
+def build_fixture(*, include_chained_fixups: bool = True) -> bytes:
+    """Create a thin ARM64 Mach-O file with __TEXT and __DATA segments."""
+    payload = build_payload()
+    commands = (
+        _segment_command(
+            b"__TEXT", TEXT_VM_ADDRESS, TEXT_FILE_SIZE,
+            0, TEXT_FILE_SIZE, 5, 5,
+        )
+        + _segment_command(
+            b"__DATA", DATA_VM_ADDRESS, DATA_FILE_SIZE,
+            DATA_FILE_OFFSET, DATA_FILE_SIZE, 3, 3,
+        )
+    )
+    command_count = 2
     if include_chained_fixups:
         commands += FIXUPS_COMMAND.pack(
             LC_DYLD_CHAINED_FIXUPS,
@@ -88,7 +112,9 @@ def build_fixture(*, include_chained_fixups: bool = True) -> bytes:
     )
     image = bytearray(CHAINED_FIXUPS_FILE_OFFSET + len(payload))
     image[:len(header + commands)] = header + commands
-    struct.pack_into("<Q", image, SEGMENT_FILE_OFFSET + PAGE_START, POINTER_TARGET_OFFSET)
+    struct.pack_into(
+        "<Q", image, DATA_FILE_OFFSET + PAGE_START, POINTER_TARGET_OFFSET
+    )
     if include_chained_fixups:
         image[CHAINED_FIXUPS_FILE_OFFSET:] = payload
     return bytes(image)
@@ -107,7 +133,8 @@ def write_fixtures(output_dir: Path) -> dict:
         "cpu_subtype": CPU_SUBTYPE_ARM64_ALL,
         "pointer_format": POINTER_FORMAT,
         "pointer_target_offset": POINTER_TARGET_OFFSET,
-        "pointer_file_offset": SEGMENT_FILE_OFFSET + PAGE_START,
+        "pointer_file_offset": DATA_FILE_OFFSET + PAGE_START,
+        "data_segment_index": DATA_SEGMENT_INDEX,
         "apple_sdk_used": False,
         "cases": {
             "valid": {
@@ -117,7 +144,7 @@ def write_fixtures(output_dir: Path) -> dict:
             }
         },
         "limitations": [
-            "One __DATA segment, one page, and one 64-bit offset-format rebase pointer.",
+            "Two segments (__TEXT and __DATA), one page, and one offset-format rebase pointer.",
             "No chained imports, external dependencies, symbols, or authenticated pointers.",
             "The binary is synthetic and does not contain an executable Xcode image.",
         ],
