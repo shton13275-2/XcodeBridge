@@ -18,6 +18,7 @@ typedef struct probe_context {
     uint32_t fail_map;
     uint32_t fail_bind;
     uint32_t fail_unmap;
+    uint32_t partial_map;
     int tokens[TOKEN_COUNT];
 } probe_context;
 
@@ -39,6 +40,7 @@ static void reset_context(probe_context *context) {
     context->fail_map = XB_MACHO_RUNTIME_NO_IMAGE;
     context->fail_bind = XB_MACHO_RUNTIME_NO_IMAGE;
     context->fail_unmap = XB_MACHO_RUNTIME_NO_IMAGE;
+    context->partial_map = XB_MACHO_RUNTIME_NO_IMAGE;
     for (i = 0u; i < TOKEN_COUNT; ++i) context->tokens[i] = (int)i + 1;
 }
 
@@ -67,9 +69,15 @@ static int map_image(void *opaque, uint32_t index,
     if (image == NULL || image->install_name == NULL || image_handle == NULL ||
         index >= TOKEN_COUNT || !record_event(context, 'M', index))
         return 0;
-    if (index == context->fail_map) return 0;
+    if (index == context->fail_map) {
+        if (index == context->partial_map) {
+            *image_handle = (void *)&context->tokens[index];
+            return XB_MACHO_RUNTIME_MAP_PARTIAL;
+        }
+        return XB_MACHO_RUNTIME_MAP_NO_RESOURCE;
+    }
     *image_handle = (void *)&context->tokens[index];
-    return 1;
+    return XB_MACHO_RUNTIME_MAP_COMPLETE;
 }
 
 static int bind_image(void *opaque, uint32_t index,
@@ -226,6 +234,62 @@ int main(void) {
     }
 
     {
+        static const uint32_t expected_indices[] = {
+            0u, 1u, 2u, 3u, 3u, 1u, 2u, 2u, 1u, 3u
+        };
+        reset_context(&context);
+        context.fail_map = 2u;
+        context.partial_map = 2u;
+        status = xb_macho_run_load_transaction(images, TOKEN_COUNT, edges, 4u,
+            &operations, &context, &result);
+        if (status != XB_MACHO_RUNTIME_MAP_FAILED ||
+            result.failure_stage != XB_MACHO_RUNTIME_STAGE_MAP ||
+            result.failed_image_index != 2u ||
+            result.mapped_count != 2u || result.partial_map_count != 1u ||
+            result.bound_count != 0u || result.rollback_count != 3u ||
+            result.rollback_failure_count != 0u ||
+            result.mapped_after_return_count != 0u ||
+            result.images[2].mapped != 0u ||
+            result.images[2].partially_mapped != 0u ||
+            result.images[2].rolled_back == 0u ||
+            result.images[1].rolled_back == 0u ||
+            result.images[3].rolled_back == 0u ||
+            !expect_events(&context, "VVVVMMMUUU",
+                expected_indices, 10u))
+            return 10;
+    }
+
+    {
+        static const uint32_t expected_indices[] = {
+            0u, 1u, 2u, 3u, 3u, 1u, 2u, 2u, 1u, 3u
+        };
+        reset_context(&context);
+        context.fail_map = 2u;
+        context.partial_map = 2u;
+        context.fail_unmap = 2u;
+        status = xb_macho_run_load_transaction(images, TOKEN_COUNT, edges, 4u,
+            &operations, &context, &result);
+        if (status != XB_MACHO_RUNTIME_ROLLBACK_FAILED ||
+            result.cause_status != XB_MACHO_RUNTIME_MAP_FAILED ||
+            result.failure_stage != XB_MACHO_RUNTIME_STAGE_ROLLBACK ||
+            result.failed_image_index != 2u ||
+            result.rollback_failed_image_index != 2u ||
+            result.partial_map_count != 1u ||
+            result.rollback_count != 3u ||
+            result.rollback_failure_count != 1u ||
+            result.mapped_after_return_count != 1u ||
+            result.images[2].mapped == 0u ||
+            result.images[2].partially_mapped == 0u ||
+            result.images[2].rolled_back != 0u ||
+            result.images[2].image_handle != (void *)&context.tokens[2] ||
+            result.images[1].rolled_back == 0u ||
+            result.images[3].rolled_back == 0u ||
+            !expect_events(&context, "VVVVMMMUUU",
+                expected_indices, 10u))
+            return 11;
+    }
+
+    {
         const xb_dyld_graph_edge cycle[2] = { { 0u, 1u }, { 1u, 0u } };
         reset_context(&context);
         status = xb_macho_run_load_transaction(images, TOKEN_COUNT, cycle, 2u,
@@ -270,6 +334,6 @@ int main(void) {
             return 9;
     }
 
-    puts("XB9_56_RUNTIME_TRANSACTION_OK");
+    puts("XB9_59_PARTIAL_MAP_ROLLBACK_OK");
     return 0;
 }
