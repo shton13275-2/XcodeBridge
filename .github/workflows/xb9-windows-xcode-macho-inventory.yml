@@ -1,0 +1,60 @@
+name: XB9-30 Xcode Mach-O inventory CLI
+on:
+  pull_request:
+    paths:
+      - "scripts/macho_inspect.c"
+      - "runtime/windows/macho_file_reader.c"
+      - "runtime/windows/macho_file_reader.h"
+      - "runtime/windows/macho_dylib_metadata.c"
+      - "runtime/windows/macho_dylib_metadata.h"
+      - "tests/xb9/windows_macho_file_reader_probe.c"
+      - "tests/xb9/windows_macho_dylib_metadata_probe.c"
+      - ".github/workflows/xb9-windows-xcode-macho-inventory.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: xb9-windows-xcode-macho-inventory-\${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  inventory-cli:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile inventory CLI and probes
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/xcode-macho-inventory"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $reader = Join-Path $out "windows_macho_file_reader_probe.exe"
+          $metadata = Join-Path $out "windows_macho_dylib_metadata_probe.exe"
+          $cli = Join-Path $out "macho_inspect.exe"
+          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_dylib_metadata.c runtime/windows/macho_file_reader.c tests/xb9/windows_macho_file_reader_probe.c "/Fe:$reader"
+          if ($LASTEXITCODE -ne 0) { throw "File reader build failed: $LASTEXITCODE" }
+          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_dylib_metadata.c tests/xb9/windows_macho_dylib_metadata_probe.c "/Fe:$metadata"
+          if ($LASTEXITCODE -ne 0) { throw "Metadata probe build failed: $LASTEXITCODE" }
+          & cl /nologo /W4 /WX /std:c11 /I runtime/windows runtime/windows/macho_dylib_metadata.c runtime/windows/macho_file_reader.c scripts/macho_inspect.c "/Fe:$cli"
+          if ($LASTEXITCODE -ne 0) { throw "Inventory CLI build failed: $LASTEXITCODE" }
+      - name: Validate metadata parser and disk-backed reader
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/xcode-macho-inventory"
+          & "$out/windows_macho_dylib_metadata_probe.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Metadata probe failed: $LASTEXITCODE" }
+          & "$out/windows_macho_file_reader_probe.exe" "$out/thin.macho" "$out/universal.macho"
+          if ($LASTEXITCODE -ne 0) { throw "File reader probe failed: $LASTEXITCODE" }
+      - name: Emit and validate JSON inventory
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/xcode-macho-inventory"
+          $reportPath = Join-Path $out "fixture-inventory.json"
+          & "$out/macho_inspect.exe" "$out/thin.macho" | Set-Content -Encoding utf8 $reportPath
+          if ($LASTEXITCODE -ne 0) { throw "Inventory CLI failed: $LASTEXITCODE" }
+          $report = Get-Content -Raw $reportPath | ConvertFrom-Json
+          if ($report.status -ne "ok" -or $report.architecture -ne "x86_64") { throw "Unexpected inventory status or architecture" }
+          if ($report.dylib_commands.Count -ne 1 -or $report.runpaths.Count -ne 1) { throw "Inventory omitted expected load-command data" }
+          if ($report.dylib_commands[0].command -ne "LC_LOAD_DYLIB") { throw "Incorrect dylib command classification" }
+          Write-Host "XB9_30_XCODE_MACHO_INVENTORY_JSON_OK"
