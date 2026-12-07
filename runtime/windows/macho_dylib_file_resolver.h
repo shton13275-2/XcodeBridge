@@ -52,6 +52,15 @@ xb_macho_file_resolver_status xb_macho_select_existing_dylib_candidate(
     xb_macho_path_candidate *selected_candidate,
     size_t *selected_index);
 
+/*
+ * Windows host probe for UTF-8 paths already translated into the host
+ * filesystem namespace. POSIX Mach-O paths still require a caller-provided
+ * namespace mapper before this probe can be used.
+ */
+xb_macho_file_probe_result xb_macho_windows_file_probe(
+    const char *candidate_path,
+    void *context);
+
 const char *xb_macho_file_resolver_status_name(
     xb_macho_file_resolver_status status);
 
