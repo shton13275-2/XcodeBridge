@@ -17,6 +17,8 @@ static int xb_macho_dylib_runtime_plans_equal(
         left->allocation_size != right->allocation_size ||
         left->rebase_stream_offset != right->rebase_stream_offset ||
         left->rebase_stream_size != right->rebase_stream_size ||
+        left->chained_fixups_offset != right->chained_fixups_offset ||
+        left->chained_fixups_size != right->chained_fixups_size ||
         memcmp(left->install_name, right->install_name,
                sizeof(left->install_name)) != 0)
         return 0;
@@ -134,6 +136,11 @@ static int xb_macho_dylib_runtime_bind(
         image->mapped_image.allocation == NULL ||
         image->mapped_image.segment_count !=
             image->validated_plan.segment_count)
+        return 0;
+
+    /* Preflight alone must never promote an image with pending chained fixups
+       to BOUND. A later stage will apply them through a dedicated callback. */
+    if (image->validated_plan.chained_fixups_size != 0u)
         return 0;
 
     return xb_macho_bind_classic_runtime_image(

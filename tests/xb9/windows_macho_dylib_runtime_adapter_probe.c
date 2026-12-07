@@ -104,6 +104,22 @@ int main(void) {
     const xb_macho_runtime_ops *ops =
         xb_macho_dylib_runtime_adapter_ops();
 
+    /* A mapped image with pending chained fixups must never reach BOUND. */
+    {
+        xb_macho_dylib_runtime_image pending_image;
+        xb_macho_runtime_image_spec pending_spec;
+        memset(&pending_image, 0, sizeof(pending_image));
+        pending_image.validated_plan.segment_count = 1u;
+        pending_image.validated_plan.chained_fixups_size = 68u;
+        pending_image.mapped_image.allocation = &pending_image;
+        pending_image.mapped_image.segment_count = 1u;
+        pending_spec.install_name = "@rpath/pending.dylib";
+        pending_spec.user_context = &pending_image;
+        if (ops->bind(NULL, 0u, &pending_spec,
+                      &pending_image.mapped_image) != 0)
+            return 8;
+    }
+
     build_fixture(first_bytes, FIXTURE_TEXT_VM,
                   "@rpath/libFirst.dylib", 0xA1u);
     build_fixture(second_bytes, UINT64_C(0x200000000),

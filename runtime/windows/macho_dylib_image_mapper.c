@@ -6,6 +6,7 @@
 
 #include "macho_export_trie.h"
 #include "macho_rebase_stream.h"
+#include "macho_chained_fixups.h"
 
 #define XB_MH_MAGIC_64 UINT32_C(0xFEEDFACF)
 #define XB_MH_DYLIB UINT32_C(6)
@@ -14,6 +15,7 @@
 #define XB_LC_DYLD_INFO UINT32_C(0x22)
 #define XB_LC_DYLD_INFO_ONLY UINT32_C(0x80000022)
 #define XB_LC_DYLD_EXPORTS_TRIE UINT32_C(0x80000033)
+#define XB_LC_DYLD_CHAINED_FIXUPS UINT32_C(0x80000034)
 #define XB_LC_SEGMENT_64 UINT32_C(0x19)
 #define XB_LC_ID_DYLIB UINT32_C(0x0D)
 #define XB_LC_LOAD_DYLIB UINT32_C(0x0000000C)
@@ -77,15 +79,24 @@ typedef struct xb_dylib_parse_state {
     uint64_t maximum_vm;
     int has_install_name;
     int has_text;
+    uint64_t text_vm_address;
     int has_symtab;
     int has_dyld_info;
     int has_export_trie;
+    int has_chained_fixups;
+    size_t dependency_count;
     uint32_t rebase_stream_offset;
     uint32_t rebase_stream_size;
     uint32_t bind_stream_offset;
     uint32_t bind_stream_size;
     uint32_t export_trie_offset;
     uint32_t export_trie_size;
+    uint32_t chained_fixups_offset;
+    uint32_t chained_fixups_size;
+    uint32_t symbol_table_offset;
+    uint32_t symbol_table_size;
+    uint32_t string_table_offset;
+    uint32_t string_table_size;
 } xb_dylib_parse_state;
 
 static int xb_range(size_t total, uint64_t offset, uint64_t length) {
@@ -178,10 +189,11 @@ static int xb_parse_symtab_command(
     const uint8_t *bytes,
     size_t command_offset,
     const xb_load_command *command,
-    size_t file_size) {
+    size_t file_size,
+    xb_dylib_parse_state *state) {
     uint32_t symbol_offset, symbol_count, string_offset, string_size;
     uint64_t symbol_bytes;
-    if (command->command_size != 24u ||
+    if (state == NULL || command->command_size != 24u ||
         !xb_range(file_size, command_offset, command->command_size))
         return 0;
     symbol_offset = (uint32_t)bytes[command_offset + 8u] |
@@ -202,9 +214,15 @@ static int xb_parse_symtab_command(
         ((uint32_t)bytes[command_offset + 23u] << 24u);
     if (symbol_count > XB_MACHO_SYMBOL_TABLE_LIMIT) return 0;
     symbol_bytes = (uint64_t)symbol_count * UINT64_C(16);
-    return xb_range(file_size, symbol_offset, symbol_bytes) &&
-           xb_range(file_size, string_offset, string_size) &&
-           (symbol_count == 0u || string_size != 0u);
+    if (!xb_range(file_size, symbol_offset, symbol_bytes) ||
+        !xb_range(file_size, string_offset, string_size) ||
+        (symbol_count != 0u && string_size == 0u))
+        return 0;
+    state->symbol_table_offset = symbol_offset;
+    state->symbol_table_size = (uint32_t)symbol_bytes;
+    state->string_table_offset = string_offset;
+    state->string_table_size = string_size;
+    return 1;
 }
 
 static int xb_parse_dyld_info_command(
@@ -312,6 +330,35 @@ static int xb_parse_exports_trie_command(
     return 1;
 }
 
+static int xb_parse_chained_fixups_command(
+    const uint8_t *bytes,
+    size_t command_offset,
+    const xb_load_command *command,
+    size_t file_size,
+    xb_dylib_parse_state *state) {
+    uint32_t data_offset, data_size;
+    if (state == NULL || state->has_chained_fixups ||
+        command->command_size != 16u ||
+        !xb_range(file_size, command_offset, command->command_size))
+        return 0;
+    data_offset = (uint32_t)bytes[command_offset + 8u] |
+        ((uint32_t)bytes[command_offset + 9u] << 8u) |
+        ((uint32_t)bytes[command_offset + 10u] << 16u) |
+        ((uint32_t)bytes[command_offset + 11u] << 24u);
+    data_size = (uint32_t)bytes[command_offset + 12u] |
+        ((uint32_t)bytes[command_offset + 13u] << 8u) |
+        ((uint32_t)bytes[command_offset + 14u] << 16u) |
+        ((uint32_t)bytes[command_offset + 15u] << 24u);
+    if (data_offset == 0u || data_size < 28u ||
+        data_size > XB_CHAINED_FIXUPS_MAX_PAYLOAD ||
+        !xb_range(file_size, data_offset, data_size))
+        return 0;
+    state->has_chained_fixups = 1;
+    state->chained_fixups_offset = data_offset;
+    state->chained_fixups_size = data_size;
+    return 1;
+}
+
 static int xb_is_dependency_command(uint32_t command) {
     return command == XB_LC_LOAD_DYLIB ||
            command == XB_LC_LOAD_WEAK_DYLIB ||
@@ -379,6 +426,41 @@ static int xb_validate_rebase_stream(
     }
     return 1;
 }
+static int xb_validate_chained_fixups_stream(
+    const uint8_t *bytes, size_t file_size,
+    const xb_dylib_parse_state *state) {
+    xb_chained_segment_layout layouts[XB_CHAINED_FIXUPS_MAX_SEGMENTS];
+    xb_chained_fixups_summary summary;
+    size_t i, linkedit_count = 0u;
+    xb_chained_fixups_status status;
+
+    if (state->chained_fixups_size == 0u) return 1;
+    for (i = 0u; i < state->segment_count; ++i) {
+        const xb_macho_dylib_segment *segment = &state->segments[i];
+        layouts[i].vm_address = segment->vm_address;
+        layouts[i].vm_size = segment->vm_size;
+        layouts[i].file_offset = segment->file_offset;
+        layouts[i].file_size = segment->file_size;
+        if (memcmp(segment->name, "__LINKEDIT", 10u) == 0) {
+            uint64_t relative;
+            if (++linkedit_count != 1u ||
+                state->chained_fixups_offset < segment->file_offset)
+                return 0;
+            relative = (uint64_t)state->chained_fixups_offset -
+                       segment->file_offset;
+            if (relative > segment->file_size ||
+                state->chained_fixups_size > segment->file_size - relative)
+                return 0;
+        }
+    }
+    if (linkedit_count != 1u) return 0;
+    status = xb_macho_validate_chained_fixups(
+        bytes, file_size, state->chained_fixups_offset,
+        state->chained_fixups_size, layouts, state->segment_count,
+        state->text_vm_address, state->dependency_count, &summary);
+    return status == XB_CHAINED_FIXUPS_OK;
+}
+
 static int xb_parse_dylib(const uint8_t *bytes, size_t size,
                           xb_dylib_parse_state *state) {
     xb_mach_header_64 header;
@@ -455,6 +537,7 @@ static int xb_parse_dylib(const uint8_t *bytes, size_t size,
                     (segment.initial_protection & 2) != 0)
                     return 0;
                 state->has_text = 1;
+                state->text_vm_address = segment.vm_address;
             }
 
             record = &state->segments[state->segment_count++];
@@ -482,11 +565,13 @@ static int xb_parse_dylib(const uint8_t *bytes, size_t size,
             memcpy(&dependency, bytes + cursor, sizeof(dependency));
             if (!xb_parse_install_name(bytes, cursor, &dependency, size,
                                        dependency_name)) return 0;
+            ++state->dependency_count;
         } else if (command.command == XB_LC_RPATH) {
             if (!xb_parse_rpath(bytes, cursor, &command, size)) return 0;
         } else if (command.command == XB_LC_SYMTAB) {
             if (state->has_symtab ||
-                !xb_parse_symtab_command(bytes, cursor, &command, size))
+                !xb_parse_symtab_command(
+                    bytes, cursor, &command, size, state))
                 return 0;
             state->has_symtab = 1;
         } else if (command.command == XB_LC_DYLD_INFO ||
@@ -498,6 +583,10 @@ static int xb_parse_dylib(const uint8_t *bytes, size_t size,
             state->has_dyld_info = 1;
         } else if (command.command == XB_LC_DYLD_EXPORTS_TRIE) {
             if (!xb_parse_exports_trie_command(
+                    bytes, cursor, &command, size, state))
+                return 0;
+        } else if (command.command == XB_LC_DYLD_CHAINED_FIXUPS) {
+            if (!xb_parse_chained_fixups_command(
                     bytes, cursor, &command, size, state))
                 return 0;
         } else {
@@ -516,12 +605,32 @@ static int xb_parse_dylib(const uint8_t *bytes, size_t size,
     if (state->has_export_trie &&
         state->export_trie_offset < command_end)
         return 0;
+    if (state->has_chained_fixups &&
+        (state->chained_fixups_offset < command_end ||
+         state->rebase_stream_size != 0u ||
+         state->bind_stream_size != 0u))
+        return 0;
     if (xb_ranges_overlap(
             state->rebase_stream_offset, state->rebase_stream_size,
             state->export_trie_offset, state->export_trie_size) ||
         xb_ranges_overlap(
             state->bind_stream_offset, state->bind_stream_size,
-            state->export_trie_offset, state->export_trie_size))
+            state->export_trie_offset, state->export_trie_size) ||
+        xb_ranges_overlap(
+            state->chained_fixups_offset, state->chained_fixups_size,
+            state->rebase_stream_offset, state->rebase_stream_size) ||
+        xb_ranges_overlap(
+            state->chained_fixups_offset, state->chained_fixups_size,
+            state->bind_stream_offset, state->bind_stream_size) ||
+        xb_ranges_overlap(
+            state->chained_fixups_offset, state->chained_fixups_size,
+            state->export_trie_offset, state->export_trie_size) ||
+        xb_ranges_overlap(
+            state->chained_fixups_offset, state->chained_fixups_size,
+            state->symbol_table_offset, state->symbol_table_size) ||
+        xb_ranges_overlap(
+            state->chained_fixups_offset, state->chained_fixups_size,
+            state->string_table_offset, state->string_table_size))
         return 0;
 
     state->minimum_vm = UINT64_MAX;
@@ -540,7 +649,9 @@ static int xb_parse_dylib(const uint8_t *bytes, size_t size,
         state->maximum_vm - state->minimum_vm >
             (uint64_t)XB_MACHO_DYLIB_MAX_VM_SPAN)
         return 0;
-    if (!xb_validate_rebase_stream(bytes, size, state)) return 0;
+    if (!xb_validate_rebase_stream(bytes, size, state) ||
+        !xb_validate_chained_fixups_stream(bytes, size, state))
+        return 0;
     return 1;
 }
 
@@ -578,6 +689,8 @@ xb_macho_dylib_map_status xb_macho_validate_dylib_image(
         (size_t)(state.maximum_vm - state.minimum_vm);
     out_plan->rebase_stream_offset = state.rebase_stream_offset;
     out_plan->rebase_stream_size = state.rebase_stream_size;
+    out_plan->chained_fixups_offset = state.chained_fixups_offset;
+    out_plan->chained_fixups_size = state.chained_fixups_size;
     memcpy(out_plan->install_name, state.install_name,
            sizeof(out_plan->install_name));
     memcpy(out_plan->segments, state.segments,
@@ -595,6 +708,8 @@ static int xb_dylib_plans_equal(
         left->allocation_size != right->allocation_size ||
         left->rebase_stream_offset != right->rebase_stream_offset ||
         left->rebase_stream_size != right->rebase_stream_size ||
+        left->chained_fixups_offset != right->chained_fixups_offset ||
+        left->chained_fixups_size != right->chained_fixups_size ||
         memcmp(left->install_name, right->install_name,
                sizeof(left->install_name)) != 0 ||
         left->segment_count > XB_MACHO_DYLIB_MAX_SEGMENTS)
