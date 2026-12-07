@@ -35,14 +35,14 @@ jobs:
       - name: Record the current SysV va_start compiler limitation
         shell: pwsh
         run: |
-          $PSNativeCommandUseErrorActionPreference = $false
           $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/variadic-abi"
           $clang = (Get-Command clang.exe -ErrorAction Stop).Source
-          $diagnostic = & $clang -target x86_64-pc-windows-msvc -std=c11 -fsyntax-only tests/xb9/sysv_variadic_va_start_probe.c 2>&1
-          $exitCode = $LASTEXITCODE
-          $diagnosticText = $diagnostic | Out-String
+          $stdoutPath = Join-Path $out "sysv-va-start-stdout.txt"
+          $stderrPath = Join-Path $out "sysv-va-start-stderr.txt"
+          $probe = Start-Process -FilePath $clang -ArgumentList @("-target", "x86_64-pc-windows-msvc", "-std=c11", "-fsyntax-only", "tests/xb9/sysv_variadic_va_start_probe.c") -NoNewWindow -Wait -PassThru -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
+          $diagnosticText = (Get-Content $stderrPath -Raw) + (Get-Content $stdoutPath -Raw)
           $diagnosticText | Set-Content (Join-Path $out "sysv-va-start-diagnostic.txt")
-          if ($exitCode -eq 0) { throw "The expected current SysV va_start limitation disappeared; review and update this capability probe." }
+          if ($probe.ExitCode -eq 0) { throw "The expected current SysV va_start limitation disappeared; review and update this capability probe." }
           if ($diagnosticText -notmatch "va_start.*System V ABI") { throw "Unexpected compiler diagnostic; update the documented limitation." }
       - name: Execute variadic call-site fixtures
         shell: pwsh
