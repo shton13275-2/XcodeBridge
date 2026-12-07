@@ -116,6 +116,14 @@ static size_t add_dyld_info(
     return cursor + 48u;
 }
 
+static size_t add_dyld_info_with_exports_trie(uint8_t *bytes, size_t cursor) {
+    put32(bytes, cursor, LC_DYLD_INFO_ONLY);
+    put32(bytes, cursor + 4u, 48u);
+    put32(bytes, cursor + 40u, UINT32_C(0x2600));
+    put32(bytes, cursor + 44u, 20u);
+    return cursor + 48u;
+}
+
 static size_t add_symtab(uint8_t *bytes, size_t cursor) {
     put32(bytes, cursor, LC_SYMTAB);
     put32(bytes, cursor + 4u, 24u);
@@ -169,7 +177,8 @@ static size_t build_dylib(
     int change_dependency,
     int add_bind_stream,
     int add_export_symbol,
-    int add_export_trie) {
+    int add_export_trie,
+    int add_export_trie_via_dyld_info) {
     static const uint8_t bind_stream[] = {
         0x11u, 0x40u,
         '_','c','o','r','e','_','e','n','t','r','y',0x00u,
@@ -213,6 +222,10 @@ static size_t build_dylib(
         cursor = add_exports_trie_command(bytes, cursor);
         ++command_count;
     }
+    if (add_export_trie_via_dyld_info) {
+        cursor = add_dyld_info_with_exports_trie(bytes, cursor);
+        ++command_count;
+    }
     if (add_chained_fixups) {
         put32(bytes, cursor, LC_DYLD_CHAINED_FIXUPS);
         put32(bytes, cursor + 4u, 16u);
@@ -245,7 +258,8 @@ static size_t build_dylib(
         put64(bytes, 0x2508u, TEXT_VM + UINT64_C(0x400));
         memcpy(bytes + 0x2510u, export_strings, sizeof(export_strings));
     }
-    if (add_export_trie) write_export_trie(bytes);
+    if (add_export_trie || add_export_trie_via_dyld_info)
+        write_export_trie(bytes);
     return FIXTURE_FILE_SIZE;
 }
 
@@ -274,7 +288,7 @@ static int write_widget(
     uint8_t bytes[FIXTURE_FILE_SIZE];
     size_t size = build_dylib(
         bytes, "@rpath/libWidget.dylib",
-        "@loader_path/libCore.dylib", chained, change_dependency, 1, 0, 0);
+        "@loader_path/libCore.dylib", chained, change_dependency, 1, 0, 0, 0);
     return write_bytes(path, bytes, size);
 }
 
@@ -282,21 +296,28 @@ static int write_widget(
 static int write_core_without_export(const char *path) {
     uint8_t bytes[FIXTURE_FILE_SIZE];
     size_t size = build_dylib(
-        bytes, "@rpath/libCore.dylib", NULL, 0, 0, 0, 0, 0);
+        bytes, "@rpath/libCore.dylib", NULL, 0, 0, 0, 0, 0, 0);
     return write_bytes(path, bytes, size);
 }
 
 static int write_core(const char *path) {
     uint8_t bytes[FIXTURE_FILE_SIZE];
     size_t size = build_dylib(
-        bytes, "@rpath/libCore.dylib", NULL, 0, 0, 0, 1, 0);
+        bytes, "@rpath/libCore.dylib", NULL, 0, 0, 0, 1, 0, 0);
     return write_bytes(path, bytes, size);
 }
 
 static int write_core_with_export_trie(const char *path) {
     uint8_t bytes[FIXTURE_FILE_SIZE];
     size_t size = build_dylib(
-        bytes, "@rpath/libCore.dylib", NULL, 0, 0, 0, 0, 1);
+        bytes, "@rpath/libCore.dylib", NULL, 0, 0, 0, 0, 1, 0);
+    return write_bytes(path, bytes, size);
+}
+
+static int write_core_with_dyld_info_export_trie(const char *path) {
+    uint8_t bytes[FIXTURE_FILE_SIZE];
+    size_t size = build_dylib(
+        bytes, "@rpath/libCore.dylib", NULL, 0, 0, 0, 0, 0, 1);
     return write_bytes(path, bytes, size);
 }
 
@@ -459,7 +480,8 @@ static int test_export_trie_binding(
     const char *root_path,
     const char *widget_path,
     const char *core_path,
-    const char *host_root) {
+    const char *host_root,
+    int use_dyld_info_command) {
     xb_macho_runtime_discovery_options options;
     xb_macho_path_mapping mapping;
     xb_macho_runtime_discovery_diagnostic discovery_diagnostic;
@@ -471,7 +493,9 @@ static int test_export_trie_binding(
 
     if (!write_root(root_path) ||
         !write_widget(widget_path, 0, 0) ||
-        !write_core_with_export_trie(core_path))
+        !(use_dyld_info_command
+            ? write_core_with_dyld_info_export_trie(core_path)
+            : write_core_with_export_trie(core_path)))
         return 0;
     initialize_options(&options, &mapping, root_path, host_root);
     if (xb_macho_discover_runtime_dependencies(
@@ -489,9 +513,15 @@ static int test_export_trie_binding(
     exported_symbol = (const uint8_t *)xb_macho_dylib_vm_address_to_host(
         &g_mapping.images[1].runtime_image.mapped_image,
         TEXT_VM + UINT64_C(0x400));
-    if (bind_slot == NULL || exported_symbol == NULL) return 0;
+    if (bind_slot == NULL || exported_symbol == NULL) {
+        (void)xb_macho_release_discovered_dylib_images(&g_mapping);
+        return 0;
+    }
     memcpy(&bound_pointer, bind_slot, sizeof(bound_pointer));
-    if (bound_pointer != (uint64_t)(uintptr_t)exported_symbol) return 0;
+    if (bound_pointer != (uint64_t)(uintptr_t)exported_symbol) {
+        (void)xb_macho_release_discovered_dylib_images(&g_mapping);
+        return 0;
+    }
     return xb_macho_release_discovered_dylib_images(&g_mapping);
 }
 
@@ -516,7 +546,9 @@ int main(int argc, char **argv) {
     if (!test_mapper_rejects_unhandled_fixups(widget_path, core_path)) return 3;
     if (!test_missing_export_rolls_back(widget_path, core_path)) return 4;
     if (!test_export_trie_binding(root_path, widget_path, core_path,
-                                  argv[1])) return 5;
+                                  argv[1], 0)) return 5;
+    if (!test_export_trie_binding(root_path, widget_path, core_path,
+                                  argv[1], 1)) return 6;
 
     puts("XB9_65_EXPORT_TRIE_BINDING_OK");
     return 0;
