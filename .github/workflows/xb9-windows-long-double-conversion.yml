@@ -1,0 +1,53 @@
+name: XB9-79 Windows long double representation conversion
+
+on:
+  pull_request:
+    paths:
+      - "runtime/windows/long_double_convert.h"
+      - "runtime/windows/long_double_convert.c"
+      - "tests/xb9/windows_long_double_conversion_probe.c"
+      - "docs/architecture/xb9-79-long-double-conversion.md"
+      - ".github/workflows/xb9-windows-long-double-conversion.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  long-double-conversion:
+    name: Verify ext80 and binary64 conversion on Windows
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile converter and test probe
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/long-double-conversion"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $clang = (Get-Command clang.exe -ErrorAction Stop).Source
+          & $clang --version
+          & $clang -target x86_64-pc-windows-msvc -std=c11 -O2 -Wall -Wextra -Werror -Iruntime/windows runtime/windows/long_double_convert.c tests/xb9/windows_long_double_conversion_probe.c -o (Join-Path $out "long_double_conversion_probe.exe")
+          if ($LASTEXITCODE -ne 0) { throw "Long double converter compilation failed: $LASTEXITCODE" }
+          & $clang -target x86_64-pc-windows-msvc -std=c11 -O0 -S -Iruntime/windows runtime/windows/long_double_convert.c -o (Join-Path $out "long_double_convert.s")
+          if ($LASTEXITCODE -ne 0) { throw "Long double converter assembly generation failed: $LASTEXITCODE" }
+          & $clang -target x86_64-pc-windows-msvc -std=c11 -O0 -S -Iruntime/windows tests/xb9/windows_long_double_conversion_probe.c -o (Join-Path $out "long_double_conversion_probe.s")
+          if ($LASTEXITCODE -ne 0) { throw "Long double probe assembly generation failed: $LASTEXITCODE" }
+      - name: Execute representation and rounding tests
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:GITHUB_WORKSPACE "build/xb9/long-double-conversion/long_double_conversion_probe.exe"
+          $output = & $exe
+          $exitCode = $LASTEXITCODE
+          $output | Tee-Object -FilePath (Join-Path (Split-Path $exe) "execution.txt")
+          if ($exitCode -ne 0) { throw "Long double conversion tests failed: $exitCode" }
+          if (-not ($output -match "XB9_79_LONG_DOUBLE_CONVERSION_OK")) { throw "Expected success marker was not emitted" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb9-long-double-conversion
+          path: build/xb9/long-double-conversion
+          if-no-files-found: warn
+          retention-days: 14
