@@ -38,6 +38,17 @@ int main(void) {
         0x00u, 0x01u, '_','f','o','o',0x00u, 0x08u,
         0x03u, 0x08u, 0x01u, 0x00u, 0x00u
     };
+    static const uint8_t absolute_export[] = {
+        0x00u, 0x01u, '_','f','o','o',0x00u, 0x08u,
+        0x03u, 0x02u, 0xB4u, 0x24u, 0x00u
+    };
+    static const uint8_t bad_child_offset[] = {
+        0x00u, 0x01u, '_','f','o','o',0x00u, 0x7Fu
+    };
+    static const uint8_t truncated_terminal[] = {
+        0x00u, 0x01u, '_','f','o','o',0x00u, 0x08u,
+        0x03u, 0x00u, 0xB4u
+    };
     static const uint8_t cycle[] = {
         0x00u, 0x01u, '_','f',0x00u, 0x00u
     };
@@ -52,6 +63,15 @@ int main(void) {
                  XB_EXPORT_TRIE_NOT_FOUND, 0u);
     ok &= expect("reexport", reexport, sizeof(reexport), "_foo",
                  XB_EXPORT_TRIE_UNSUPPORTED, 0u);
+    ok &= expect("absolute-export", absolute_export,
+                 sizeof(absolute_export), "_foo",
+                 XB_EXPORT_TRIE_UNSUPPORTED, 0u);
+    ok &= expect("bad-child-offset", bad_child_offset,
+                 sizeof(bad_child_offset), "_foo",
+                 XB_EXPORT_TRIE_MALFORMED, 0u);
+    ok &= expect("truncated-terminal", truncated_terminal,
+                 sizeof(truncated_terminal), "_foo",
+                 XB_EXPORT_TRIE_MALFORMED, 0u);
     ok &= expect("cycle", cycle, sizeof(cycle), "_foo",
                  XB_EXPORT_TRIE_MALFORMED, 0u);
     ok &= expect("truncated-child", truncated_child,
