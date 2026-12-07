@@ -69,6 +69,7 @@ int main(void) {
         !unchanged(image, before, sizeof(image)))
         return 5;
 
+    intents[0].bind_type = 1u;
     segments[0].image_offset = 24u;
     segments[0].size = 16u;
     status = xb_macho_apply_bind_batch(image, sizeof(image), segments, 1u,
