@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - "scripts/macho_inspect.c"
+      - "scripts/macho_bundle_scan.c"
+      - ".github/workflows/xb9-windows-xcode-bundle-scan.yml"
       - "runtime/windows/macho_file_reader.c"
       - "runtime/windows/macho_file_reader.h"
       - "runtime/windows/macho_dylib_metadata.c"
@@ -32,12 +34,15 @@ jobs:
           $reader = Join-Path $out "windows_macho_file_reader_probe.exe"
           $metadata = Join-Path $out "windows_macho_dylib_metadata_probe.exe"
           $cli = Join-Path $out "macho_inspect.exe"
+          $bundleScan = Join-Path $out "macho_bundle_scan.exe"
           & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_dylib_metadata.c runtime/windows/macho_file_reader.c tests/xb9/windows_macho_file_reader_probe.c "/Fe:$reader"
           if ($LASTEXITCODE -ne 0) { throw "File reader build failed: $LASTEXITCODE" }
           & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_dylib_metadata.c tests/xb9/windows_macho_dylib_metadata_probe.c "/Fe:$metadata"
           if ($LASTEXITCODE -ne 0) { throw "Metadata probe build failed: $LASTEXITCODE" }
           & cl /nologo /W4 /WX /std:c11 /I runtime/windows runtime/windows/macho_dylib_metadata.c runtime/windows/macho_file_reader.c scripts/macho_inspect.c "/Fe:$cli"
           if ($LASTEXITCODE -ne 0) { throw "Inventory CLI build failed: $LASTEXITCODE" }
+          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_dylib_metadata.c runtime/windows/macho_file_reader.c scripts/macho_bundle_scan.c "/Fe:$bundleScan"
+          if ($LASTEXITCODE -ne 0) { throw "Bundle scanner build failed: $LASTEXITCODE" }
       - name: Validate metadata parser and disk-backed reader
         shell: pwsh
         run: |
@@ -58,3 +63,23 @@ jobs:
           if ($report.dylib_commands.Count -ne 1 -or $report.runpaths.Count -ne 1) { throw "Inventory omitted expected load-command data" }
           if ($report.dylib_commands[0].command -ne "LC_LOAD_DYLIB") { throw "Incorrect dylib command classification" }
           Write-Host "XB9_30_XCODE_MACHO_INVENTORY_JSON_OK"
+
+      - name: Validate recursive Xcode bundle scan
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/xcode-macho-inventory"
+          $bundle = Join-Path $out "Xcode.app"
+          $nested = Join-Path $bundle "Contents/Developer/Toolchains/Test.xctoolchain/usr/bin"
+          New-Item -ItemType Directory -Force -Path $nested | Out-Null
+          Copy-Item (Join-Path $out "thin.macho") (Join-Path $nested "clang")
+          Copy-Item (Join-Path $out "universal.macho") (Join-Path $bundle "Contents/MacOS-Xcode")
+          New-Item -ItemType Directory -Force -Path (Join-Path $bundle "Contents/Resources") | Out-Null
+          Set-Content -Path (Join-Path $bundle "Contents/Resources/Info.plist") -Value "not a Mach-O file"
+          $reportPath = Join-Path $out "bundle-inventory.json"
+          & "$out/macho_bundle_scan.exe" "$bundle" | Set-Content -Encoding utf8 $reportPath
+          if ($LASTEXITCODE -ne 0) { throw "Bundle scan failed: $LASTEXITCODE" }
+          $report = Get-Content -Raw $reportPath | ConvertFrom-Json
+          if ($report.status -ne "ok" -or $report.files_scanned -ne 3 -or $report.macho_candidates -ne 2) { throw "Unexpected bundle inventory counts" }
+          if ($report.images.Count -ne 2) { throw "Expected two Mach-O images" }
+          if (@($report.images | Where-Object { $_.status -eq "ok" }).Count -ne 2) { throw "A fixture image failed inspection" }
+          Write-Host "XB9_31_XCODE_BUNDLE_SCAN_OK"
