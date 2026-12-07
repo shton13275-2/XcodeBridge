@@ -1,7 +1,7 @@
 import struct
 import unittest
 
-from xcodebridge.macho import MachOParseError, parse_file, parse_macho
+from xcodebridge.macho import MachOParseError, _decode_chained_ptr_64, parse_file, parse_macho
 
 
 def thin64(commands=b"", ncmds=0, cpu_type=0x01000007, cpu_subtype=3):
@@ -432,5 +432,34 @@ class MachOParserTests(unittest.TestCase):
 
 
 
+    def test_chained_ptr_64_bind_word_fields_are_decoded(self):
+        raw = (1 << 63) | 0xABCDEF | (0x5A << 24) | (0x12345 << 32) | (0x321 << 51)
+        decoded = _decode_chained_ptr_64(raw, 2)
+        self.assertEqual(decoded["kind"], "bind")
+        self.assertEqual(decoded["ordinal"], 0xABCDEF)
+        self.assertEqual(decoded["addend"], 0x5A)
+        self.assertEqual(decoded["reserved"], 0x12345)
+        self.assertFalse(decoded["reserved_is_zero"])
+        self.assertEqual(decoded["next"], 0x321)
+
+    def test_chained_ptr_64_rebase_word_fields_and_target_semantics(self):
+        raw = 0xABCDE | (0x7F << 36) | (0x55 << 44) | (0x456 << 51)
+        vm_address = _decode_chained_ptr_64(raw, 2)
+        vm_offset = _decode_chained_ptr_64(raw, 6)
+        self.assertEqual(vm_address["kind"], "rebase")
+        self.assertEqual(vm_address["target"], 0xABCDE)
+        self.assertEqual(vm_address["target_kind"], "vm_address")
+        self.assertEqual(vm_offset["target_kind"], "vm_offset")
+        self.assertEqual(vm_address["high8"], 0x7F)
+        self.assertEqual(vm_address["reserved"], 0x55)
+        self.assertEqual(vm_address["next"], 0x456)
+
+    def test_chained_ptr_64_rejects_unsupported_format_and_word_range(self):
+        with self.assertRaises(MachOParseError):
+            _decode_chained_ptr_64(0, 1)
+        with self.assertRaises(MachOParseError):
+            _decode_chained_ptr_64(-1, 2)
+        with self.assertRaises(MachOParseError):
+            _decode_chained_ptr_64(1 << 64, 6)
 if __name__ == "__main__":
     unittest.main()
