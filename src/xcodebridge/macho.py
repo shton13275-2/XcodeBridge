@@ -336,6 +336,8 @@ def _parse_chained_starts(payload: bytes, starts_offset: int, endian: str) -> li
             raise MachOParseError(f"chained-fixups segment {index} starts size is too small")
         if size > len(payload) - segment_pos:
             raise MachOParseError(f"chained-fixups segment {index} starts size exceeds payload")
+        if (size - 22) % 2:
+            raise MachOParseError(f"chained-fixups segment {index} starts structure has a partial page-start entry")
         page_bytes = page_count * 2
         if page_bytes > size - 22:
             raise MachOParseError(f"chained-fixups segment {index} page-start array exceeds structure")
