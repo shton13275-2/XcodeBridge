@@ -31,6 +31,9 @@ on:
       - "runtime/windows/macho_image_lifecycle.h"
       - "runtime/windows/macho_runtime_transaction.c"
       - "runtime/windows/macho_runtime_transaction.h"
+      - "runtime/windows/macho_dylib_image_mapper.c"
+      - "runtime/windows/macho_dylib_image_mapper.h"
+      - "tests/xb9/windows_macho_dylib_image_mapper_probe.c"
       - "tests/xb9/windows_macho_runtime_transaction_probe.c"
       - "tests/xb9/windows_macho_image_lifecycle_probe.c"
       - "tests/xb9/windows_macho_dependency_inventory_probe.c"
@@ -171,6 +174,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Mach-O path namespace compilation failed: $LASTEXITCODE" }
           & $exe
           if ($LASTEXITCODE -ne 0) { throw "Mach-O path namespace fixtures failed: $LASTEXITCODE" }
+      - name: Compile and execute bounded MH_DYLIB image mapping fixtures
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/windows-macho-loader-core"
+          $exe = Join-Path $out "windows_macho_dylib_image_mapper_probe.exe"
+          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_dylib_image_mapper.c tests/xb9/windows_macho_dylib_image_mapper_probe.c "/Fe:$exe"
+          if ($LASTEXITCODE -ne 0) { throw "Dylib image mapper compilation failed: $LASTEXITCODE" }
+          & $exe
+          if ($LASTEXITCODE -ne 0) { throw "Dylib image mapper fixtures failed: $LASTEXITCODE" }
       - name: Compile and execute dependency-ordered runtime transaction fixtures
         shell: pwsh
         run: |
