@@ -3,6 +3,10 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 typedef struct probe_fixture {
     const char *existing_path;
     const char *error_path;
@@ -84,6 +88,39 @@ int main(void) {
             &selected_index) != XB_MACHO_FILE_RESOLVER_MALFORMED_CANDIDATE ||
         selected_index != SIZE_MAX || fixture.calls != 1u)
         return 5;
+
+#ifdef _WIN32
+    {
+        WCHAR temporary_directory[MAX_PATH];
+        WCHAR temporary_file[MAX_PATH];
+        char utf8_file[XB_MACHO_PATH_CAPACITY];
+        DWORD directory_length = GetTempPathW(MAX_PATH, temporary_directory);
+        if (directory_length == 0u || directory_length >= MAX_PATH ||
+            GetTempFileNameW(temporary_directory, L"xb9", 0u,
+                temporary_file) == 0u)
+            return 6;
+        if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+                temporary_file, -1, utf8_file, (int)sizeof(utf8_file),
+                NULL, NULL) == 0) {
+            (void)DeleteFileW(temporary_file);
+            return 7;
+        }
+        memset(candidates, 0, sizeof(candidates));
+        strcpy_s(candidates[0].path, sizeof(candidates[0].path),
+            "Z:\\\\XB9_MISSING\\\\not-present.dylib");
+        strcpy_s(candidates[1].path, sizeof(candidates[1].path), utf8_file);
+        fixture.calls = 0u;
+        if (xb_macho_select_existing_dylib_candidate(
+                candidates, 2u, xb_macho_windows_file_probe, NULL,
+                &selected, &selected_index) != XB_MACHO_FILE_RESOLVER_OK ||
+            selected_index != 1u || fixture.calls != 0u ||
+            strcmp(selected.path, utf8_file) != 0) {
+            (void)DeleteFileW(temporary_file);
+            return 8;
+        }
+        (void)DeleteFileW(temporary_file);
+    }
+#endif
 
     puts("XB9_27_MACHO_DYLIB_FILE_RESOLVER_OK");
     return 0;
