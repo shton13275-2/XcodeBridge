@@ -67,8 +67,9 @@ typedef struct xb_macho_runtime_dependency_mapping_diagnostic {
  * This mapper supports only x86_64, bounded sectionless segments, LC_ID_DYLIB,
  * recognized dependency declarations, LC_RPATH, LC_SYMTAB, and a narrow
  * LC_DYLD_INFO[_ONLY] regular classic-bind stream. The runtime binder supports
- * only positive dependency ordinals and externally visible N_SECT symbols.
- * Rebase, weak/lazy bind, special ordinals, export tries, chained fixups, and
+ * only positive dependency ordinals and externally visible N_SECT symbols
+ * or regular, non-absolute export-trie terminals. Rebase, weak/lazy bind,
+ * special ordinals, unsupported export terminal kinds, chained fixups, and
  * initializer commands remain unsupported.
  *
  * The total selected-slice memory held during preparation is capped at
