@@ -160,6 +160,7 @@ static int xb_parse_dylib(const uint8_t *bytes, size_t size,
                 segment.vm_size % XB_PAGE_SIZE != 0u ||
                 segment.file_offset % XB_PAGE_SIZE != 0u ||
                 segment.file_size > segment.vm_size ||
+                segment.flags != 0u ||
                 !xb_range(size, segment.file_offset, segment.file_size) ||
                 segment.vm_address > UINT64_MAX - segment.vm_size ||
                 !xb_valid_protection(segment.initial_protection,
