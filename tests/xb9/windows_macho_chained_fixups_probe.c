@@ -105,6 +105,54 @@ static int test_bind(void) {
            summary.bind_count == 1u && summary.rebase_count == 0u;
 }
 
+static int test_import_addend_formats(void) {
+    uint8_t bytes[FILE_SIZE];
+    xb_chained_fixups_summary summary;
+    xb_chained_fixups_status status;
+    const size_t payload = PAYLOAD_OFFSET;
+
+    /* DYLD_CHAINED_IMPORT_ADDEND uses an 8-byte record. */
+    build_fixture(bytes, 1, 6u, UINT64_C(1) << 63u);
+    memmove(bytes + payload + 76u, bytes + payload + 72u, 4u);
+    put32(bytes, payload + 20u, 2u);
+    put32(bytes, payload + 12u, 76u);
+    put32(bytes, payload + 72u, 42u);
+    status = xb_macho_validate_chained_fixups(
+        bytes, sizeof(bytes), PAYLOAD_OFFSET, PAYLOAD_SIZE + 4u,
+        segments, 3u, PREFERRED_BASE, 1u, &summary);
+    if (status != XB_CHAINED_FIXUPS_OK ||
+        summary.import_count != 1u || summary.bind_count != 1u)
+        return 0;
+
+    /* DYLD_CHAINED_IMPORT_ADDEND64 uses a 16-byte record. */
+    build_fixture(bytes, 1, 6u, UINT64_C(1) << 63u);
+    memmove(bytes + payload + 84u, bytes + payload + 72u, 4u);
+    put32(bytes, payload + 20u, 3u);
+    put32(bytes, payload + 12u, 84u);
+    put32(bytes, payload + 68u, 1u);
+    put32(bytes, payload + 72u, 0u);
+    put64(bytes, payload + 76u, UINT64_C(0xFFFFFFFFFFFFFFF9));
+    status = xb_macho_validate_chained_fixups(
+        bytes, sizeof(bytes), PAYLOAD_OFFSET, PAYLOAD_SIZE + 12u,
+        segments, 3u, PREFERRED_BASE, 1u, &summary);
+    return status == XB_CHAINED_FIXUPS_OK &&
+           summary.import_count == 1u && summary.bind_count == 1u;
+}
+
+static int test_two_word_chain(void) {
+    uint8_t bytes[FILE_SIZE];
+    xb_chained_fixups_summary summary;
+    xb_chained_fixups_status status;
+    const uint64_t first = (UINT64_C(2) << 51u) | UINT64_C(0x20);
+    build_fixture(bytes, 0, 6u, first);
+    put64(bytes, 0x2028u, UINT64_C(0x20));
+    status = xb_macho_validate_chained_fixups(
+        bytes, sizeof(bytes), PAYLOAD_OFFSET, PAYLOAD_SIZE,
+        segments, 3u, PREFERRED_BASE, 1u, &summary);
+    return status == XB_CHAINED_FIXUPS_OK &&
+           summary.pointer_count == 2u && summary.rebase_count == 2u;
+}
+
 static int test_rejections(void) {
     uint8_t bytes[FILE_SIZE];
     xb_chained_fixups_summary summary;
@@ -121,6 +169,12 @@ static int test_rejections(void) {
         bytes, sizeof(bytes), PAYLOAD_OFFSET, PAYLOAD_SIZE,
         segments, 3u, PREFERRED_BASE, 1u, &summary);
     if (status != XB_CHAINED_FIXUPS_MALFORMED) return 0;
+
+    build_fixture(bytes, 0, 6u, (UINT64_C(1) << 36u) | UINT64_C(0x20));
+    status = xb_macho_validate_chained_fixups(
+        bytes, sizeof(bytes), PAYLOAD_OFFSET, PAYLOAD_SIZE,
+        segments, 3u, PREFERRED_BASE, 1u, &summary);
+    if (status != XB_CHAINED_FIXUPS_UNSUPPORTED) return 0;
 
     build_fixture(bytes, 1, 6u,
         (UINT64_C(1) << 63u) | UINT64_C(1));
@@ -147,6 +201,8 @@ int main(void) {
     if (!test_rebase()) return 1;
     if (!test_bind()) return 2;
     if (!test_rejections()) return 3;
+    if (!test_import_addend_formats()) return 4;
+    if (!test_two_word_chain()) return 5;
     puts("XB9_67_CHAINED_FIXUPS_PREFLIGHT_OK");
     return 0;
 }

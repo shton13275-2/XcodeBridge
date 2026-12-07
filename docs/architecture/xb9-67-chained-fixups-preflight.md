@@ -34,7 +34,9 @@ count, and total traversed pointer count. It validates header and relative
 offsets, starts-in-image and starts-in-segment records, segment offsets relative
 to __TEXT, page sizes and page counts, page/file/VM pointer-site bounds,
 reserved pointer bits, dependency ordinals, symbol-name termination, and
-same-image rebase targets. A chain that crosses a page, leaves file-backed
+same-image rebase targets. For this native subset, format-6 rebase words must
+have a zero high8 field; other values are reported unsupported rather than
+treated as ordinary image-relative offsets. A chain that crosses a page, leaves file-backed
 segment bytes, overlaps its previous pointer, or exceeds the page-derived walk
 limit is rejected.
 
@@ -50,9 +52,11 @@ until a later stage provides a dedicated chained-fixup application path.
 
 ## Windows fixtures
 
-The new standalone MSVC /W4 /WX probe covers a valid format-6 rebase, a
-valid format-6 bind, an unsupported pointer format, an out-of-image rebase
-target, an out-of-range import ordinal, and a truncated payload.
+The new standalone MSVC /W4 /WX probe covers a valid format-6 rebase,
+single- and two-word chains using the 4-byte next stride, a valid format-6
+bind, all three supported import-record layouts, an unsupported pointer
+format/high8 value, an out-of-image rebase target, an out-of-range import
+ordinal, and a truncated payload.
 
 The MH_DYLIB mapper fixture also verifies that a valid chained-fixup payload
 is retained in mapping-plan version 3, that a tampered plan is rejected before

@@ -48,7 +48,8 @@ typedef struct xb_chained_fixups_summary {
  *
  * Every chain site is checked against the selected segment's file and VM
  * extents. Every bind ordinal and symbol name is checked. Rebase targets must
- * resolve inside a segment of this same image. No address is relocated and
+ * resolve inside a segment of this same image, and the format-6 high8 field
+ * must be zero for this narrow native subset. No address is relocated and
  * no memory or file bytes are changed.
  */
 xb_chained_fixups_status xb_macho_validate_chained_fixups(

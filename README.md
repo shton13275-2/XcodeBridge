@@ -266,7 +266,8 @@ No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/
 
 ## XB9-67: Bounded chained-fixup preflight
 
-- Added a read-only x86_64 chained-fixup parser for the narrow DYLD_CHAINED_PTR_64_OFFSET format-6 subset. It validates import records and symbol names, page-bounded chains, file/VM pointer-site bounds, reserved bits, dependency ordinals, and same-image rebase targets.
+- Added a read-only x86_64 chained-fixup parser for the narrow DYLD_CHAINED_PTR_64_OFFSET format-6 subset. It validates import records and symbol names, page-bounded chains, file/VM pointer-site bounds, reserved bits, dependency ordinals, same-image rebase targets, and the
+required zero high8 field in the narrow x86_64 rebase subset.
 - The strict MH_DYLIB mapper now accepts one bounded LC_DYLD_CHAINED_FIXUPS payload only when it is inside __LINKEDIT and does not overlap other linkedit metadata. The payload offset and size are retained in mapping-plan version 3 and revalidated before allocation.
-- Windows MSVC /W4 /WX fixtures cover format-6 bind/rebase metadata, malformed targets and ordinals, unsupported pointer formats, truncated data, plan tampering, and pre-allocation rejection.
+- Windows MSVC /W4 /WX fixtures cover format-6 bind/rebase metadata, all three import-record layouts, two-word chain traversal, malformed targets and ordinals, unsupported pointer formats/high8 values, truncated data, plan tampering, and pre-allocation rejection.
 - **Boundary:** chained pointers are not applied and chained imports are not resolved to live addresses. The runtime adapter refuses to mark images with pending chained fixups as BOUND, and mixed classic/chained fixup streams are rejected. No memory writes, ASLR slide, pointer authentication, initializer execution, or authentic Apple framework compatibility is claimed. See docs/architecture/xb9-67-chained-fixups-preflight.md.

@@ -228,9 +228,10 @@ static xb_chained_fixups_status xb_scan_chain_page(
             uint64_t high8 = (word >> 36u) & UINT64_C(0xFF);
             uint64_t target_vm;
             if ((word & XB_CHAINED_POINTER_REBASE_RESERVED_MASK) != 0u ||
-                high8 != 0u ||
                 preferred_base > UINT64_MAX - target_offset)
                 return XB_CHAINED_FIXUPS_MALFORMED;
+            if (high8 != 0u)
+                return XB_CHAINED_FIXUPS_UNSUPPORTED;
             target_vm = preferred_base + target_offset;
             if (!xb_target_is_mapped(segments, segment_count, target_vm))
                 return XB_CHAINED_FIXUPS_MALFORMED;
