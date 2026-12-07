@@ -212,7 +212,8 @@ class MachOParserTests(unittest.TestCase):
         command = struct.pack("<12I", 0x22, 48, 80, 4, 0, 0, 0, 0, 0, 0, 0, 0)
         parsed = parse_macho(thin64(command, 1) + b"REBA")
         details = parsed.slices[0].image.commands[0].details
-        self.assertEqual(details["streams"]["rebase"], {"offset": 80, "size": 4})
+        self.assertEqual(details["streams"]["rebase"]["offset"], 80)
+        self.assertEqual(details["streams"]["rebase"]["size"], 4)
         self.assertEqual(details["streams"]["bind"]["size"], 0)
 
     def test_dyld_info_stream_out_of_bounds_is_rejected(self):
@@ -247,6 +248,45 @@ class MachOParserTests(unittest.TestCase):
         segment_header = struct.pack("<II16sQQQQIIII", 0x19, 152, b"__TEXT", 0x1000, 4, 184, 4, 7, 5, 1, 0)
         with self.assertRaises(MachOParseError):
             parse_macho(thin64(segment_header + section, 1) + b"CODE")
+
+    def test_rebase_stream_opcodes_are_decoded(self):
+        stream = bytes([0x21, 0x05, 0x31, 0x03, 0x70, 0x02, 0x00])
+        command = struct.pack("<12I", 0x22, 48, 80, len(stream), 0, 0, 0, 0, 0, 0, 0, 0)
+        parsed = parse_macho(thin64(command, 1) + stream)
+        ops = parsed.slices[0].image.commands[0].details["streams"]["rebase"]["operations"]
+        self.assertEqual([op["opcode"] for op in ops], [
+            "SET_SEGMENT_AND_OFFSET_ULEB", "ADD_ADDR_ULEB",
+            "DO_REBASE_ADD_ADDR_ULEB", "DONE"
+        ])
+        self.assertEqual(ops[0]["value"], 5)
+        self.assertEqual(ops[2]["value"], 2)
+
+    def test_bind_stream_decodes_symbol_and_addend(self):
+        stream = bytes([0x40]) + b"_example_symbol\0" + bytes([0x60, 0x7F, 0x90, 0x00])
+        command = struct.pack("<12I", 0x22, 48, 80 + len(stream), 0, 80, len(stream), 0, 0, 0, 0, 0, 0)
+        parsed = parse_macho(thin64(command, 1) + stream)
+        ops = parsed.slices[0].image.commands[0].details["streams"]["bind"]["operations"]
+        self.assertEqual(ops[0]["symbol"], "_example_symbol")
+        self.assertEqual(ops[1]["addend"], -1)
+        self.assertEqual(ops[2]["opcode"], "DO_BIND")
+
+    def test_dyld_stream_rejects_truncated_leb128(self):
+        stream = bytes([0x21, 0x80])
+        command = struct.pack("<12I", 0x22, 48, 80, len(stream), 0, 0, 0, 0, 0, 0, 0, 0)
+        with self.assertRaises(MachOParseError):
+            parse_macho(thin64(command, 1) + stream)
+
+    def test_dyld_stream_rejects_unknown_opcode(self):
+        stream = bytes([0xF0])
+        command = struct.pack("<12I", 0x22, 48, 80, len(stream), 0, 0, 0, 0, 0, 0, 0, 0)
+        with self.assertRaises(MachOParseError):
+            parse_macho(thin64(command, 1) + stream)
+
+    def test_dyld_stream_rejects_overflowing_leb128(self):
+        stream = bytes([0x21]) + bytes([0xFF] * 9) + bytes([0x02])
+        command = struct.pack("<12I", 0x22, 48, 80, len(stream), 0, 0, 0, 0, 0, 0, 0, 0)
+        with self.assertRaises(MachOParseError):
+            parse_macho(thin64(command, 1) + stream)
 
 
 if __name__ == "__main__":
