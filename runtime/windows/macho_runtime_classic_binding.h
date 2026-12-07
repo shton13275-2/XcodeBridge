@@ -30,9 +30,10 @@ typedef struct xb_macho_classic_binding_context {
  *
  * Exports are read from bounded LC_SYMTAB N_SECT|N_EXT entries first, then
  * from a bounded export trie when no matching symbol-table entry exists.
- * Only regular non-absolute export terminals are accepted. Weak/lazy bind,
- * rebase, re-export/absolute/weak/stub-resolver terminals, chained,
- * special-ordinal, threaded, and non-pointer binding modes are unsupported.
+ * Only regular non-absolute export terminals are accepted. Classic pointer
+ * rebases are applied separately before this bind callback. Weak/lazy bind,
+ * re-export/absolute/weak/stub-resolver terminals, chained, special-ordinal,
+ * threaded, and non-pointer binding modes are unsupported.
  *
  * operation_context is an xb_macho_classic_binding_context supplied by the
  * dependency-mapping transaction. An image with no regular bind stream may
