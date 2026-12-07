@@ -11,6 +11,7 @@ on:
       - "tests/xb9/windows_macho_runtime_application_probe.c"
       - "docs/architecture/xb9-70-root-executable-dependency-transaction.md"
       - "docs/architecture/xb9-71-root-classic-import-binding.md"
+      - "docs/architecture/xb9-72-root-chained-fixups.md"
       - "runtime/windows/macho_dylib_metadata.c"
       - "runtime/windows/macho_dylib_metadata.h"
       - "runtime/windows/macho_bind_stream.c"
