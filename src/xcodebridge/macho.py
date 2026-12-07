@@ -386,6 +386,8 @@ def _read_chained_ptr_64_page_starts(
     pointer_format = starts_info["pointer_format"]
     if pointer_format not in {1, 2, 6, 9}:
         return [], []
+    if not any(starts_info["page_start_chains"]):
+        return [], []
     segment_index = starts_info["segment_index"]
     if segment_index >= len(file_segments):
         raise MachOParseError(
