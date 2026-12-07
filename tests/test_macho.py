@@ -385,7 +385,7 @@ class MachOParserTests(unittest.TestCase):
     def test_chained_import_table_may_not_overlap_symbols_pool(self):
         # An import record cannot consume bytes that are declared as the symbol pool.
         command = struct.pack("<IIII", 0x80000034, 16, 48, 33)
-        payload = struct.pack("<7I", 0, 28, 28, 32, 1, 1, 0) + bytes(5)
+        payload = struct.pack("<7I", 0, 28, 28, 30, 1, 1, 0) + bytes(5)
         with self.assertRaises(MachOParseError):
             parse_macho(thin64(command, 1) + payload)
 
