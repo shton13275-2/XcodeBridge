@@ -4,8 +4,6 @@
 
 #define XB_MH_MAGIC_64 UINT32_C(0xFEEDFACF)
 #define XB_CPU_TYPE_X86_64 INT32_C(0x01000007)
-#define XB_LC_LOAD_DYLIB UINT32_C(0x0000000C)
-#define XB_LC_ID_DYLIB UINT32_C(0x0000000D)
 #define XB_HEADER_SIZE 32u
 #define XB_LOAD_COMMAND_SIZE 8u
 #define XB_DYLIB_COMMAND_SIZE 24u
@@ -61,7 +59,12 @@ xb_dylib_metadata_status xb_macho_inspect_dylib_metadata(
             !xb_range(command_end, cursor, command_size))
             return XB_DYLIB_METADATA_MALFORMED;
 
-        if (command == XB_LC_LOAD_DYLIB || command == XB_LC_ID_DYLIB) {
+        if (command == XB_MACHO_LC_LOAD_DYLIB ||
+            command == XB_MACHO_LC_ID_DYLIB ||
+            command == XB_MACHO_LC_LOAD_WEAK_DYLIB ||
+            command == XB_MACHO_LC_REEXPORT_DYLIB ||
+            command == XB_MACHO_LC_LAZY_LOAD_DYLIB ||
+            command == XB_MACHO_LC_LOAD_UPWARD_DYLIB) {
             uint32_t name_offset, timestamp, current_version, compatibility;
             size_t name_length, j;
             xb_dylib_dependency item;
