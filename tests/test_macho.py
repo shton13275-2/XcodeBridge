@@ -1,7 +1,7 @@
 import struct
 import unittest
 
-from xcodebridge.macho import MachOParseError, _decode_chained_ptr_64, parse_file, parse_macho
+from xcodebridge.macho import MachOParseError, _decode_chained_ptr_64, _decode_chained_ptr_arm64e, parse_file, parse_macho
 
 
 def thin64(commands=b"", ncmds=0, cpu_type=0x01000007, cpu_subtype=3):
@@ -390,11 +390,11 @@ class MachOParserTests(unittest.TestCase):
             parse_macho(thin64(command, 1) + payload)
 
 
-    def _chained_fixups_multi_starts_command(self, page_starts, overflow_starts):
+    def _chained_fixups_multi_starts_command(self, page_starts, overflow_starts, pointer_format=0x7FFF):
         segment_size = 22 + 2 * (len(page_starts) + len(overflow_starts))
         payload = bytearray(struct.pack("<7I", 0, 28, 64, 65, 0, 1, 0))
         payload += struct.pack("<II", 1, 8)
-        payload += struct.pack("<IHHQIH", segment_size, 4096, 9, 0, 0, len(page_starts))
+        payload += struct.pack("<IHHQIH", segment_size, 4096, pointer_format, 0, 0, len(page_starts))
         if page_starts:
             payload += struct.pack("<" + "H" * len(page_starts), *page_starts)
         if overflow_starts:
@@ -466,6 +466,59 @@ class MachOParserTests(unittest.TestCase):
         data.extend(payload)
         return bytes(data)
 
+    def test_arm64e_unauthenticated_rebase_target_kind_differs_by_format(self):
+        raw = 0x123456789 | (0xAB << 43)
+        arm64e = _decode_chained_ptr_arm64e(raw, 1)
+        userland = _decode_chained_ptr_arm64e(raw, 9)
+        self.assertEqual(arm64e["kind"], "rebase")
+        self.assertEqual(arm64e["target_kind"], "vm_address")
+        self.assertEqual(userland["target_kind"], "vm_offset")
+        self.assertEqual(arm64e["target"], 0x123456789)
+        self.assertEqual(arm64e["high8"], 0xAB)
+
+    def test_arm64e_unauthenticated_bind_decodes_signed_addend(self):
+        raw = (1 << 62) | 0x1234 | (((1 << 19) - 3) << 32) | (5 << 51)
+        decoded = _decode_chained_ptr_arm64e(raw, 9)
+        self.assertEqual(decoded["kind"], "bind")
+        self.assertFalse(decoded["authenticated"])
+        self.assertEqual(decoded["ordinal"], 0x1234)
+        self.assertEqual(decoded["addend"], -3)
+        self.assertEqual(decoded["next"], 5)
+
+    def test_arm64e_authenticated_rebase_and_bind_fields(self):
+        auth_rebase = (1 << 63) | 0x12345678 | (0xCAFE << 32) | (1 << 48) | (2 << 49)
+        rebase = _decode_chained_ptr_arm64e(auth_rebase, 9)
+        self.assertEqual(rebase["kind"], "rebase")
+        self.assertTrue(rebase["authenticated"])
+        self.assertEqual(rebase["target"], 0x12345678)
+        self.assertEqual(rebase["target_kind"], "runtime_offset")
+        self.assertEqual(rebase["diversity"], 0xCAFE)
+        self.assertTrue(rebase["address_diversity"])
+        self.assertEqual(rebase["key"], 2)
+        auth_bind = (1 << 63) | (1 << 62) | 0x321 | (0xBEEF << 32) | (1 << 48) | (3 << 49)
+        bind = _decode_chained_ptr_arm64e(auth_bind, 9)
+        self.assertEqual(bind["kind"], "bind")
+        self.assertEqual(bind["ordinal"], 0x321)
+        self.assertEqual(bind["diversity"], 0xBEEF)
+        self.assertEqual(bind["key"], 3)
+
+    def test_arm64e_rejects_unknown_format_and_out_of_range_word(self):
+        with self.assertRaises(MachOParseError):
+            _decode_chained_ptr_arm64e(0, 12)
+        with self.assertRaises(MachOParseError):
+            _decode_chained_ptr_arm64e(1 << 64, 9)
+
+    def test_arm64e_userland_chain_uses_eight_byte_next_stride(self):
+        first = (1 << 62) | 0x1234 | (1 << 51)
+        second = (1 << 63) | 0x5678
+        data = self._chained_ptr_64_page_fixture(
+            raw_word=first, pointer_format=9, additional_words=[(24, second)]
+        )
+        parsed = parse_macho(data)
+        segment = parsed.slices[0].image.commands[1].details["chained_fixups"]["segments"][0]
+        chains = segment["page_start_chains_decoded"]
+        self.assertEqual(chains[0]["next_stride_bytes"], 8)
+        self.assertEqual([word["page_offset"] for word in chains[0]["words"]], [16, 24])
     def test_chained_ptr_64_page_start_walks_next_links_with_four_byte_stride(self):
         first = (1 << 63) | 0x123 | (2 << 51)
         second = 0x456
