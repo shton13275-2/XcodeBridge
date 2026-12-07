@@ -23,6 +23,7 @@ The module currently accepts only:
 - Optional `LC_DYLD_INFO_ONLY` containing only a bounded classic pointer-rebase stream.
 - `REBASE_TYPE_POINTER`, `SET_SEGMENT_AND_OFFSET_ULEB`, `DO_REBASE_IMM_TIMES`, `DO_REBASE_ULEB_TIMES`, and `DONE`.
 - At most `XB_MACHO_MAX_FIXUPS` fixups, each uniquely located in a file-backed segment and targeting an executable segment in the same image.
+- No writable-and-executable segment mappings, and a maximum total VM span of 64 MiB.
 
 The loader validates the supported image and all rebase operations before allocating guest memory. It then maps the image into a Windows allocation, copies file-backed segment contents, applies image-slide fixups, changes gaps to no-access, and applies each segment's final page protection.
 
@@ -34,6 +35,8 @@ The workflow reuses the synthetic multi-rebase fixture set:
 - `bad-offset.macho`: rejected before guest allocation.
 - `truncated-uleb.macho`: rejected before guest allocation.
 - `bad-target.macho`: rejected because the pointer target is not executable.
+- `bad-protection.macho`: rejected because the initial segment permissions request write plus execute.
+- `oversized-span.macho`: rejected because the aggregate VM span exceeds the loader's 64 MiB bound.
 
 The Windows workflow must compile with MSVC `/W4 /WX`, execute all fixtures, emit `XB9_17_WINDOWS_MACHO_LOADER_CORE_OK`, and upload the observation and fixture manifest.
 
