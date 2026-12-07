@@ -401,6 +401,43 @@ def _read_chained_ptr_64_page_starts(
             })
     return first_words, decoded_chains
 
+def _decode_page_start_chains(
+    page_starts: list[int], overflow_starts: list[int],
+) -> list[list[int]]:
+    """Decode MULTI page-start references without reading or following pointers."""
+    all_starts = page_starts + overflow_starts
+    decoded: list[list[int]] = []
+    for page_index, value in enumerate(page_starts):
+        if value == 0xFFFF:  # DYLD_CHAINED_PTR_START_NONE
+            decoded.append([])
+            continue
+        if value & 0x8000:  # DYLD_CHAINED_PTR_START_MULTI
+            overflow_index = value & 0x7FFF
+            if overflow_index < len(page_starts) or overflow_index >= len(all_starts):
+                raise MachOParseError(
+                    f"chained-fixups page {page_index} has an invalid MULTI overflow index"
+                )
+            starts: list[int] = []
+            cursor = overflow_index
+            while cursor < len(all_starts):
+                entry = all_starts[cursor]
+                starts.append(entry & 0x7FFF)  # DYLD_CHAINED_PTR_START_LAST
+                cursor += 1
+                if entry & 0x8000:
+                    break
+            else:
+                raise MachOParseError(
+                    f"chained-fixups page {page_index} MULTI starts lack a LAST marker"
+                )
+            if not (all_starts[cursor - 1] & 0x8000):
+                raise MachOParseError(
+                    f"chained-fixups page {page_index} MULTI starts lack a LAST marker"
+                )
+            decoded.append(starts)
+            continue
+        decoded.append([value])
+    return decoded
+
 def _parse_chained_starts(payload: bytes, starts_offset: int, endian: str) -> list[dict[str, Any]]:
     """Inventory starts-in-image/segment tables without following pointer chains."""
     _need(payload, starts_offset, 4, "chained-fixups starts-in-image segment count")
