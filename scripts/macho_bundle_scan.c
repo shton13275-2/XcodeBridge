@@ -126,7 +126,7 @@ static void emit_macho(const wchar_t *wide_path, xb_scan_state *state, uint32_t 
 }
 
 static void scan_directory(const wchar_t *directory, unsigned depth,
-                           xb_scan_state *state) {
+                           xb_scan_state *state, uint32_t cpu_type) {
     wchar_t *pattern;
     wchar_t *child;
     WIN32_FIND_DATAW entry;
