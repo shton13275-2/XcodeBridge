@@ -302,6 +302,44 @@ def _decode_dyld_stream(data: bytes, stream_name: str) -> list[dict[str, Any]]:
 
 
 
+def _decode_page_start_chains(
+    page_starts: list[int], overflow_starts: list[int],
+) -> list[list[int]]:
+    """Decode MULTI page-start references without reading or following pointers."""
+    all_starts = page_starts + overflow_starts
+    decoded: list[list[int]] = []
+    for page_index, value in enumerate(page_starts):
+        if value == 0xFFFF:  # DYLD_CHAINED_PTR_START_NONE
+            decoded.append([])
+            continue
+        if value & 0x8000:  # DYLD_CHAINED_PTR_START_MULTI
+            overflow_index = value & 0x7FFF
+            if overflow_index < len(page_starts) or overflow_index >= len(all_starts):
+                raise MachOParseError(
+                    f"chained-fixups page {page_index} has an invalid MULTI overflow index"
+                )
+            starts: list[int] = []
+            cursor = overflow_index
+            while cursor < len(all_starts):
+                entry = all_starts[cursor]
+                starts.append(entry & 0x7FFF)  # DYLD_CHAINED_PTR_START_LAST
+                cursor += 1
+                if entry & 0x8000:
+                    break
+            else:
+                raise MachOParseError(
+                    f"chained-fixups page {page_index} MULTI starts lack a LAST marker"
+                )
+            if not (all_starts[cursor - 1] & 0x8000):
+                raise MachOParseError(
+                    f"chained-fixups page {page_index} MULTI starts lack a LAST marker"
+                )
+            decoded.append(starts)
+            continue
+        decoded.append([value])
+    return decoded
+
+
 def _parse_chained_starts(payload: bytes, starts_offset: int, endian: str) -> list[dict[str, Any]]:
     """Inventory starts-in-image/segment tables without following pointer chains."""
     _need(payload, starts_offset, 4, "chained-fixups starts-in-image segment count")
@@ -345,6 +383,7 @@ def _parse_chained_starts(payload: bytes, starts_offset: int, endian: str) -> li
         overflow_count = (size - 22 - page_bytes) // 2
         overflow_pos = segment_pos + 22 + page_bytes
         overflow_starts = list(struct.unpack_from(endian + f"{overflow_count}H", payload, overflow_pos)) if overflow_count else []
+        page_start_chains = _decode_page_start_chains(page_starts, overflow_starts)
         segments.append({
             "segment_index": index, "present": True, "size": size,
             "page_size": page_size, "pointer_format": pointer_format,
@@ -353,6 +392,7 @@ def _parse_chained_starts(payload: bytes, starts_offset: int, endian: str) -> li
             "segment_offset": segment_offset, "max_valid_pointer": max_valid_pointer,
             "page_count": page_count, "page_starts": page_starts,
             "page_start_overflow": overflow_starts,
+            "page_start_chains": page_start_chains,
         })
     return segments
 
