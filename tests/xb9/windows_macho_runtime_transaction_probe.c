@@ -120,7 +120,6 @@ int main(void) {
     xb_macho_runtime_status status;
 
     {
-        static const char expected_ops[] = "VVVVM M M MBBBB";
         static const uint32_t expected_indices[] = {
             0u, 1u, 2u, 3u, 3u, 1u, 2u, 0u, 3u, 1u, 2u, 0u
         };
@@ -129,16 +128,16 @@ int main(void) {
             &operations, &context, &result);
         if (status != XB_MACHO_RUNTIME_OK ||
             result.order_count != 4u ||
-            result.initialization_order[0] != 3u ||
-            result.initialization_order[1] != 1u ||
-            result.initialization_order[2] != 2u ||
-            result.initialization_order[3] != 0u ||
+            result.dependency_order[0] != 3u ||
+            result.dependency_order[1] != 1u ||
+            result.dependency_order[2] != 2u ||
+            result.dependency_order[3] != 0u ||
             result.validated_count != 4u || result.mapped_count != 4u ||
             result.bound_count != 4u || result.rollback_count != 0u ||
             result.mapped_after_return_count != 4u ||
             result.images[0].last_lifecycle_state != XB_IMAGE_BOUND ||
             result.images[0].mapped == 0u || result.images[0].bound == 0u ||
-            !expect_events(&context, "VVVVMMM MBBBB",
+            !expect_events(&context, "VVVVMMMMBBBB",
                 expected_indices, 12u))
             return 1;
     }
@@ -175,7 +174,7 @@ int main(void) {
             result.mapped_after_return_count != 0u ||
             result.images[1].rolled_back == 0u ||
             result.images[3].rolled_back == 0u ||
-            !expect_events(&context, "VVVVMMM UU",
+            !expect_events(&context, "VVVVMMMUU",
                 expected_indices, 9u))
             return 3;
     }
@@ -197,7 +196,7 @@ int main(void) {
             result.mapped_count != 4u || result.bound_count != 2u ||
             result.rollback_count != 4u ||
             result.mapped_after_return_count != 0u ||
-            !expect_events(&context, "VVVVMMMMBBB BUUUU",
+            !expect_events(&context, "VVVVMMMMBBBUUUU",
                 expected_indices, 15u))
             return 4;
     }
