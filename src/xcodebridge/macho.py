@@ -330,7 +330,7 @@ def _parse_chained_starts(payload: bytes, starts_offset: int, endian: str) -> li
         segment_pos = starts_offset + relative
         _need(payload, segment_pos, 22, f"chained-fixups segment {index} starts header")
         size, page_size, pointer_format, segment_offset, max_valid_pointer, page_count = struct.unpack_from(
-            endian + "IHHQI H", payload, segment_pos
+            endian + "IHHQIH", payload, segment_pos
         )
         if size < 22:
             raise MachOParseError(f"chained-fixups segment {index} starts size is too small")
