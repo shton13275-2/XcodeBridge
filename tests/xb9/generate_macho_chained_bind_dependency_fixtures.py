@@ -30,7 +30,12 @@ DATA_PAGE_START = 0x10
 POINTER_FORMAT = 6  # DYLD_CHAINED_PTR_64_OFFSET
 IMPORT_INSTALL_NAME = "@rpath/libExample.dylib"
 DEPENDENCY_ID_NAME = "/Fixture/libExample.dylib"
+FACADE_INSTALL_NAME = "@rpath/libFacade.dylib"
+FACADE_ID_NAME = "/Fixture/libFacade.dylib"
+PROVIDER_INSTALL_NAME = "@rpath/libProvider.dylib"
+PROVIDER_ID_NAME = "/Fixture/libProvider.dylib"
 EXPORTED_SYMBOL = b"_fixture_symbol"
+PROVIDER_EXPORTED_SYMBOL = b"_provider_symbol"
 EXPORT_ADDRESS = 0x200
 
 HEADER = struct.Struct("<IiiIIIII")
@@ -115,8 +120,8 @@ def build_chained_bind_payload() -> bytes:
     return payload
 
 
-def build_main_fixture() -> bytes:
-    """Build an ARM64 image with one chained bind to IMPORT_INSTALL_NAME."""
+def build_main_fixture(*, install_name: str = IMPORT_INSTALL_NAME) -> bytes:
+    """Build an ARM64 image with one chained bind to the supplied install name."""
     payload = build_chained_bind_payload()
     commands = (
         _segment_command(
@@ -127,7 +132,7 @@ def build_main_fixture() -> bytes:
             b"__DATA", IMAGE_BASE + DATA_FILE_OFFSET, DATA_FILE_SIZE,
             DATA_FILE_OFFSET, DATA_FILE_SIZE, 3, 3,
         )
-        + _dylib_command(LC_LOAD_DYLIB, IMPORT_INSTALL_NAME)
+        + _dylib_command(LC_LOAD_DYLIB, install_name)
         + LINKEDIT_COMMAND.pack(
             LC_DYLD_CHAINED_FIXUPS,
             LINKEDIT_COMMAND.size,
@@ -255,3 +260,93 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def build_reexport_export_trie(
+    exported_symbol: bytes,
+    imported_symbol: bytes,
+    *,
+    ordinal: int = 1,
+) -> bytes:
+    """Build one export-trie node that re-exports a renamed downstream symbol."""
+    root_prefix = b"\0\x01" + exported_symbol + b"\0"
+    child_offset = len(root_prefix) + 1
+    root = root_prefix + _uleb(child_offset)
+    terminal = b"\x08" + _uleb(ordinal) + imported_symbol + b"\0"
+    child = _uleb(len(terminal)) + terminal + b"\0"
+    return root + child
+
+
+def build_reexport_facade_fixture() -> bytes:
+    """Build a dylib that re-exports the root symbol from a second dependency."""
+    trie = build_reexport_export_trie(EXPORTED_SYMBOL, PROVIDER_EXPORTED_SYMBOL)
+    commands = (
+        _segment_command(
+            b"__TEXT", IMAGE_BASE + 0x200000, TEXT_FILE_SIZE,
+            0, TEXT_FILE_SIZE, 5, 5,
+        )
+        + _dylib_command(LC_ID_DYLIB, FACADE_ID_NAME)
+        + _dylib_command(LC_LOAD_DYLIB, PROVIDER_INSTALL_NAME)
+        + LINKEDIT_COMMAND.pack(
+            LC_DYLD_EXPORTS_TRIE,
+            LINKEDIT_COMMAND.size,
+            EXPORT_TRIE_FILE_OFFSET,
+            len(trie),
+        )
+    )
+    header = HEADER.pack(
+        MH_MAGIC_64,
+        CPU_TYPE_ARM64,
+        CPU_SUBTYPE_ARM64_ALL,
+        MH_DYLIB,
+        4,
+        len(commands),
+        0,
+        0,
+    )
+    image = bytearray(EXPORT_TRIE_FILE_OFFSET + len(trie))
+    image[:len(header + commands)] = header + commands
+    image[EXPORT_TRIE_FILE_OFFSET:] = trie
+    return bytes(image)
+
+
+def build_reexport_provider_fixture() -> bytes:
+    """Build the terminal provider dylib with the renamed regular export."""
+    trie = build_export_trie_for_symbol(PROVIDER_EXPORTED_SYMBOL, EXPORT_ADDRESS)
+    commands = (
+        _segment_command(
+            b"__TEXT", IMAGE_BASE + 0x300000, TEXT_FILE_SIZE,
+            0, TEXT_FILE_SIZE, 5, 5,
+        )
+        + _dylib_command(LC_ID_DYLIB, PROVIDER_ID_NAME)
+        + LINKEDIT_COMMAND.pack(
+            LC_DYLD_EXPORTS_TRIE,
+            LINKEDIT_COMMAND.size,
+            EXPORT_TRIE_FILE_OFFSET,
+            len(trie),
+        )
+    )
+    header = HEADER.pack(
+        MH_MAGIC_64,
+        CPU_TYPE_ARM64,
+        CPU_SUBTYPE_ARM64_ALL,
+        MH_DYLIB,
+        3,
+        len(commands),
+        0,
+        0,
+    )
+    image = bytearray(EXPORT_TRIE_FILE_OFFSET + len(trie))
+    image[:len(header + commands)] = header + commands
+    image[EXPORT_TRIE_FILE_OFFSET:] = trie
+    return bytes(image)
+
+
+def build_export_trie_for_symbol(symbol: bytes, address: int) -> bytes:
+    """Build a single regular export using the standard trie node layout."""
+    root_prefix = b"\0\x01" + symbol + b"\0"
+    child_offset = len(root_prefix) + 1
+    root = root_prefix + _uleb(child_offset)
+    terminal = b"\0" + _uleb(address)
+    child = _uleb(len(terminal)) + terminal + b"\0"
+    return root + child
