@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "macho_export_trie.h"
+#include "macho_rebase_stream.h"
 
 #define XB_MH_MAGIC_64 UINT32_C(0xFEEDFACF)
 #define XB_MH_DYLIB UINT32_C(6)
@@ -79,6 +80,8 @@ typedef struct xb_dylib_parse_state {
     int has_symtab;
     int has_dyld_info;
     int has_export_trie;
+    uint32_t rebase_stream_offset;
+    uint32_t rebase_stream_size;
     uint32_t export_trie_offset;
     uint32_t export_trie_size;
 } xb_dylib_parse_state;
@@ -200,11 +203,15 @@ static int xb_parse_dyld_info_command(
     const xb_load_command *command,
     size_t file_size,
     xb_dylib_parse_state *state) {
-    uint32_t rebase_size, bind_offset, bind_size;
+    uint32_t rebase_offset, rebase_size, bind_offset, bind_size;
     uint32_t weak_bind_size, lazy_bind_size, export_offset, export_size;
     if (command->command_size != 48u ||
         !xb_range(file_size, command_offset, command->command_size))
         return 0;
+    rebase_offset = (uint32_t)bytes[command_offset + 8u] |
+        ((uint32_t)bytes[command_offset + 9u] << 8u) |
+        ((uint32_t)bytes[command_offset + 10u] << 16u) |
+        ((uint32_t)bytes[command_offset + 11u] << 24u);
     rebase_size = (uint32_t)bytes[command_offset + 12u] |
         ((uint32_t)bytes[command_offset + 13u] << 8u) |
         ((uint32_t)bytes[command_offset + 14u] << 16u) |
@@ -233,11 +240,18 @@ static int xb_parse_dyld_info_command(
         ((uint32_t)bytes[command_offset + 45u] << 8u) |
         ((uint32_t)bytes[command_offset + 46u] << 16u) |
         ((uint32_t)bytes[command_offset + 47u] << 24u);
-    if (rebase_size != 0u || weak_bind_size != 0u ||
-        lazy_bind_size != 0u ||
+    if (weak_bind_size != 0u || lazy_bind_size != 0u ||
+        rebase_size > XB_REBASE_STREAM_LIMIT ||
         bind_size > XB_MACHO_BIND_STREAM_LIMIT ||
+        !xb_range(file_size, rebase_offset, rebase_size) ||
         !xb_range(file_size, bind_offset, bind_size))
         return 0;
+    if (rebase_size != 0u) {
+        if (rebase_offset == 0u || state == NULL)
+            return 0;
+        state->rebase_stream_offset = rebase_offset;
+        state->rebase_stream_size = rebase_size;
+    }
     if (export_size != 0u) {
         if (state == NULL || state->has_export_trie ||
             export_size > XB_EXPORT_TRIE_MAX_BYTES ||
@@ -288,6 +302,65 @@ static int xb_is_dependency_command(uint32_t command) {
            command == XB_LC_LOAD_UPWARD_DYLIB;
 }
 
+static int xb_rebase_target_is_mapped(
+    const xb_dylib_parse_state *state, uint64_t target) {
+    size_t i;
+    for (i = 0u; i < state->segment_count; ++i) {
+        const xb_macho_dylib_segment *segment = &state->segments[i];
+        if (target >= segment->vm_address &&
+            target - segment->vm_address < segment->vm_size)
+            return 1;
+    }
+    return 0;
+}
+
+static int xb_validate_rebase_stream(
+    const uint8_t *bytes, size_t file_size,
+    const xb_dylib_parse_state *state) {
+    xb_rebase_segment_layout layouts[XB_REBASE_MAX_SEGMENTS];
+    xb_rebase_intent intents[XB_REBASE_MAX_INTENTS];
+    size_t i, intent_count = 0u;
+    size_t linkedit_count = 0u;
+    xb_rebase_status status;
+
+    if (state->rebase_stream_size == 0u) return 1;
+    for (i = 0u; i < state->segment_count; ++i) {
+        const xb_macho_dylib_segment *segment = &state->segments[i];
+        layouts[i].vm_size = segment->vm_size;
+        layouts[i].file_size = segment->file_size;
+        if (memcmp(segment->name, "__LINKEDIT", 10u) == 0) {
+            uint64_t relative;
+            if (++linkedit_count != 1u ||
+                state->rebase_stream_offset < segment->file_offset)
+                return 0;
+            relative = (uint64_t)state->rebase_stream_offset -
+                       segment->file_offset;
+            if (relative > segment->file_size ||
+                state->rebase_stream_size > segment->file_size - relative)
+                return 0;
+        }
+    }
+    if (linkedit_count != 1u) return 0;
+    status = xb_macho_parse_classic_rebase_stream(
+        bytes + state->rebase_stream_offset, state->rebase_stream_size,
+        layouts, state->segment_count, intents, XB_REBASE_MAX_INTENTS,
+        &intent_count);
+    if (status != XB_REBASE_OK) return 0;
+    for (i = 0u; i < intent_count; ++i) {
+        const xb_rebase_intent *intent = &intents[i];
+        const xb_macho_dylib_segment *segment =
+            &state->segments[intent->segment_index];
+        uint64_t file_offset = segment->file_offset +
+                               intent->segment_offset;
+        uint64_t target = 0u;
+        if (file_offset > (uint64_t)file_size ||
+            sizeof(target) > (uint64_t)file_size - file_offset)
+            return 0;
+        memcpy(&target, bytes + (size_t)file_offset, sizeof(target));
+        if (!xb_rebase_target_is_mapped(state, target)) return 0;
+    }
+    return 1;
+}
 static int xb_parse_dylib(const uint8_t *bytes, size_t size,
                           xb_dylib_parse_state *state) {
     xb_mach_header_64 header;
@@ -419,6 +492,9 @@ static int xb_parse_dylib(const uint8_t *bytes, size_t size,
     if (cursor != command_end || state->segment_count == 0u ||
         !state->has_install_name || !state->has_text)
         return 0;
+    if (state->rebase_stream_size != 0u &&
+        state->rebase_stream_offset < command_end)
+        return 0;
     if (state->has_export_trie &&
         state->export_trie_offset < command_end)
         return 0;
@@ -439,6 +515,7 @@ static int xb_parse_dylib(const uint8_t *bytes, size_t size,
         state->maximum_vm - state->minimum_vm >
             (uint64_t)XB_MACHO_DYLIB_MAX_VM_SPAN)
         return 0;
+    if (!xb_validate_rebase_stream(bytes, size, state)) return 0;
     return 1;
 }
 
@@ -474,6 +551,8 @@ xb_macho_dylib_map_status xb_macho_validate_dylib_image(
     out_plan->maximum_vm_address = state.maximum_vm;
     out_plan->allocation_size =
         (size_t)(state.maximum_vm - state.minimum_vm);
+    out_plan->rebase_stream_offset = state.rebase_stream_offset;
+    out_plan->rebase_stream_size = state.rebase_stream_size;
     memcpy(out_plan->install_name, state.install_name,
            sizeof(out_plan->install_name));
     memcpy(out_plan->segments, state.segments,
@@ -489,6 +568,8 @@ static int xb_dylib_plans_equal(
         left->minimum_vm_address != right->minimum_vm_address ||
         left->maximum_vm_address != right->maximum_vm_address ||
         left->allocation_size != right->allocation_size ||
+        left->rebase_stream_offset != right->rebase_stream_offset ||
+        left->rebase_stream_size != right->rebase_stream_size ||
         memcmp(left->install_name, right->install_name,
                sizeof(left->install_name)) != 0 ||
         left->segment_count > XB_MACHO_DYLIB_MAX_SEGMENTS)
