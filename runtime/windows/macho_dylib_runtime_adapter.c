@@ -130,9 +130,10 @@ static int xb_macho_dylib_runtime_bind(
 
     image = (xb_macho_dylib_runtime_image *)spec->user_context;
     /*
-     * This is intentionally a verified no-op: the current mapper accepts only
-     * LC_SEGMENT_64 and LC_ID_DYLIB, so it cannot contain imports or fixups.
-     * Do not extend this callback to claim general symbol binding.
+     * This is intentionally a verified no-op: the mapper accepts bounded
+     * segment, ID, dependency-declaration, and RPATH metadata only. It still
+     * rejects binding, rebase, chained-fixup, export, symbol, and initializer
+     * commands. Do not extend this callback to claim general symbol binding.
      */
     return image_handle == &image->mapped_image &&
            image->mapped_image.allocation != NULL &&
