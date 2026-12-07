@@ -26,6 +26,7 @@ typedef struct xb_macho_dylib_runtime_image {
     xb_macho_dylib_image_plan validated_plan;
     xb_macho_mapped_dylib mapped_image;
     int chained_rebases_applied;
+    int chained_binds_applied;
 } xb_macho_dylib_runtime_image;
 
 /*

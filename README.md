@@ -279,3 +279,12 @@ required zero high8 field in the narrow x86_64 rebase subset.
 - Mapping plan version 4 carries the validated chained pointer/bind/rebase counts, dependency count, and __TEXT preferred VM address. The applier checks these against a fresh chain collection before applying.
 - Images containing chained bind sites still fail before BOUND; chained import symbol resolution is the next stage. Mixed classic/chained streams and unsupported formats remain rejected.
 - **Boundary:** this is a narrow synthetic x86_64 format-6 rebase application test, not authentic Apple framework compatibility. See docs/architecture/xb9-68-chained-rebase-application.md.
+
+## XB9-69: Decode chained bind import metadata
+
+- Extended chain intents with the decoded library ordinal, absolute symbol-name file offset and length, signed import-record addend, and signed 8-bit pointer addend.
+- Added one bounded import decoder shared by validation and intent collection for DYLD_CHAINED_IMPORT, DYLD_CHAINED_IMPORT_ADDEND, and DYLD_CHAINED_IMPORT_ADDEND64. Weak imports and negative special ordinals remain rejected; ordinal zero is retained as a self-image reference.
+- Windows parser fixtures assert metadata extraction, signed 32-bit and 64-bit import addends, and ordinal-zero self lookup.
+- The runtime adapter resolves each bind only against the exact discovered dependency selected by its library ordinal, or against the importing image for ordinal zero. It reuses the classic N_SECT / Export Trie resolver, combines import and inline pointer addends with overflow checks, and validates the full batch before changing segment protections.
+- A synthetic two-dylib Windows transaction fixture verifies a single chained page containing both a same-image rebase and a dependency bind. The bind uses import addend -1 and inline pointer addend +2, and the importer receives the dependency's actual Windows host symbol address plus one. The rebase target is checked against the importer's own Windows host address. Segment protections are restored before the image may reach BOUND.
+- **Boundary:** weak imports, negative special ordinals, flat/weak lookup, interposition/coalescing, re-export terminals outside the existing resolver subset, ARM64/ARM64E, and authentic Apple framework compatibility remain unsupported. See docs/architecture/xb9-69-chained-bind-import-resolution.md.

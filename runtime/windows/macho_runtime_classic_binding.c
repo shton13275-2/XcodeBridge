@@ -356,7 +356,7 @@ static int xb_bind_find_export_trie(
  * ambiguous. LC_SYMTAB is preferred when it contains the requested symbol;
  * otherwise the bounded regular-export trie is used.
  */
-static int xb_bind_find_export(
+int xb_macho_find_runtime_export(
     const xb_macho_dylib_runtime_image *runtime_image,
     const char *requested_name,
     uint64_t *out_address) {
@@ -594,7 +594,7 @@ int xb_macho_bind_classic_runtime_image(
         if (target->runtime_image->mapped_image.allocation == NULL)
             return 0;
 
-        symbol_status = xb_bind_find_export(
+        symbol_status = xb_macho_find_runtime_export(
             target->runtime_image, intents[i].symbol,
             &resolved_addresses[i]);
         if (symbol_status != 1) return 0;

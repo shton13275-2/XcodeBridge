@@ -1,6 +1,7 @@
 #include "macho_dylib_runtime_adapter.h"
 #include "macho_runtime_classic_binding.h"
 #include "macho_runtime_chained_rebase.h"
+#include "macho_runtime_chained_binding.h"
 
 #include <string.h>
 
@@ -144,10 +145,10 @@ static int xb_macho_dylib_runtime_bind(
             image->validated_plan.segment_count)
         return 0;
 
-    /* Chained binds still require dependency-backed symbol resolution. */
-    if (image->validated_plan.chained_bind_count != 0u)
-        return 0;
     if (!xb_macho_apply_chained_rebases(image)) return 0;
+    if (!xb_macho_bind_chained_runtime_image(
+            operation_context, image_index, spec, image_handle))
+        return 0;
 
     return xb_macho_bind_classic_runtime_image(
         operation_context, image_index, spec, image_handle);
