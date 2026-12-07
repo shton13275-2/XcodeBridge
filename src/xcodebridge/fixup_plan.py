@@ -55,7 +55,6 @@ def build_chained_fixup_plan(
     bind_count = 0
     rebase_count = 0
     unsupported_count = 0
-    chain_index = 0
 
     for command_index, command in enumerate(image.commands):
         chained = command.details.get("chained_fixups")
@@ -106,7 +105,7 @@ def build_chained_fixup_plan(
             if segment_status != "decoded":
                 continue
 
-            for chain in decoded_chains:
+            for current_chain_index, chain in enumerate(decoded_chains):
                 if not isinstance(chain, dict):
                     continue
                 words = chain.get("words", [])
@@ -127,7 +126,7 @@ def build_chained_fixup_plan(
                     }
                     entry: dict[str, Any] = {
                         "command_index": command_index,
-                        "chain_index": chain_index,
+                        "chain_index": current_chain_index,
                         "word_index": word_index,
                         "pointer_format": pointer_format,
                         "raw_word": word.get("raw_word"),
@@ -137,14 +136,10 @@ def build_chained_fixup_plan(
                         "applied": False,
                         "application_mode": "metadata_only",
                     }
-                    chain_index += 1
 
                     file_offset = word.get("file_offset")
-                    if (
-                        isinstance(segment_index, int) and not isinstance(segment_index, bool)
-                        and isinstance(file_offset, int) and not isinstance(file_offset, bool)
-                    ):
-                        location_key = (segment_index, file_offset)
+                    if isinstance(file_offset, int) and not isinstance(file_offset, bool):
+                        location_key = file_offset
                         if location_key in seen_locations:
                             entry["status"] = "duplicate_chain_location"
                             unsupported_count += 1
