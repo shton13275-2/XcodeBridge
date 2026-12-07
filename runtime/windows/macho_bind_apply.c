@@ -60,7 +60,7 @@ xb_bind_apply_status xb_macho_apply_bind_batch(
     for (i = 0; i < intent_count; ++i) {
         const xb_bind_intent *intent = &intents[i];
         const xb_bind_segment *segment;
-        uint64_t relative, absolute, final_address;
+        uint64_t absolute, final_address;
         if (!xb_valid_symbol(intent->symbol) || intent->dylib_ordinal == 0u)
             return XB_BIND_APPLY_MALFORMED;
         if (intent->bind_type != 1u) return XB_BIND_APPLY_UNSUPPORTED;
@@ -77,8 +77,6 @@ xb_bind_apply_status xb_macho_apply_bind_batch(
             XB_BIND_POINTER_SIZE > (uint64_t)image_size - absolute ||
             absolute > (uint64_t)SIZE_MAX)
             return XB_BIND_APPLY_MALFORMED;
-        relative = intent->segment_offset;
-        (void)relative;
         if (!xb_add_signed(resolved_addresses[i], intent->addend,
                            &final_address))
             return XB_BIND_APPLY_ADDRESS_OVERFLOW;
