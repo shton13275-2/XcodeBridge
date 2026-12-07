@@ -19,6 +19,7 @@ typedef struct probe_context {
     uint32_t fail_bind;
     uint32_t fail_unmap;
     uint32_t partial_map;
+    int unexpected_partial_outcome;
     int tokens[TOKEN_COUNT];
 } probe_context;
 
@@ -41,6 +42,7 @@ static void reset_context(probe_context *context) {
     context->fail_bind = XB_MACHO_RUNTIME_NO_IMAGE;
     context->fail_unmap = XB_MACHO_RUNTIME_NO_IMAGE;
     context->partial_map = XB_MACHO_RUNTIME_NO_IMAGE;
+    context->unexpected_partial_outcome = 0;
     for (i = 0u; i < TOKEN_COUNT; ++i) context->tokens[i] = (int)i + 1;
 }
 
@@ -72,7 +74,8 @@ static int map_image(void *opaque, uint32_t index,
     if (index == context->fail_map) {
         if (index == context->partial_map) {
             *image_handle = (void *)&context->tokens[index];
-            return XB_MACHO_RUNTIME_MAP_PARTIAL;
+            return context->unexpected_partial_outcome
+                ? 77 : XB_MACHO_RUNTIME_MAP_PARTIAL;
         }
         return XB_MACHO_RUNTIME_MAP_NO_RESOURCE;
     }
@@ -266,6 +269,7 @@ int main(void) {
         reset_context(&context);
         context.fail_map = 2u;
         context.partial_map = 2u;
+        context.unexpected_partial_outcome = 1;
         context.fail_unmap = 2u;
         status = xb_macho_run_load_transaction(images, TOKEN_COUNT, edges, 4u,
             &operations, &context, &result);
