@@ -180,6 +180,7 @@ xb_macho_runtime_application_status xb_macho_map_discovered_application(
     xb_macho_runtime_application_status validation_status;
     xb_macho_status root_status;
     xb_macho_runtime_dependency_mapping_status dependency_status;
+    xb_macho_root_bind_status root_bind_status;
 
     xb_application_set_diagnostic(
         diagnostic, XB_MACHO_RUNTIME_APPLICATION_INVALID_ARGUMENT);
@@ -290,9 +291,32 @@ xb_macho_runtime_application_status xb_macho_map_discovered_application(
         return XB_MACHO_RUNTIME_APPLICATION_DEPENDENCY_MAPPING_FAILED;
     }
 
+    root_bind_status = xb_macho_bind_root_classic_imports(
+        discovery, &staged.root_image, &staged.dylibs);
+    if (root_bind_status != XB_MACHO_ROOT_BIND_OK) {
+        int dependencies_released =
+            xb_macho_release_discovered_dylib_images(&staged.dylibs);
+        int root_released = xb_macho_release_image(&staged.root_image);
+        if (!dependencies_released || !root_released) {
+            xb_application_commit_result(&staged, out_result);
+            xb_application_set_diagnostic(
+                diagnostic, XB_MACHO_RUNTIME_APPLICATION_CLEANUP_PENDING);
+            if (diagnostic != NULL)
+                diagnostic->root_bind_status = root_bind_status;
+            return XB_MACHO_RUNTIME_APPLICATION_CLEANUP_PENDING;
+        }
+        xb_application_set_diagnostic(
+            diagnostic, XB_MACHO_RUNTIME_APPLICATION_ROOT_BIND_FAILED);
+        if (diagnostic != NULL)
+            diagnostic->root_bind_status = root_bind_status;
+        return XB_MACHO_RUNTIME_APPLICATION_ROOT_BIND_FAILED;
+    }
+
     xb_application_commit_result(&staged, out_result);
     xb_application_set_diagnostic(
         diagnostic, XB_MACHO_RUNTIME_APPLICATION_OK);
+    if (diagnostic != NULL)
+        diagnostic->root_bind_status = XB_MACHO_ROOT_BIND_OK;
     return XB_MACHO_RUNTIME_APPLICATION_OK;
 }
 
@@ -327,6 +351,8 @@ const char *xb_macho_runtime_application_status_name(
         return "root_metadata_mismatch";
     case XB_MACHO_RUNTIME_APPLICATION_ROOT_MAPPER_REJECTED:
         return "root_mapper_rejected";
+    case XB_MACHO_RUNTIME_APPLICATION_ROOT_BIND_FAILED:
+        return "root_bind_failed";
     case XB_MACHO_RUNTIME_APPLICATION_DEPENDENCY_MAPPING_FAILED:
         return "dependency_mapping_failed";
     case XB_MACHO_RUNTIME_APPLICATION_CLEANUP_PENDING:
