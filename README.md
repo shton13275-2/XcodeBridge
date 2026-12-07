@@ -279,3 +279,9 @@ required zero high8 field in the narrow x86_64 rebase subset.
 - Mapping plan version 4 carries the validated chained pointer/bind/rebase counts, dependency count, and __TEXT preferred VM address. The applier checks these against a fresh chain collection before applying.
 - Images containing chained bind sites still fail before BOUND; chained import symbol resolution is the next stage. Mixed classic/chained streams and unsupported formats remain rejected.
 - **Boundary:** this is a narrow synthetic x86_64 format-6 rebase application test, not authentic Apple framework compatibility. See docs/architecture/xb9-68-chained-rebase-application.md.
+
+## XB9-69: Decode chained bind import metadata
+
+- Extended chain intents with the decoded library ordinal, absolute symbol-name file offset and length, signed import-record addend, and signed 8-bit pointer addend.
+- Added one bounded import decoder shared by validation and intent collection for DYLD_CHAINED_IMPORT, DYLD_CHAINED_IMPORT_ADDEND, and DYLD_CHAINED_IMPORT_ADDEND64. Weak imports and negative special ordinals remain rejected; ordinal zero is retained as a self-image reference.
+- Windows parser fixtures now assert the decoded metadata, signed 32-bit and 64-bit addends, and ordinal-zero case. This is the parser/API foundation only; resolving imports to mapped images and applying chained bind pointers remains the next XB9-69 step.

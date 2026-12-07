@@ -47,9 +47,13 @@ typedef struct xb_chained_fixup_intent {
     uint32_t segment_index;
     uint64_t segment_offset;
     uint64_t target_offset;
+    uint64_t symbol_name_file_offset;
     uint32_t import_index;
+    uint16_t symbol_name_length;
+    int32_t library_ordinal;
+    int64_t import_addend;
+    int64_t pointer_addend;
     uint8_t kind;
-    uint8_t pointer_addend;
 } xb_chained_fixup_intent;
 
 /*
@@ -81,8 +85,10 @@ xb_chained_fixups_status xb_macho_validate_chained_fixups(
 /*
  * Collect decoded, validated chain words into caller-owned intents.
  * The input is revalidated before any intent is emitted. Callers must ignore
- * the output array unless XB_CHAINED_FIXUPS_OK is returned. Import indices
- * are indices into the chained import table; they are not dylib ordinals.
+ * the output array unless XB_CHAINED_FIXUPS_OK is returned. Bind intents
+ * include the decoded import's library ordinal, bounded symbol-name location,
+ * signed import addend, and signed 8-bit inline pointer addend. The name
+ * location is an absolute file offset into the immutable input byte buffer.
  */
 xb_chained_fixups_status xb_macho_collect_chained_fixups(
     const uint8_t *file_bytes,
