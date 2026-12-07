@@ -3,6 +3,13 @@
 #include <stdint.h>
 #include <string.h>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
 static int xb_file_candidate_valid(const xb_macho_path_candidate *candidate) {
     size_t i;
     for (i = 0u; i < XB_MACHO_PATH_CAPACITY; ++i) {
@@ -46,6 +53,36 @@ xb_macho_file_resolver_status xb_macho_select_existing_dylib_candidate(
             return XB_MACHO_FILE_RESOLVER_PROBE_FAILED;
     }
     return XB_MACHO_FILE_RESOLVER_NOT_FOUND;
+}
+
+xb_macho_file_probe_result xb_macho_windows_file_probe(
+    const char *candidate_path,
+    void *context) {
+#ifdef _WIN32
+    WCHAR wide_path[XB_MACHO_PATH_CAPACITY];
+    DWORD attributes;
+    int converted;
+    (void)context;
+    if (candidate_path == NULL) return XB_MACHO_FILE_PROBE_ERROR;
+    converted = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+        candidate_path, -1, wide_path, (int)(sizeof(wide_path) / sizeof(wide_path[0])));
+    if (converted == 0) return XB_MACHO_FILE_PROBE_ERROR;
+    attributes = GetFileAttributesW(wide_path);
+    if (attributes == INVALID_FILE_ATTRIBUTES) {
+        DWORD error = GetLastError();
+        if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ||
+            error == ERROR_INVALID_NAME)
+            return XB_MACHO_FILE_NOT_FOUND;
+        return XB_MACHO_FILE_PROBE_ERROR;
+    }
+    if ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0u)
+        return XB_MACHO_FILE_NOT_FOUND;
+    return XB_MACHO_FILE_FOUND;
+#else
+    (void)candidate_path;
+    (void)context;
+    return XB_MACHO_FILE_PROBE_ERROR;
+#endif
 }
 
 const char *xb_macho_file_resolver_status_name(
