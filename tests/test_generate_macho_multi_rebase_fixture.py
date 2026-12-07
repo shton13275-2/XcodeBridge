@@ -13,8 +13,9 @@ class MultiRebaseFixtureTests(unittest.TestCase):
         self.assertEqual(data[LINKEDIT_OFF:LINKEDIT_OFF+9],
                          bytes((0x11,0x21,0,0x52,0x21,0x18,0x60,1,0)))
     def test_three_original_pointers(self):
-        self.assertEqual(struct.unpack_from("<QQQ",build(),DATA_OFF),
-                         (0x100001000,0x100001000,0x100001010))
+        data=build()
+        self.assertEqual(struct.unpack_from("<QQ",data,DATA_OFF),(0x100001000,0x100001000))
+        self.assertEqual(struct.unpack_from("<Q",data,DATA_OFF+0x18)[0],0x100001010)
     def test_bad_offset_fixture(self):
         self.assertIn(bytes((0x21,0x80,0x20,0x52)),build(bad_offset=True))
     def test_truncated_uleb_fixture(self):
