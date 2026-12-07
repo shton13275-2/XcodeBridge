@@ -302,6 +302,33 @@ def _decode_dyld_stream(data: bytes, stream_name: str) -> list[dict[str, Any]]:
 
 
 
+def _decode_chained_ptr_64(raw: int, pointer_format: int) -> dict[str, Any]:
+    """Decode one 64-bit chained-pointer word; never follows its next field."""
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0 or raw > 0xFFFFFFFFFFFFFFFF:
+        raise MachOParseError("chained pointer word is outside the unsigned 64-bit range")
+    if pointer_format not in {2, 6}:
+        raise MachOParseError(f"unsupported 64-bit chained pointer format ({pointer_format})")
+
+    next_value = (raw >> 51) & 0xFFF
+    if raw >> 63:
+        reserved = (raw >> 32) & 0x7FFFF
+        return {
+            "pointer_format": pointer_format, "kind": "bind",
+            "ordinal": raw & 0xFFFFFF, "addend": (raw >> 24) & 0xFF,
+            "reserved": reserved, "reserved_is_zero": reserved == 0,
+            "next": next_value,
+        }
+
+    reserved = (raw >> 44) & 0x7F
+    return {
+        "pointer_format": pointer_format, "kind": "rebase",
+        "target": raw & 0xFFFFFFFFF,
+        "target_kind": "vm_address" if pointer_format == 2 else "vm_offset",
+        "high8": (raw >> 36) & 0xFF,
+        "reserved": reserved, "reserved_is_zero": reserved == 0,
+        "next": next_value,
+    }
+
 def _decode_page_start_chains(
     page_starts: list[int], overflow_starts: list[int],
 ) -> list[list[int]]:
