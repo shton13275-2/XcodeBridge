@@ -208,3 +208,11 @@ No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/
 - Added per-image partial-mapping state and a partial-map count. If release fails, the outstanding handle remains in the result with its partial ownership state, so a caller can diagnose and retry cleanup.
 - Windows transaction fixtures exercise both successful cleanup of a partially acquired mapping and a rollback failure that retains the failed image's handle. The existing no-resource map failure and ordinary bind rollback cases remain covered.
 - This stage changes the transaction ownership contract but does not yet connect the `MH_DYLIB` mapper adapter. It does not add dependency mapping, dyld fixups, symbol resolution, import binding, initializers, or real-Xcode loading. See docs/architecture/xb9-59-partial-map-rollback.md.
+
+## XB9-60: Bounded MH_DYLIB runtime transaction adapter
+
+- Added a Windows adapter that binds the strict `MH_DYLIB` mapping primitive to the generic dependency-ordered runtime transaction callbacks.
+- Each caller-owned image context retains immutable file bytes, a prevalidated mapping plan, and the mapped-image handle. The transaction validation callback reparses every file and compares its plan before the first image is mapped.
+- The map callback transfers complete mappings normally and can transfer a retained mapper allocation as a PARTIAL handle if mapper cleanup failed. The existing transaction then owns rollback. The bind callback is deliberately a checked no-op because the currently accepted load-command subset contains no imports or fixups.
+- Windows CI now builds and runs a two-image adapter fixture, verifies both images reach BOUND through the transaction, checks mapped bytes, and confirms that a modified second image is rejected during preflight before either image is allocated.
+- This connects only independent, no-dependency/no-fixup synthetic dylibs. It does not load a dependency-bearing framework, perform symbol resolution or dyld fixups, run initializers, or establish Xcode-on-Windows compatibility. See docs/architecture/xb9-60-dylib-runtime-adapter.md.
