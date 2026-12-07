@@ -35,8 +35,13 @@ on:
       - "runtime/windows/macho_dylib_image_mapper.h"
       - "runtime/windows/macho_dylib_runtime_adapter.c"
       - "runtime/windows/macho_dylib_runtime_adapter.h"
+      - "runtime/windows/macho_file_reader.c"
+      - "runtime/windows/macho_file_reader.h"
+      - "runtime/windows/macho_runtime_file_inventory.c"
+      - "runtime/windows/macho_runtime_file_inventory.h"
       - "tests/xb9/windows_macho_dylib_image_mapper_probe.c"
       - "tests/xb9/windows_macho_dylib_runtime_adapter_probe.c"
+      - "tests/xb9/windows_macho_runtime_file_inventory_probe.c"
       - "tests/xb9/windows_macho_runtime_transaction_probe.c"
       - "tests/xb9/windows_macho_image_lifecycle_probe.c"
       - "tests/xb9/windows_macho_dependency_inventory_probe.c"
@@ -195,6 +200,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Dylib runtime adapter compilation failed: $LASTEXITCODE" }
           & $exe
           if ($LASTEXITCODE -ne 0) { throw "Dylib runtime adapter fixtures failed: $LASTEXITCODE" }
+      - name: Compile and execute real Mach-O runtime file inventory fixtures
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/windows-macho-loader-core"
+          $exe = Join-Path $out "windows_macho_runtime_file_inventory_probe.exe"
+          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_dylib_metadata.c runtime/windows/macho_file_reader.c runtime/windows/macho_dependency_inventory.c runtime/windows/macho_dependency_graph.c runtime/windows/macho_runtime_file_inventory.c tests/xb9/windows_macho_runtime_file_inventory_probe.c "/Fe:$exe"
+          if ($LASTEXITCODE -ne 0) { throw "Runtime file inventory compilation failed: $LASTEXITCODE" }
+          & $exe (Join-Path $out "runtime-inventory-app.macho") (Join-Path $out "runtime-inventory-widget.macho") (Join-Path $out "runtime-inventory-core.macho") (Join-Path $out "runtime-inventory-arm64.macho")
+          if ($LASTEXITCODE -ne 0) { throw "Runtime file inventory fixtures failed: $LASTEXITCODE" }
       - name: Compile and execute dependency-ordered runtime transaction fixtures
         shell: pwsh
         run: |
