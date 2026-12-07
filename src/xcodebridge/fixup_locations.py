@@ -116,6 +116,21 @@ def map_chained_fixup_locations(
             invalid_count += 1
             continue
 
+        page_count = starts_info.get("page_count")
+        if (
+            isinstance(page_count, int) and not isinstance(page_count, bool)
+            and (page_count < 0 or page_index >= page_count)
+        ):
+            mappings.append({
+                "entry_index": entry_index,
+                "status": "page_index_out_of_range",
+                "segment_index": segment_index,
+                "page_index": page_index,
+                "page_count": page_count,
+            })
+            invalid_count += 1
+            continue
+
         if page_offset + POINTER_SIZE > page_size:
             mappings.append({
                 "entry_index": entry_index,
