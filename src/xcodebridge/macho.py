@@ -60,11 +60,15 @@ COMMAND_NAMES = {
     0x23: "LC_LOAD_UPWARD_DYLIB",
     0x24: "LC_VERSION_MIN_MACOSX",
     0x25: "LC_VERSION_MIN_IPHONEOS",
+    0x22: "LC_DYLD_INFO",
+    0x80000022: "LC_DYLD_INFO_ONLY",
     0x26: "LC_FUNCTION_STARTS",
     0x28: "LC_MAIN",
     0x2C: "LC_VERSION_MIN_TVOS",
     0x2F: "LC_VERSION_MIN_WATCHOS",
     0x32: "LC_BUILD_VERSION",
+    0x80000033: "LC_DYLD_EXPORTS_TRIE",
+    0x80000034: "LC_DYLD_CHAINED_FIXUPS",
     0x8000001C: "LC_RPATH",
     0x19: "LC_SEGMENT_64",
 }
@@ -81,6 +85,8 @@ class Section:
     file_offset: int
     alignment: int
     flags: int
+    relocation_offset: int = 0
+    relocation_count: int = 0
 
 
 @dataclass
@@ -252,6 +258,51 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
             symtab = (symoff, nsyms, stroff, strsize)
             details.update(symbol_offset=symoff, symbol_count=nsyms, string_offset=stroff, string_size=strsize)
 
+        elif cmd in {0x22, 0x80000022}:
+            if cmdsize < 48:
+                raise MachOParseError(f"{name} is shorter than its fixed structure")
+            fields = struct.unpack_from(endian + "10I", data, cursor + 8)
+            stream_names = ("rebase", "bind", "weak_bind", "lazy_bind", "export")
+            streams = {}
+            for stream_index, stream_name in enumerate(stream_names):
+                stream_offset, stream_size = fields[stream_index * 2:stream_index * 2 + 2]
+                if stream_size:
+                    _need(data, stream_offset, stream_size, f"{name} {stream_name} stream")
+                streams[stream_name] = {"offset": stream_offset, "size": stream_size}
+            details["streams"] = streams
+
+        elif cmd in {0x80000033, 0x80000034}:
+            if cmdsize < 16:
+                raise MachOParseError(f"{name} is shorter than its fixed structure")
+            data_offset, data_size = struct.unpack_from(endian + "II", data, cursor + 8)
+            _need(data, data_offset, data_size, f"{name} payload")
+            details.update(data_offset=data_offset, data_size=data_size)
+            if cmd == 0x80000034:
+                if data_size < 28:
+                    raise MachOParseError("chained-fixups payload is shorter than its header")
+                version, starts_offset, imports_offset, symbols_offset, imports_count, imports_format, symbols_format = struct.unpack_from(
+                    endian + "7I", data, data_offset
+                )
+                if version != 0:
+                    raise MachOParseError(f"unsupported chained-fixups version ({version})")
+                if imports_format not in {1, 2, 3}:
+                    raise MachOParseError(f"unsupported chained-fixups imports format ({imports_format})")
+                for relative_offset, label in (
+                    (starts_offset, "starts"), (imports_offset, "imports"), (symbols_offset, "symbols")
+                ):
+                    if relative_offset < 28 or relative_offset >= data_size:
+                        raise MachOParseError(f"chained-fixups {label} offset is outside its payload")
+                import_entry_size = {1: 4, 2: 8, 3: 16}[imports_format]
+                import_bytes = imports_count * import_entry_size
+                if import_bytes > data_size - imports_offset:
+                    raise MachOParseError("chained-fixups imports table exceeds its payload")
+                details["chained_fixups"] = {
+                    "version": version, "starts_offset": starts_offset,
+                    "imports_offset": imports_offset, "symbols_offset": symbols_offset,
+                    "imports_count": imports_count, "imports_format": imports_format,
+                    "symbols_format": symbols_format,
+                }
+
         elif cmd == 0x32:
             if cmdsize < 24:
                 raise MachOParseError("LC_BUILD_VERSION is shorter than its fixed structure")
@@ -276,14 +327,16 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
                 section_offset = cursor + 56 + section_index * 68
                 sectname = data[section_offset:section_offset + 16].split(b"\0", 1)[0].decode("ascii", "replace")
                 section_segment = data[section_offset + 16:section_offset + 32].split(b"\0", 1)[0].decode("ascii", "replace")
-                address, section_size, data_offset, alignment, _, _, section_flags, _, _ = struct.unpack_from(
+                address, section_size, data_offset, alignment, relocation_offset, relocation_count, section_flags, _, _ = struct.unpack_from(
                     endian + "IIIIIIIII", data, section_offset + 32
                 )
                 _validate_section_layout(address, section_size, alignment, vmaddr, vmsize, f"section {sectname}")
                 section_type = section_flags & 0xFF
                 if section_type not in {1, 0xC, 0x12} and section_size:
                     _need_in_segment(data, data_offset, section_size, fileoff, filesize, f"section {sectname} file range")
-                sections.append(Section(sectname, section_segment, address, section_size, data_offset, alignment, section_flags))
+                if relocation_count:
+                    _need(data, relocation_offset, relocation_count * 8, f"section {sectname} relocation table")
+                sections.append(Section(sectname, section_segment, address, section_size, data_offset, alignment, section_flags, relocation_offset, relocation_count))
             segments.append(Segment(segname, vmaddr, vmsize, fileoff, filesize, maxprot, initprot, nsects, sections))
             details.update(segment=segname, section_count=nsects)
 
@@ -302,14 +355,16 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
                 section_offset = cursor + 72 + section_index * 80
                 sectname = data[section_offset:section_offset + 16].split(b"\0", 1)[0].decode("ascii", "replace")
                 section_segment = data[section_offset + 16:section_offset + 32].split(b"\0", 1)[0].decode("ascii", "replace")
-                address, section_size, data_offset, alignment, _, _, section_flags, _, _, _ = struct.unpack_from(
+                address, section_size, data_offset, alignment, relocation_offset, relocation_count, section_flags, _, _, _ = struct.unpack_from(
                     endian + "QQIIIIIIII", data, section_offset + 32
                 )
                 _validate_section_layout(address, section_size, alignment, vmaddr, vmsize, f"section {sectname}")
                 section_type = section_flags & 0xFF
                 if section_type not in {1, 0xC, 0x12} and section_size:
                     _need_in_segment(data, data_offset, section_size, fileoff, filesize, f"section {sectname} file range")
-                sections.append(Section(sectname, section_segment, address, section_size, data_offset, alignment, section_flags))
+                if relocation_count:
+                    _need(data, relocation_offset, relocation_count * 8, f"section {sectname} relocation table")
+                sections.append(Section(sectname, section_segment, address, section_size, data_offset, alignment, section_flags, relocation_offset, relocation_count))
             segments.append(Segment(segname, vmaddr, vmsize, fileoff, filesize, maxprot, initprot, nsects, sections))
             details.update(segment=segname, section_count=nsects)
 
