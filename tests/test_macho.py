@@ -390,11 +390,11 @@ class MachOParserTests(unittest.TestCase):
             parse_macho(thin64(command, 1) + payload)
 
 
-    def _chained_fixups_multi_starts_command(self, page_starts, overflow_starts):
+    def _chained_fixups_multi_starts_command(self, page_starts, overflow_starts, pointer_format=0x7FFF):
         segment_size = 22 + 2 * (len(page_starts) + len(overflow_starts))
         payload = bytearray(struct.pack("<7I", 0, 28, 64, 65, 0, 1, 0))
         payload += struct.pack("<II", 1, 8)
-        payload += struct.pack("<IHHQIH", segment_size, 4096, 9, 0, 0, len(page_starts))
+        payload += struct.pack("<IHHQIH", segment_size, 4096, pointer_format, 0, 0, len(page_starts))
         if page_starts:
             payload += struct.pack("<" + "H" * len(page_starts), *page_starts)
         if overflow_starts:
