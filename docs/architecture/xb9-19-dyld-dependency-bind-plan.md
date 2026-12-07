@@ -4,6 +4,12 @@
 
 Design stage only. This document defines the next implementation boundary after XB9-18. It does not claim that dyld binding or dylib loading is implemented.
 
+## Current implementation status
+
+- Dependency metadata parser: implemented in `runtime/windows/macho_dylib_metadata.c`; Windows MSVC fixture job passed.
+- Classic bind-stream parser: bounded metadata-only subset implemented in `runtime/windows/macho_bind_stream.c`; current scope and fixture coverage are enforced by the same Windows workflow.
+- Neither parser loads dylibs, resolves symbols, or writes guest pointers.
+
 ## Verified starting point
 
 The XB9-17 shared Windows loader currently accepts a deliberately small x86_64 `MH_EXECUTE` subset:
