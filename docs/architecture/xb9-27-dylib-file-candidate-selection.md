@@ -25,8 +25,10 @@ The resolver accepts a callback rather than embedding a filesystem API. The
 host adapter must translate Mach-O paths into the mounted macOS filesystem
 namespace when necessary and return FOUND only for a usable regular file.
 This keeps path policy separate from host-specific path mapping and file
-inspection. The callback contract is now testable on Windows, but a production
-macOS-volume mapper and file-opening implementation are not part of this step.
+inspection. A Windows probe is included for UTF-8 paths already translated into
+the host namespace; it uses MultiByteToWideChar and GetFileAttributesW and
+rejects directories. The production macOS-volume mapper and file-opening
+implementation are not part of this step.
 
 ## Limitations
 
