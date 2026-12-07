@@ -28,9 +28,11 @@ typedef struct xb_macho_classic_binding_context {
  * stream, resolves each positive dependency ordinal against that exact
  * discovered dylib, and applies the batch to already-mapped images.
  *
- * Exports are read from bounded LC_SYMTAB N_SECT|N_EXT entries. Weak, lazy,
- * rebase, chained, export-trie, special-ordinal, threaded, and non-pointer
- * binding modes are not implemented. A missing strong import fails closed.
+ * Exports are read from bounded LC_SYMTAB N_SECT|N_EXT entries first, then
+ * from a bounded export trie when no matching symbol-table entry exists.
+ * Only regular non-absolute export terminals are accepted. Weak/lazy bind,
+ * rebase, re-export/absolute/weak/stub-resolver terminals, chained,
+ * special-ordinal, threaded, and non-pointer binding modes are unsupported.
  *
  * operation_context is an xb_macho_classic_binding_context supplied by the
  * dependency-mapping transaction. An image with no regular bind stream may
