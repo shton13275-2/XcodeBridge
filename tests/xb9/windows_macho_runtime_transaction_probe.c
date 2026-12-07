@@ -220,7 +220,7 @@ int main(void) {
             result.images[1].mapped == 0u ||
             result.images[1].image_handle != (void *)&context.tokens[1] ||
             result.images[3].rolled_back == 0u ||
-            !expect_events(&context, "VVVVMMM UU",
+            !expect_events(&context, "VVVVMMMUU",
                 expected_indices, 9u))
             return 5;
     }
