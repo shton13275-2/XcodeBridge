@@ -34,17 +34,17 @@ int main(void) {
     xb_symbol_export duplicate_exports[2];
 
     memset(exports, 0, sizeof(exports));
-    strcpy(exports[0].symbol, "_fixture_alpha");
+    memcpy(exports[0].symbol, "_fixture_alpha", sizeof("_fixture_alpha"));
     exports[0].dylib_ordinal = 1u;
     exports[0].address = UINT64_C(0x10001000);
-    strcpy(exports[1].symbol, "_fixture_beta");
+    memcpy(exports[1].symbol, "_fixture_beta", sizeof("_fixture_beta"));
     exports[1].dylib_ordinal = 2u;
     exports[1].address = UINT64_C(0x20002000);
 
     memset(requests, 0, sizeof(requests));
-    strcpy(requests[0].symbol, "_fixture_alpha");
+    memcpy(requests[0].symbol, "_fixture_alpha", sizeof("_fixture_alpha"));
     requests[0].dylib_ordinal = 1u;
-    strcpy(requests[1].symbol, "_optional_missing");
+    memcpy(requests[1].symbol, "_optional_missing", sizeof("_optional_missing"));
     requests[1].dylib_ordinal = 2u;
     requests[1].weak_import = 1u;
 
@@ -57,11 +57,11 @@ int main(void) {
     if (!check_status("missing-strong", exports, 2u, requests, 1u, 2u,
                       XB_SYMBOL_RESOLVER_OK, 1u))
         return 1;
-    strcpy(requests[0].symbol, "_not_present");
+    memcpy(requests[0].symbol, "_not_present", sizeof("_not_present"));
     if (!check_status("missing-strong", exports, 2u, requests, 1u, 2u,
                       XB_SYMBOL_RESOLVER_UNRESOLVED, 0u))
         return 1;
-    strcpy(requests[0].symbol, "_fixture_alpha");
+    memcpy(requests[0].symbol, "_fixture_alpha", sizeof("_fixture_alpha"));
     requests[0].dylib_ordinal = 2u;
     if (!check_status("ordinal-isolation", exports, 2u, requests, 1u, 2u,
                       XB_SYMBOL_RESOLVER_UNRESOLVED, 0u))
