@@ -1,4 +1,5 @@
 import struct
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,6 +7,7 @@ from pathlib import Path
 from xcodebridge.chained_file_analysis import analyze_chained_fixup_file
 from xcodebridge.macho import MachOParseError
 
+sys.path.insert(0, str(Path(__file__).parent / "xb9"))
 from generate_macho_chained_file_fixture import build_fixture
 
 
@@ -32,7 +34,7 @@ class ChainedFileAnalysisTests(unittest.TestCase):
         self.assertEqual(entry["status"], "rebase_metadata_ready")
         self.assertEqual(entry["location"]["file_offset"], 0x110)
         self.assertEqual(entry["location"]["image_relative_vm_offset"], 0x10)
-        self.assertEqual(entry["rebase_target"]["image_relative_target_offset"], 0x123)
+        self.assertEqual(entry["rebase_target"]["image_relative_vm_offset"], 0x123)
         self.assertFalse(report["execution_boundary"]["macho_code_executed"])
         self.assertFalse(report["execution_boundary"]["fixups_applied"])
         self.assertFalse(report["execution_boundary"]["memory_modified"])
