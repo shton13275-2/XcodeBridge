@@ -79,26 +79,44 @@ def _select_dependency_slices(
     image: ThinImage,
     dependency_records: Mapping[str, dict[str, Any]],
 ) -> tuple[dict[str, ThinImage], list[dict[str, Any]]]:
-    """Select one exact CPU type/subtype slice for each explicit install-name input."""
-    selected: dict[str, ThinImage] = {}
-    reports: list[dict[str, Any]] = []
+    """Select the explicit dependency closure reachable from the root image.
 
-    referenced_install_names = set(image.dylibs)
-    for install_name, record in dependency_records.items():
+    The closure follows only exact install-name strings found in load commands
+    of the root image and already selected dependency images. It never expands
+    paths or searches the filesystem.
+    """
+    selected: dict[str, ThinImage] = {}
+    reports_by_name: dict[str, dict[str, Any]] = {}
+    reachable: set[str] = set()
+    pending = list(image.dylibs)
+    cursor = 0
+
+    while cursor < len(pending):
+        install_name = pending[cursor]
+        cursor += 1
+        if install_name in reachable:
+            continue
+        reachable.add(install_name)
+
+        record = dependency_records.get(install_name)
+        if record is None:
+            reports_by_name[install_name] = {
+                "install_name": install_name,
+                "path": None,
+                "status": "dependency_file_not_supplied",
+            }
+            continue
+
         report: dict[str, Any] = {
             "install_name": install_name,
             "path": record["path"],
             "status": record["status"],
         }
-        if install_name not in referenced_install_names:
-            report["status"] = "dependency_install_name_not_referenced"
-            reports.append(report)
-            continue
         parsed = record.get("parsed")
         if not isinstance(parsed, MachOFile):
             if record.get("error") is not None:
                 report["error"] = record["error"]
-            reports.append(report)
+            reports_by_name[install_name] = report
             continue
 
         matches = [
@@ -120,8 +138,20 @@ def _select_dependency_slices(
             selected[install_name] = dependency_image
             report["status"] = "dependency_image_selected"
             report["selected_slice_index"] = slice_index
-        reports.append(report)
+            # Follow only load-command install names from a selected image.
+            pending.extend(dependency_image.dylibs)
+        reports_by_name[install_name] = report
 
+    for install_name in dependency_records:
+        if install_name not in reachable:
+            record = dependency_records[install_name]
+            reports_by_name[install_name] = {
+                "install_name": install_name,
+                "path": record["path"],
+                "status": "dependency_install_name_not_referenced",
+            }
+
+    reports = [reports_by_name[name] for name in reports_by_name]
     return selected, reports
 
 
@@ -232,7 +262,9 @@ def analyze_chained_fixup_file(
         "limitations": [
             "Only the root file and dependency files explicitly supplied by the caller are opened.",
             "Embedded dependency paths are never searched or followed implicitly.",
+            "Explicit dependencies are followed only through exact install names in the root image and selected dependency load commands.",
             "A dependency image is selected only when exactly one slice matches CPU type and subtype.",
+            "Dependencies not supplied by the caller remain unresolved, including transitive re-export providers.",
             "Unprovided, unreadable, architecture-mismatched, or ambiguous dependencies remain unresolved.",
             "Static export metadata resolution does not calculate live symbol addresses or apply pointer fixups.",
             "A successful static report does not establish dyld, Objective-C, Swift, AppKit, or Xcode runtime compatibility.",
