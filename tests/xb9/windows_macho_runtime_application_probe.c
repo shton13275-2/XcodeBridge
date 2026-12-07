@@ -1,0 +1,326 @@
+#include "macho_runtime_application.h"
+
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#define MACH_HEADER_SIZE 32u
+#define ROOT_FILE_SIZE 0x2000u
+#define DYLIB_FILE_SIZE 0x3000u
+#define LC_SEGMENT_64 UINT32_C(0x19)
+#define LC_MAIN UINT32_C(0x80000028)
+#define LC_LOAD_DYLIB UINT32_C(0x0000000C)
+#define LC_ID_DYLIB UINT32_C(0x0000000D)
+#define LC_RPATH UINT32_C(0x8000001C)
+#define MH_EXECUTE UINT32_C(2)
+#define MH_DYLIB UINT32_C(6)
+#define CPU_X86_64 UINT32_C(0x01000007)
+#define ROOT_VM UINT64_C(0x300000000)
+#define DYLIB_VM UINT64_C(0x400000000)
+#define PROVIDER_NAME "@rpath/libRootProvider.dylib"
+#define PROVIDER_RPATH "@executable_path/../Frameworks"
+
+static xb_macho_runtime_discovery_result g_discovery;
+static xb_macho_runtime_application_result g_application;
+static xb_macho_runtime_application_result g_unchanged;
+
+static void put32(uint8_t *bytes, size_t offset, uint32_t value) {
+    bytes[offset] = (uint8_t)value;
+    bytes[offset + 1u] = (uint8_t)(value >> 8u);
+    bytes[offset + 2u] = (uint8_t)(value >> 16u);
+    bytes[offset + 3u] = (uint8_t)(value >> 24u);
+}
+
+static void put64(uint8_t *bytes, size_t offset, uint64_t value) {
+    put32(bytes, offset, (uint32_t)value);
+    put32(bytes, offset + 4u, (uint32_t)(value >> 32u));
+}
+
+static size_t add_segment(
+    uint8_t *bytes,
+    size_t cursor,
+    const char *name,
+    uint64_t vm_address,
+    uint64_t vm_size,
+    uint64_t file_offset,
+    uint64_t file_size,
+    int32_t protection) {
+    size_t i;
+    put32(bytes, cursor, LC_SEGMENT_64);
+    put32(bytes, cursor + 4u, 72u);
+    for (i = 0u; i < strlen(name) && i < 16u; ++i)
+        bytes[cursor + 8u + i] = (uint8_t)name[i];
+    put64(bytes, cursor + 24u, vm_address);
+    put64(bytes, cursor + 32u, vm_size);
+    put64(bytes, cursor + 40u, file_offset);
+    put64(bytes, cursor + 48u, file_size);
+    put32(bytes, cursor + 56u, (uint32_t)protection);
+    put32(bytes, cursor + 60u, (uint32_t)protection);
+    put32(bytes, cursor + 64u, 0u);
+    put32(bytes, cursor + 68u, 0u);
+    return cursor + 72u;
+}
+
+static size_t add_dylib_command(
+    uint8_t *bytes, size_t cursor, uint32_t command, const char *name) {
+    size_t name_size = strlen(name) + 1u;
+    size_t command_size = (24u + name_size + 3u) & ~(size_t)3u;
+    put32(bytes, cursor, command);
+    put32(bytes, cursor + 4u, (uint32_t)command_size);
+    put32(bytes, cursor + 8u, 24u);
+    put32(bytes, cursor + 12u, 1u);
+    put32(bytes, cursor + 16u, UINT32_C(0x00010000));
+    put32(bytes, cursor + 20u, UINT32_C(0x00010000));
+    memcpy(bytes + cursor + 24u, name, name_size);
+    return cursor + command_size;
+}
+
+static size_t add_rpath(uint8_t *bytes, size_t cursor, const char *path) {
+    size_t path_size = strlen(path) + 1u;
+    size_t command_size = (12u + path_size + 3u) & ~(size_t)3u;
+    put32(bytes, cursor, LC_RPATH);
+    put32(bytes, cursor + 4u, (uint32_t)command_size);
+    put32(bytes, cursor + 8u, 12u);
+    memcpy(bytes + cursor + 12u, path, path_size);
+    return cursor + command_size;
+}
+
+static size_t build_root(
+    uint8_t *bytes, const char *dependency_name, uint64_t entry_offset) {
+    size_t cursor = MACH_HEADER_SIZE;
+    size_t command_count = 4u;
+
+    memset(bytes, 0, ROOT_FILE_SIZE);
+    cursor = add_segment(
+        bytes, cursor, "__TEXT", ROOT_VM, ROOT_FILE_SIZE,
+        0u, ROOT_FILE_SIZE, 5);
+    put32(bytes, cursor, LC_MAIN);
+    put32(bytes, cursor + 4u, 24u);
+    put64(bytes, cursor + 8u, entry_offset);
+    put64(bytes, cursor + 16u, 0u);
+    cursor += 24u;
+    cursor = add_dylib_command(
+        bytes, cursor, LC_LOAD_DYLIB, dependency_name);
+    cursor = add_rpath(bytes, cursor, PROVIDER_RPATH);
+
+    put32(bytes, 0u, UINT32_C(0xFEEDFACF));
+    put32(bytes, 4u, CPU_X86_64);
+    put32(bytes, 8u, 3u);
+    put32(bytes, 12u, MH_EXECUTE);
+    put32(bytes, 16u, (uint32_t)command_count);
+    put32(bytes, 20u, (uint32_t)(cursor - MACH_HEADER_SIZE));
+
+    /* Controlled entry: mov eax, 42; ret. */
+    bytes[0x1000u] = 0xB8u;
+    bytes[0x1001u] = 42u;
+    bytes[0x1002u] = 0u;
+    bytes[0x1003u] = 0u;
+    bytes[0x1004u] = 0u;
+    bytes[0x1005u] = 0xC3u;
+    return ROOT_FILE_SIZE;
+}
+
+static size_t build_provider(uint8_t *bytes) {
+    size_t cursor = MACH_HEADER_SIZE;
+
+    memset(bytes, 0, DYLIB_FILE_SIZE);
+    cursor = add_segment(
+        bytes, cursor, "__TEXT", DYLIB_VM, UINT64_C(0x1000),
+        0u, UINT64_C(0x1000), 5);
+    cursor = add_segment(
+        bytes, cursor, "__DATA", DYLIB_VM + UINT64_C(0x1000),
+        UINT64_C(0x1000), UINT64_C(0x1000), UINT64_C(0x1000), 3);
+    cursor = add_segment(
+        bytes, cursor, "__LINKEDIT", DYLIB_VM + UINT64_C(0x2000),
+        UINT64_C(0x1000), UINT64_C(0x2000), UINT64_C(0x1000), 1);
+    cursor = add_dylib_command(
+        bytes, cursor, LC_ID_DYLIB, PROVIDER_NAME);
+
+    put32(bytes, 0u, UINT32_C(0xFEEDFACF));
+    put32(bytes, 4u, CPU_X86_64);
+    put32(bytes, 8u, 3u);
+    put32(bytes, 12u, MH_DYLIB);
+    put32(bytes, 16u, 4u);
+    put32(bytes, 20u, (uint32_t)(cursor - MACH_HEADER_SIZE));
+    bytes[0x400u] = 0xCCu;
+    return DYLIB_FILE_SIZE;
+}
+
+static int append_host_path(
+    char *output, size_t capacity, const char *root, const char *suffix) {
+    return strcpy_s(output, capacity, root) == 0 &&
+           strcat_s(output, capacity, "\\") == 0 &&
+           strcat_s(output, capacity, suffix) == 0;
+}
+
+static int write_bytes(const char *path, const uint8_t *bytes, size_t size) {
+    FILE *file = NULL;
+    if (fopen_s(&file, path, "wb") != 0 || file == NULL) return 0;
+    if (fwrite(bytes, 1u, size, file) != size) {
+        (void)fclose(file);
+        return 0;
+    }
+    return fclose(file) == 0;
+}
+
+static int write_root(
+    const char *path, const char *dependency_name, uint64_t entry_offset) {
+    uint8_t bytes[ROOT_FILE_SIZE];
+    return write_bytes(
+        path, bytes, build_root(bytes, dependency_name, entry_offset));
+}
+
+static int write_provider(const char *path) {
+    uint8_t bytes[DYLIB_FILE_SIZE];
+    return write_bytes(path, bytes, build_provider(bytes));
+}
+
+static void initialize_options(
+    xb_macho_runtime_discovery_options *options,
+    xb_macho_path_mapping *mapping,
+    const char *root_host_path,
+    const char *host_root) {
+    mapping->macho_prefix = "/MacRoot";
+    mapping->host_prefix = host_root;
+    memset(options, 0, sizeof(*options));
+    options->root_macho_path = "/MacRoot/Contents/MacOS/App";
+    options->root_host_path = root_host_path;
+    options->executable_macho_path = options->root_macho_path;
+    options->requested_cpu_type = XB_MACHO_CPU_TYPE_X86_64;
+    options->path_mappings = mapping;
+    options->path_mapping_count = 1u;
+}
+
+static int build_discovery(
+    const char *root_path, const char *provider_path, const char *host_root) {
+    xb_macho_runtime_discovery_options options;
+    xb_macho_path_mapping mapping;
+    xb_macho_runtime_discovery_diagnostic diagnostic;
+
+    if (!write_root(root_path, PROVIDER_NAME, UINT64_C(0x1000)) ||
+        !write_provider(provider_path))
+        return 0;
+    initialize_options(&options, &mapping, root_path, host_root);
+    if (xb_macho_discover_runtime_dependencies(
+            &options, &g_discovery, &diagnostic) !=
+        XB_MACHO_RUNTIME_DISCOVERY_OK)
+        return 0;
+    return g_discovery.image_count == 2u &&
+           g_discovery.edge_count == 1u &&
+           g_discovery.order_count == 2u &&
+           g_discovery.images[0].is_root != 0u &&
+           g_discovery.images[0].dependency_count == 1u &&
+           g_discovery.images[0].dependencies[0].state ==
+               XB_MACHO_RUNTIME_DEPENDENCY_RESOLVED &&
+           g_discovery.images[0].dependencies[0].resolved_image_index == 1u;
+}
+
+static int test_root_metadata_revalidation(
+    const char *root_path, const char *provider_path) {
+    xb_macho_runtime_application_result untouched;
+    xb_macho_runtime_application_diagnostic diagnostic;
+    xb_macho_runtime_application_status status;
+
+    memset(&untouched, 0, sizeof(untouched));
+    g_unchanged = untouched;
+    if (!write_root(root_path, "@rpath/libDifferentProvider.dylib",
+                    UINT64_C(0x1000)))
+        return 0;
+    status = xb_macho_map_discovered_application(
+        &g_discovery, &untouched, &diagnostic);
+    return status == XB_MACHO_RUNTIME_APPLICATION_ROOT_METADATA_MISMATCH &&
+           diagnostic.status == status &&
+           memcmp(&untouched, &g_unchanged, sizeof(untouched)) == 0 &&
+           write_provider(provider_path);
+}
+
+static int test_root_entry_range_rejected(
+    const char *root_path, const char *provider_path) {
+    xb_macho_runtime_application_result untouched;
+    xb_macho_runtime_application_diagnostic diagnostic;
+    xb_macho_runtime_application_status status;
+
+    memset(&untouched, 0, sizeof(untouched));
+    g_unchanged = untouched;
+    if (!write_root(root_path, PROVIDER_NAME, UINT64_C(0x3000)))
+        return 0;
+    status = xb_macho_map_discovered_application(
+        &g_discovery, &untouched, &diagnostic);
+    return status == XB_MACHO_RUNTIME_APPLICATION_ROOT_MAPPER_REJECTED &&
+           diagnostic.root_loader_status == XB_MACHO_UNSUPPORTED_IMAGE &&
+           memcmp(&untouched, &g_unchanged, sizeof(untouched)) == 0 &&
+           write_provider(provider_path);
+}
+
+static int test_application_mapping_and_entry(
+    const char *root_path, const char *provider_path) {
+    xb_macho_runtime_application_diagnostic diagnostic;
+    xb_macho_runtime_application_status status;
+    uint8_t *entry_bytes;
+    uint64_t entry_offset;
+    union {
+        uintptr_t address;
+        int (__cdecl *function)(void);
+    } entry;
+
+    if (!write_root(root_path, PROVIDER_NAME, UINT64_C(0x1000)) ||
+        !write_provider(provider_path))
+        return 0;
+
+    memset(&g_application, 0, sizeof(g_application));
+    status = xb_macho_map_discovered_application(
+        &g_discovery, &g_application, &diagnostic);
+    if (status != XB_MACHO_RUNTIME_APPLICATION_OK ||
+        diagnostic.status != XB_MACHO_RUNTIME_APPLICATION_OK ||
+        g_application.root_image.allocation == NULL ||
+        g_application.root_image.entry_address == 0u ||
+        g_application.dylibs.image_count != 1u ||
+        g_application.dylibs.transaction.status != XB_MACHO_RUNTIME_OK ||
+        g_application.dylibs.transaction.mapped_count != 1u ||
+        g_application.dylibs.transaction.bound_count != 1u ||
+        g_application.dylibs.images[0].runtime_image.mapped_image.allocation ==
+            NULL ||
+        g_application.dylibs.transaction.images[0].image_handle !=
+            &g_application.dylibs.images[0].runtime_image.mapped_image)
+        return 0;
+
+    entry_bytes = (uint8_t *)g_application.root_image.entry_address;
+    if (entry_bytes[0] != 0xB8u || entry_bytes[1] != 42u ||
+        entry_bytes[5] != 0xC3u)
+        return 0;
+
+    entry_offset = (uint64_t)(
+        (uintptr_t)g_application.root_image.entry_address -
+        (uintptr_t)g_application.root_image.allocation);
+    if (entry_offset != UINT64_C(0x1000)) return 0;
+
+    /* Execute only the controlled zero-argument fixture entry after deps BOUND. */
+    entry.address = g_application.root_image.entry_address;
+    if (entry.function() != 42) return 0;
+
+    return xb_macho_release_discovered_application(&g_application) &&
+           g_application.root_image.allocation == NULL &&
+           g_application.dylibs.image_count == 0u;
+}
+
+int main(int argc, char **argv) {
+    char root_path[XB_MACHO_RUNTIME_DISCOVERY_PATH_CAPACITY];
+    char provider_path[XB_MACHO_RUNTIME_DISCOVERY_PATH_CAPACITY];
+
+    if (argc != 2) return 10;
+    if (!append_host_path(
+            root_path, sizeof(root_path), argv[1],
+            "Contents\\MacOS\\App") ||
+        !append_host_path(
+            provider_path, sizeof(provider_path), argv[1],
+            "Contents\\Frameworks\\libRootProvider.dylib"))
+        return 11;
+
+    if (!build_discovery(root_path, provider_path, argv[1])) return 12;
+    if (!test_root_metadata_revalidation(root_path, provider_path)) return 1;
+    if (!test_root_entry_range_rejected(root_path, provider_path)) return 2;
+    if (!test_application_mapping_and_entry(root_path, provider_path)) return 3;
+
+    puts("XB9_70_ROOT_EXECUTABLE_DEPENDENCY_TRANSACTION_OK");
+    return 0;
+}

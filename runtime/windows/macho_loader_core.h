@@ -47,7 +47,9 @@ typedef struct xb_macho_loaded_image {
 
 /*
  * Parse, validate, map, rebase, and protect a bounded synthetic Mach-O image.
- * Supported commands: LC_SEGMENT_64, LC_MAIN, and optional LC_DYLD_INFO_ONLY.
+ * Supported commands: LC_SEGMENT_64, LC_MAIN, bounded dylib load commands,
+ * LC_RPATH, and optional LC_DYLD_INFO_ONLY. Dylib load commands and LC_RPATH
+ * are metadata-only; this loader does not resolve the root's imports.
  * Supported fixups: classic REBASE_TYPE_POINTER with bounded SET_TYPE,
  * SET_SEGMENT_AND_OFFSET_ULEB, DO_REBASE_IMM_TIMES, DO_REBASE_ULEB_TIMES,
  * and DONE opcodes. Imports, dylibs, binds, chained fixups, and initializers
@@ -61,7 +63,14 @@ xb_macho_status xb_macho_load_image(
     size_t file_size,
     xb_macho_loaded_image *out_image);
 
-/* Release a successfully loaded image. Safe to call on a zeroed structure. */
+/*
+ * Release a successfully loaded image. Returns nonzero when the mapping is
+ * released (or the image was already empty); preserves state on VirtualFree
+ * failure so callers can retry cleanup.
+ */
+int xb_macho_release_image(xb_macho_loaded_image *image);
+
+/* Compatibility wrapper; use xb_macho_release_image when cleanup must be observed. */
 void xb_macho_unload_image(xb_macho_loaded_image *image);
 
 /* Translate a preferred guest VM address into the current Windows mapping. */
