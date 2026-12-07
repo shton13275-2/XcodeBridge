@@ -186,29 +186,20 @@ static xb_chained_fixups_status xb_validate_imports(
     size_t dependency_count,
     uint64_t *out_import_end) {
     size_t record_size;
-    uint64_t import_bytes;
-    uint64_t import_end;
+    uint64_t import_bytes, import_end;
     uint32_t i;
 
+    if (payload == NULL || out_import_end == NULL)
+        return XB_CHAINED_FIXUPS_INVALID_ARGUMENT;
+    *out_import_end = 0u;
     if (imports_count > XB_CHAINED_FIXUPS_MAX_IMPORTS)
         return XB_CHAINED_FIXUPS_CAPACITY_EXCEEDED;
 
-    switch (imports_format) {
-    case XB_DYLD_CHAINED_IMPORT:
-        record_size = 4u;
-        break;
-    case XB_DYLD_CHAINED_IMPORT_ADDEND:
-        record_size = 8u;
-        break;
-    case XB_DYLD_CHAINED_IMPORT_ADDEND64:
-        record_size = 16u;
-        break;
-    default:
+    record_size = xb_import_record_size(imports_format);
+    if (record_size == 0u)
         return XB_CHAINED_FIXUPS_UNSUPPORTED;
-    }
 
     if (imports_count == 0u) {
-        *out_import_end = 0u;
         if (symbols_offset != 0u &&
             (symbols_offset < 28u || symbols_offset > payload_size))
             return XB_CHAINED_FIXUPS_MALFORMED;
@@ -223,18 +214,21 @@ static xb_chained_fixups_status xb_validate_imports(
     if (!xb_range(payload_size, imports_offset, import_bytes))
         return XB_CHAINED_FIXUPS_MALFORMED;
     import_end = (uint64_t)imports_offset + import_bytes;
-    if (symbols_offset < import_end)
+    if ((uint64_t)symbols_offset < import_end)
         return XB_CHAINED_FIXUPS_MALFORMED;
 
     for (i = 0u; i < imports_count; ++i) {
-        const uint8_t *record =
-                for (i = 0u; i < imports_count; ++i) {
         xb_chained_import_info info;
         xb_chained_fixups_status status = xb_decode_import(
             payload, payload_size, imports_offset, imports_count,
             imports_format, symbols_offset, dependency_count, i, &info);
         if (status != XB_CHAINED_FIXUPS_OK) return status;
     }
+
+    *out_import_end = import_end;
+    return XB_CHAINED_FIXUPS_OK;
+}
+
 static xb_chained_fixups_status xb_scan_chain_page(
     const uint8_t *file_bytes,
     size_t file_size,
