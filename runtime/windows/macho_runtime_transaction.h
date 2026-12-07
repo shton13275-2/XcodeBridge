@@ -43,12 +43,26 @@ typedef struct xb_macho_runtime_image_spec {
     void *user_context;
 } xb_macho_runtime_image_spec;
 
+typedef enum xb_macho_runtime_map_outcome {
+    /* Mapping failed and the callback owns no resource. */
+    XB_MACHO_RUNTIME_MAP_NO_RESOURCE = 0,
+    /* Mapping completed; a non-null handle transfers to the coordinator. */
+    XB_MACHO_RUNTIME_MAP_COMPLETE = 1,
+    /* Mapping failed after acquiring a resource; return its handle for rollback. */
+    XB_MACHO_RUNTIME_MAP_PARTIAL = 2
+} xb_macho_runtime_map_outcome;
+
 /*
  * Callback contract:
- * - A nonzero return means the operation completed successfully.
  * - validate must be read-only and must not acquire guest-image resources.
- * - map transfers one opaque mapping handle to the coordinator on success.
- *   If map returns zero, it must clean up any partial resources it created.
+ * - map returns one of xb_macho_runtime_map_outcome values.
+ *   COMPLETE requires a non-null handle and transfers full mapping ownership.
+ *   PARTIAL requires a non-null handle and transfers ownership of resources
+ *   acquired before mapping failed; the coordinator immediately rolls this
+ *   handle back together with prior complete mappings.
+ *   NO_RESOURCE requires a null handle and indicates no resource to release.
+ *   Any non-null handle returned with a non-COMPLETE outcome is conservatively
+ *   treated as a partial resource and passed to unmap.
  * - bind may modify only the mapping represented by image_handle. A bind
  *   failure causes all successfully mapped images to be passed to unmap.
  * - unmap must release the mapping represented by image_handle and return
@@ -83,7 +97,7 @@ typedef struct xb_macho_runtime_image_result {
     uint8_t mapped;
     uint8_t bound;
     uint8_t rolled_back;
-    uint8_t reserved;
+    uint8_t partially_mapped;
 } xb_macho_runtime_image_result;
 
 typedef struct xb_macho_runtime_result {
@@ -97,6 +111,7 @@ typedef struct xb_macho_runtime_result {
     uint32_t dependency_order[XB_MACHO_RUNTIME_MAX_IMAGES];
     size_t validated_count;
     size_t mapped_count;
+    size_t partial_map_count;
     size_t bound_count;
     size_t rollback_count;
     size_t rollback_failure_count;
@@ -109,16 +124,21 @@ typedef struct xb_macho_runtime_result {
  *
  * 1. Validate input names/edges and plan dependency-first order.
  * 2. Validate every image before the first map callback.
- * 3. Map all images in dependency-first order.
- * 4. Bind all images in dependency-first order.
- * 5. On map/bind failure, unmap every successfully mapped image in reverse
- *    map order. Rollback continues even if an individual unmap fails.
+ * 3. Map all images in dependency-first order. A failed map may return a
+ *    partial handle, which is tracked and rolled back with prior mappings.
+ * 4. Bind all completely mapped images in dependency-first order.
+ * 5. On map/bind failure, unmap all owned resources in reverse acquisition
+ *    order. Rollback continues even if an individual unmap fails.
  *
  * The function intentionally stops at BOUND. It never calls an entry point,
  * image initializer, Objective-C +load method, or language runtime hook.
  * The caller must serialize access and must not mutate specs/edges in a
  * callback. result is zeroed before validation; on rollback failure, mapped
  * handles that could not be released remain available in result.images[].
+ * mapped_count counts complete maps; partial_map_count counts failed map
+ * callbacks that returned an owned handle. images[].mapped means the
+ * coordinator still owns a resource handle, and partially_mapped distinguishes
+ * a handle returned by an incomplete map operation.
  */
 xb_macho_runtime_status xb_macho_run_load_transaction(
     const xb_macho_runtime_image_spec *images,
