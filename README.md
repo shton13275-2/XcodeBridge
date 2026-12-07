@@ -223,3 +223,11 @@ No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/
 - The inventory rejects missing dependencies, duplicate image IDs, repeated dependency names, and dependency cycles. Results are staged and leave the caller's prior inventory unchanged on failure; diagnostics preserve the underlying reader, dependency, or graph status.
 - Windows MSVC /W4 /WX fixtures write synthetic Mach-O load-command files to disk and exercise the complete file-reader-to-inventory path, including a three-image order, runpath retention, missing/duplicate/cycle failures, and ARM64 slice selection.
 - These are synthetic on-disk command-table fixtures, not authentic Apple framework binaries. This stage does not recursively discover bundle contents, resolve @rpath candidates to files, map these file records through the runtime adapter, apply fixups, resolve symbols, run initializers, or establish Xcode-on-Windows compatibility. See docs/architecture/xb9-61-real-macho-runtime-inventory.md.
+
+## XB9-62: Recursive Mach-O dependency file discovery
+
+- Added a bounded closure-discovery API that reads one explicit root image and recursively scans newly discovered dependencies using the existing Mach-O file reader, ordered LC_RPATH candidate planner, POSIX-to-Windows namespace translator, and host file probe.
+- Dependency paths are normalized before translation. Dot segments are collapsed; paths escaping the POSIX root are rejected before probing. Candidate search order is retained, and probe errors are not treated as missing files.
+- Required load/re-export/upward dependencies must resolve. Missing weak dependencies are recorded as optional; lazy-load dependencies are retained as deferred. The graph planner validates image identities, cycles, and dependency-first order.
+- Windows MSVC /W4 /WX fixtures exercise a three-image transitive closure, @executable_path and @loader_path expansion, weak/lazy handling, missing required dependency rejection, cycle rejection, and path traversal rejection.
+- These remain synthetic on-disk load-command fixtures. This stage discovers files but does not map dependency-bearing framework images, apply dyld fixups, resolve symbols, initialize Apple runtimes, or establish Xcode-on-Windows compatibility. See docs/architecture/xb9-62-recursive-macho-dependency-discovery.md.

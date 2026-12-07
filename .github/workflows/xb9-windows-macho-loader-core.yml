@@ -39,9 +39,12 @@ on:
       - "runtime/windows/macho_file_reader.h"
       - "runtime/windows/macho_runtime_file_inventory.c"
       - "runtime/windows/macho_runtime_file_inventory.h"
+      - "runtime/windows/macho_runtime_dependency_discovery.c"
+      - "runtime/windows/macho_runtime_dependency_discovery.h"
       - "tests/xb9/windows_macho_dylib_image_mapper_probe.c"
       - "tests/xb9/windows_macho_dylib_runtime_adapter_probe.c"
       - "tests/xb9/windows_macho_runtime_file_inventory_probe.c"
+      - "tests/xb9/windows_macho_runtime_dependency_discovery_probe.c"
       - "tests/xb9/windows_macho_runtime_transaction_probe.c"
       - "tests/xb9/windows_macho_image_lifecycle_probe.c"
       - "tests/xb9/windows_macho_dependency_inventory_probe.c"
@@ -209,6 +212,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Runtime file inventory compilation failed: $LASTEXITCODE" }
           & $exe (Join-Path $out "runtime-inventory-app.macho") (Join-Path $out "runtime-inventory-widget.macho") (Join-Path $out "runtime-inventory-core.macho") (Join-Path $out "runtime-inventory-arm64.macho")
           if ($LASTEXITCODE -ne 0) { throw "Runtime file inventory fixtures failed: $LASTEXITCODE" }
+      - name: Compile and execute recursive real Mach-O dependency discovery fixtures
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/windows-macho-loader-core"
+          $macRoot = Join-Path $out "MacRoot"
+          New-Item -ItemType Directory -Force -Path (Join-Path $macRoot "Contents/MacOS") | Out-Null
+          New-Item -ItemType Directory -Force -Path (Join-Path $macRoot "Contents/Frameworks") | Out-Null
+          $exe = Join-Path $out "windows_macho_runtime_dependency_discovery_probe.exe"
+          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_dylib_metadata.c runtime/windows/macho_file_reader.c runtime/windows/macho_dylib_path_resolver.c runtime/windows/macho_dylib_file_resolver.c runtime/windows/macho_path_namespace.c runtime/windows/macho_dependency_graph.c runtime/windows/macho_runtime_dependency_discovery.c tests/xb9/windows_macho_runtime_dependency_discovery_probe.c "/Fe:$exe"
+          if ($LASTEXITCODE -ne 0) { throw "Recursive dependency discovery compilation failed: $LASTEXITCODE" }
+          & $exe $macRoot
+          if ($LASTEXITCODE -ne 0) { throw "Recursive dependency discovery fixtures failed: $LASTEXITCODE" }
       - name: Compile and execute dependency-ordered runtime transaction fixtures
         shell: pwsh
         run: |
