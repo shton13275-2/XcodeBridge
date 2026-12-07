@@ -4,12 +4,15 @@
 #include <limits.h>
 #include <string.h>
 
+#include "macho_export_trie.h"
+
 #define XB_MH_MAGIC_64 UINT32_C(0xFEEDFACF)
 #define XB_MH_DYLIB UINT32_C(6)
 #define XB_CPU_TYPE_X86_64 INT32_C(0x01000007)
 #define XB_LC_SYMTAB UINT32_C(0x02)
 #define XB_LC_DYLD_INFO UINT32_C(0x22)
 #define XB_LC_DYLD_INFO_ONLY UINT32_C(0x80000022)
+#define XB_LC_DYLD_EXPORTS_TRIE UINT32_C(0x80000033)
 #define XB_LC_SEGMENT_64 UINT32_C(0x19)
 #define XB_LC_ID_DYLIB UINT32_C(0x0D)
 #define XB_LC_LOAD_DYLIB UINT32_C(0x0000000C)
@@ -75,6 +78,9 @@ typedef struct xb_dylib_parse_state {
     int has_text;
     int has_symtab;
     int has_dyld_info;
+    int has_export_trie;
+    uint32_t export_trie_offset;
+    uint32_t export_trie_size;
 } xb_dylib_parse_state;
 
 static int xb_range(size_t total, uint64_t offset, uint64_t length) {
@@ -192,9 +198,10 @@ static int xb_parse_dyld_info_command(
     const uint8_t *bytes,
     size_t command_offset,
     const xb_load_command *command,
-    size_t file_size) {
+    size_t file_size,
+    xb_dylib_parse_state *state) {
     uint32_t rebase_size, bind_offset, bind_size;
-    uint32_t weak_bind_size, lazy_bind_size, export_size;
+    uint32_t weak_bind_size, lazy_bind_size, export_offset, export_size;
     if (command->command_size != 48u ||
         !xb_range(file_size, command_offset, command->command_size))
         return 0;
@@ -218,14 +225,59 @@ static int xb_parse_dyld_info_command(
         ((uint32_t)bytes[command_offset + 37u] << 8u) |
         ((uint32_t)bytes[command_offset + 38u] << 16u) |
         ((uint32_t)bytes[command_offset + 39u] << 24u);
+    export_offset = (uint32_t)bytes[command_offset + 40u] |
+        ((uint32_t)bytes[command_offset + 41u] << 8u) |
+        ((uint32_t)bytes[command_offset + 42u] << 16u) |
+        ((uint32_t)bytes[command_offset + 43u] << 24u);
     export_size = (uint32_t)bytes[command_offset + 44u] |
         ((uint32_t)bytes[command_offset + 45u] << 8u) |
         ((uint32_t)bytes[command_offset + 46u] << 16u) |
         ((uint32_t)bytes[command_offset + 47u] << 24u);
-    return rebase_size == 0u && weak_bind_size == 0u &&
-           lazy_bind_size == 0u && export_size == 0u &&
-           bind_size <= XB_MACHO_BIND_STREAM_LIMIT &&
-           xb_range(file_size, bind_offset, bind_size);
+    if (rebase_size != 0u || weak_bind_size != 0u ||
+        lazy_bind_size != 0u ||
+        bind_size > XB_MACHO_BIND_STREAM_LIMIT ||
+        !xb_range(file_size, bind_offset, bind_size))
+        return 0;
+    if (export_size != 0u) {
+        if (state == NULL || state->has_export_trie ||
+            export_size > XB_EXPORT_TRIE_MAX_BYTES ||
+            export_offset == 0u ||
+            !xb_range(file_size, export_offset, export_size))
+            return 0;
+        state->has_export_trie = 1;
+        state->export_trie_offset = export_offset;
+        state->export_trie_size = export_size;
+    }
+    return 1;
+}
+
+static int xb_parse_exports_trie_command(
+    const uint8_t *bytes,
+    size_t command_offset,
+    const xb_load_command *command,
+    size_t file_size,
+    xb_dylib_parse_state *state) {
+    uint32_t data_offset, data_size;
+    if (state == NULL || state->has_export_trie ||
+        command->command_size != 16u ||
+        !xb_range(file_size, command_offset, command->command_size))
+        return 0;
+    data_offset = (uint32_t)bytes[command_offset + 8u] |
+        ((uint32_t)bytes[command_offset + 9u] << 8u) |
+        ((uint32_t)bytes[command_offset + 10u] << 16u) |
+        ((uint32_t)bytes[command_offset + 11u] << 24u);
+    data_size = (uint32_t)bytes[command_offset + 12u] |
+        ((uint32_t)bytes[command_offset + 13u] << 8u) |
+        ((uint32_t)bytes[command_offset + 14u] << 16u) |
+        ((uint32_t)bytes[command_offset + 15u] << 24u);
+    if (data_size == 0u || data_size > XB_EXPORT_TRIE_MAX_BYTES ||
+        data_offset == 0u ||
+        !xb_range(file_size, data_offset, data_size))
+        return 0;
+    state->has_export_trie = 1;
+    state->export_trie_offset = data_offset;
+    state->export_trie_size = data_size;
+    return 1;
 }
 
 static int xb_is_dependency_command(uint32_t command) {
@@ -349,9 +401,14 @@ static int xb_parse_dylib(const uint8_t *bytes, size_t size,
         } else if (command.command == XB_LC_DYLD_INFO ||
                    command.command == XB_LC_DYLD_INFO_ONLY) {
             if (state->has_dyld_info ||
-                !xb_parse_dyld_info_command(bytes, cursor, &command, size))
+                !xb_parse_dyld_info_command(
+                    bytes, cursor, &command, size, state))
                 return 0;
             state->has_dyld_info = 1;
+        } else if (command.command == XB_LC_DYLD_EXPORTS_TRIE) {
+            if (!xb_parse_exports_trie_command(
+                    bytes, cursor, &command, size, state))
+                return 0;
         } else {
             /* Unsupported metadata and unknown load commands fail closed. */
             return 0;
@@ -361,6 +418,9 @@ static int xb_parse_dylib(const uint8_t *bytes, size_t size,
 
     if (cursor != command_end || state->segment_count == 0u ||
         !state->has_install_name || !state->has_text)
+        return 0;
+    if (state->has_export_trie &&
+        state->export_trie_offset < command_end)
         return 0;
 
     state->minimum_vm = UINT64_MAX;

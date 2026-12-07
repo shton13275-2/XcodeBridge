@@ -7,10 +7,10 @@
  * The mapper is for controlled fixtures and compatibility research only.
  * It does not bind imports, apply rebases/chained fixups, run initializers,
  * or invoke code from the mapped image. It accepts bounded dependency and
- * LC_RPATH metadata plus LC_SYMTAB and LC_DYLD_INFO[_ONLY] only when the latter
- * carries the regular classic bind stream alone. Rebase, weak/lazy bind,
- * export-trie, chained-fixup, and initializer operations remain unsupported.
- * Do not use it with untrusted files.
+ * LC_RPATH metadata, LC_SYMTAB, a regular classic bind stream, and a bounded
+ * regular-export trie supplied by LC_DYLD_INFO[_ONLY] or
+ * LC_DYLD_EXPORTS_TRIE. Rebase, weak/lazy bind, chained-fixup, and initializer
+ * operations remain unsupported. Do not use it with untrusted files.
  */
 #include <stddef.h>
 #include <stdint.h>
@@ -77,8 +77,9 @@ typedef struct xb_macho_mapped_dylib {
  *
  * This function never reserves guest memory. Supported load commands are
  * LC_SEGMENT_64 (without sections), one LC_ID_DYLIB, recognized dylib
- * dependency declarations, and LC_RPATH. Dyld fixups, exports, symbols,
- * initializers, and unknown commands are rejected.
+ * dependency declarations, LC_RPATH, LC_SYMTAB, LC_DYLD_INFO[_ONLY] with
+ * only regular bind/export streams, and LC_DYLD_EXPORTS_TRIE. Rebase, weak/
+ * lazy bind, chained fixups, initializers, and unknown commands are rejected.
  */
 xb_macho_dylib_map_status xb_macho_validate_dylib_image(
     const uint8_t *file_bytes,
