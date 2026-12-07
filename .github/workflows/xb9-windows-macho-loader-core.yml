@@ -17,8 +17,11 @@ on:
       - "tests/xb9/windows_macho_fixture_symbol_resolver_probe.c"
       - "runtime/windows/macho_dependency_graph.c"
       - "runtime/windows/macho_image_lifecycle.c"
+      - "runtime/windows/macho_dependency_inventory.c"
+      - "runtime/windows/macho_dependency_inventory.h"
       - "runtime/windows/macho_image_lifecycle.h"
       - "tests/xb9/windows_macho_image_lifecycle_probe.c"
+      - "tests/xb9/windows_macho_dependency_inventory_probe.c"
       - "runtime/windows/macho_dependency_graph.h"
       - "tests/xb9/windows_macho_dependency_graph_probe.c"
       - "tests/xb9/windows_macho_dylib_metadata_probe.c"
@@ -120,6 +123,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Image lifecycle coordinator compilation failed: $LASTEXITCODE" }
           & $exe
           if ($LASTEXITCODE -ne 0) { throw "Image lifecycle coordinator fixtures failed: $LASTEXITCODE" }
+      - name: Compile and execute dependency inventory adapter fixtures
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/windows-macho-loader-core"
+          $exe = Join-Path $out "windows_macho_dependency_inventory_probe.exe"
+          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_dependency_inventory.c runtime/windows/macho_dependency_graph.c tests/xb9/windows_macho_dependency_inventory_probe.c "/Fe:$exe"
+          if ($LASTEXITCODE -ne 0) { throw "Dependency inventory adapter compilation failed: $LASTEXITCODE" }
+          & $exe
+          if ($LASTEXITCODE -ne 0) { throw "Dependency inventory adapter fixtures failed: $LASTEXITCODE" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
