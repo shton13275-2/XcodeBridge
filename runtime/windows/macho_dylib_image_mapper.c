@@ -121,6 +121,40 @@ static int xb_parse_install_name(
     return 1;
 }
 
+static int xb_parse_rpath(
+    const uint8_t *bytes,
+    size_t command_offset,
+    const xb_load_command *command,
+    size_t file_size) {
+    uint32_t path_offset;
+    size_t cursor, length = 0u;
+    if (command->command_size < 12u ||
+        !xb_range(file_size, command_offset, command->command_size))
+        return 0;
+    path_offset = (uint32_t)bytes[command_offset + 8u] |
+        ((uint32_t)bytes[command_offset + 9u] << 8u) |
+        ((uint32_t)bytes[command_offset + 10u] << 16u) |
+        ((uint32_t)bytes[command_offset + 11u] << 24u);
+    if (path_offset < 12u || path_offset >= command->command_size)
+        return 0;
+    cursor = path_offset;
+    while (cursor < command->command_size &&
+           bytes[command_offset + cursor] != 0u) {
+        ++cursor;
+        ++length;
+    }
+    return cursor < command->command_size && length > 0u &&
+           length < XB_MACHO_DYLIB_NAME_CAPACITY;
+}
+
+static int xb_is_dependency_command(uint32_t command) {
+    return command == XB_LC_LOAD_DYLIB ||
+           command == XB_LC_LOAD_WEAK_DYLIB ||
+           command == XB_LC_REEXPORT_DYLIB ||
+           command == XB_LC_LAZY_LOAD_DYLIB ||
+           command == XB_LC_LOAD_UPWARD_DYLIB;
+}
+
 static int xb_parse_dylib(const uint8_t *bytes, size_t size,
                           xb_dylib_parse_state *state) {
     xb_mach_header_64 header;
