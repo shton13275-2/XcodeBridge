@@ -68,6 +68,8 @@ static int xb_macho_dylib_runtime_validate(
     image = (xb_macho_dylib_runtime_image *)spec->user_context;
     if (image->file_bytes == NULL || image->file_size == 0u ||
         image->mapped_image.allocation != NULL ||
+        memchr(image->validated_plan.install_name, '\\0',
+               sizeof(image->validated_plan.install_name)) == NULL ||
         strcmp(spec->install_name, image->validated_plan.install_name) != 0)
         return 0;
 
