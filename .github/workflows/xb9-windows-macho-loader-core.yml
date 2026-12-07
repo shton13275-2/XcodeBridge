@@ -113,7 +113,7 @@ jobs:
         run: |
           $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/windows-macho-loader-core"
           $exe = Join-Path $out "windows_macho_loader_core_probe.exe"
-          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_loader_core.c runtime/windows/macho_bind_stream.c tests/xb9/windows_macho_loader_core_probe.c "/Fe:$exe"
+          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_loader_core.c runtime/windows/macho_bind_stream.c runtime/windows/macho_chained_fixups.c tests/xb9/windows_macho_loader_core_probe.c "/Fe:$exe"
           if ($LASTEXITCODE -ne 0) { throw "Loader core compilation failed: $LASTEXITCODE" }
       - name: Execute valid and malformed images
         shell: pwsh
