@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "macho_dependency_graph.h"
 #include "macho_dylib_file_resolver.h"
 #include "macho_file_reader.h"
 #include "macho_path_namespace.h"
