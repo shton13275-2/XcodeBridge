@@ -1,0 +1,49 @@
+name: XB9-75 Windows SysV and Win64 floating-point and aggregate ABI
+
+on:
+  pull_request:
+    paths:
+      - "tests/xb9/windows_sysv_win64_float_aggregate_probe.c"
+      - "docs/architecture/xb9-75-float-aggregate-abi.md"
+      - ".github/workflows/xb9-windows-sysv-win64-float-aggregate.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-float-aggregate-abi:
+    name: Exercise mixed floating-point and aggregate ABI transitions
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile executable and retain assembly evidence
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/sysv-win64-float-aggregate"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $clang = (Get-Command clang.exe -ErrorAction Stop).Source
+          & $clang --version
+          & $clang -target x86_64-pc-windows-msvc -std=c11 -O2 -Wall -Wextra -Werror tests/xb9/windows_sysv_win64_float_aggregate_probe.c -o (Join-Path $out "sysv_win64_float_aggregate_probe.exe")
+          if ($LASTEXITCODE -ne 0) { throw "Float/aggregate ABI probe compilation failed: $LASTEXITCODE" }
+          & $clang -target x86_64-pc-windows-msvc -std=c11 -O0 -S tests/xb9/windows_sysv_win64_float_aggregate_probe.c -o (Join-Path $out "sysv_win64_float_aggregate_probe.s")
+          if ($LASTEXITCODE -ne 0) { throw "Float/aggregate ABI assembly generation failed: $LASTEXITCODE" }
+      - name: Execute floating-point and structure-return fixture
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:GITHUB_WORKSPACE "build/xb9/sysv-win64-float-aggregate/sysv_win64_float_aggregate_probe.exe"
+          $output = & $exe
+          $exitCode = $LASTEXITCODE
+          $output | Tee-Object -FilePath (Join-Path (Split-Path $exe) "execution.txt")
+          if ($exitCode -ne 0) { throw "SysV/Win64 float and aggregate probe failed: $exitCode" }
+          if (-not ($output -match "XB9_75_SYSV_WIN64_FLOAT_AGGREGATE_OK")) { throw "Expected success marker was not emitted" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb9-sysv-win64-float-aggregate
+          path: build/xb9/sysv-win64-float-aggregate
+          if-no-files-found: warn
+          retention-days: 14
