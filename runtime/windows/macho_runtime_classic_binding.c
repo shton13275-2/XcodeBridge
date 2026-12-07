@@ -542,10 +542,11 @@ int xb_macho_bind_classic_runtime_image(
     if ((metadata.has_dyld_info == 0 &&
          runtime_image->validated_plan.rebase_stream_size != 0u) ||
         (metadata.has_dyld_info != 0 &&
-         (metadata.dyld_info.rebase_offset !=
-              runtime_image->validated_plan.rebase_stream_offset ||
-          metadata.dyld_info.rebase_size !=
-              runtime_image->validated_plan.rebase_stream_size)))
+         (metadata.dyld_info.rebase_size !=
+              runtime_image->validated_plan.rebase_stream_size ||
+          (metadata.dyld_info.rebase_size != 0u &&
+           metadata.dyld_info.rebase_offset !=
+              runtime_image->validated_plan.rebase_stream_offset))))
         return 0;
     if (!xb_macho_apply_classic_rebases(runtime_image)) return 0;
     if (!metadata.has_dyld_info || metadata.dyld_info.bind_size == 0u)
