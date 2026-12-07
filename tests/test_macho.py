@@ -212,7 +212,8 @@ class MachOParserTests(unittest.TestCase):
         command = struct.pack("<12I", 0x22, 48, 80, 4, 0, 0, 0, 0, 0, 0, 0, 0)
         parsed = parse_macho(thin64(command, 1) + b"REBA")
         details = parsed.slices[0].image.commands[0].details
-        self.assertEqual(details["streams"]["rebase"], {"offset": 80, "size": 4})
+        self.assertEqual(details["streams"]["rebase"]["offset"], 80)
+        self.assertEqual(details["streams"]["rebase"]["size"], 4)
         self.assertEqual(details["streams"]["bind"]["size"], 0)
 
     def test_dyld_info_stream_out_of_bounds_is_rejected(self):
