@@ -10,6 +10,8 @@
 #define LC_LOAD_DYLIB UINT32_C(0x0000000C)
 #define LC_ID_DYLIB UINT32_C(0x0000000D)
 #define LC_RPATH UINT32_C(0x8000001C)
+#define LC_SYMTAB UINT32_C(0x02)
+#define LC_DYLD_INFO_ONLY UINT32_C(0x80000022)
 #define LC_DYLD_CHAINED_FIXUPS UINT32_C(0x80000034)
 #define MH_EXECUTE UINT32_C(2)
 #define MH_DYLIB UINT32_C(6)
@@ -100,6 +102,29 @@ static size_t add_rpath(
     return cursor + command_size;
 }
 
+
+static size_t add_dyld_info(
+    uint8_t *bytes,
+    size_t cursor,
+    uint32_t bind_offset,
+    uint32_t bind_size) {
+    put32(bytes, cursor, LC_DYLD_INFO_ONLY);
+    put32(bytes, cursor + 4u, 48u);
+    put32(bytes, cursor + 16u, bind_offset);
+    put32(bytes, cursor + 20u, bind_size);
+    return cursor + 48u;
+}
+
+static size_t add_symtab(uint8_t *bytes, size_t cursor) {
+    put32(bytes, cursor, LC_SYMTAB);
+    put32(bytes, cursor + 4u, 24u);
+    put32(bytes, cursor + 8u, UINT32_C(0x2500));
+    put32(bytes, cursor + 12u, 1u);
+    put32(bytes, cursor + 16u, UINT32_C(0x2510));
+    put32(bytes, cursor + 20u, 13u);
+    return cursor + 24u;
+}
+
 static size_t build_root(uint8_t *bytes) {
     size_t cursor = MACH_HEADER_SIZE;
     uint32_t command_count = 2u;
@@ -124,7 +149,15 @@ static size_t build_dylib(
     const char *install_name,
     const char *dependency_name,
     int add_chained_fixups,
-    int change_dependency) {
+    int change_dependency,
+    int add_bind_stream,
+    int add_export_symbol) {
+    static const uint8_t bind_stream[] = {
+        0x11u, 0x40u,
+        '_','c','o','r','e','_','e','n','t','r','y',0x00u,
+        0x51u, 0x71u, 0x80u, 0x02u, 0x90u, 0x00u
+    };
+    static const char export_strings[] = "\0_core_entry";
     size_t cursor = MACH_HEADER_SIZE;
     uint32_t command_count = 3u;
 
@@ -149,6 +182,15 @@ static size_t build_dylib(
         cursor = add_rpath(bytes, cursor, "@loader_path/Frameworks");
         ++command_count;
     }
+    if (add_bind_stream) {
+        cursor = add_dyld_info(bytes, cursor, UINT32_C(0x2400),
+                               (uint32_t)sizeof(bind_stream));
+        ++command_count;
+    }
+    if (add_export_symbol) {
+        cursor = add_symtab(bytes, cursor);
+        ++command_count;
+    }
     if (add_chained_fixups) {
         put32(bytes, cursor, LC_DYLD_CHAINED_FIXUPS);
         put32(bytes, cursor + 4u, 16u);
@@ -171,6 +213,16 @@ static size_t build_dylib(
     bytes[0x1201u] = 0xB2u;
     bytes[0x2200u] = 0xC1u;
     bytes[0x2201u] = 0xC2u;
+    if (add_bind_stream) {
+        memcpy(bytes + 0x2400u, bind_stream, sizeof(bind_stream));
+    }
+    if (add_export_symbol) {
+        put32(bytes, 0x2500u, 1u);
+        bytes[0x2504u] = 0x0Fu; /* N_SECT | N_EXT */
+        bytes[0x2505u] = 1u;
+        put64(bytes, 0x2508u, TEXT_VM + UINT64_C(0x400));
+        memcpy(bytes + 0x2510u, export_strings, sizeof(export_strings));
+    }
     return FIXTURE_FILE_SIZE;
 }
 
@@ -199,14 +251,22 @@ static int write_widget(
     uint8_t bytes[FIXTURE_FILE_SIZE];
     size_t size = build_dylib(
         bytes, "@rpath/libWidget.dylib",
-        "@loader_path/libCore.dylib", chained, change_dependency);
+        "@loader_path/libCore.dylib", chained, change_dependency, 1, 0);
+    return write_bytes(path, bytes, size);
+}
+
+
+static int write_core_without_export(const char *path) {
+    uint8_t bytes[FIXTURE_FILE_SIZE];
+    size_t size = build_dylib(
+        bytes, "@rpath/libCore.dylib", NULL, 0, 0, 0, 0);
     return write_bytes(path, bytes, size);
 }
 
 static int write_core(const char *path) {
     uint8_t bytes[FIXTURE_FILE_SIZE];
     size_t size = build_dylib(
-        bytes, "@rpath/libCore.dylib", NULL, 0, 0);
+        bytes, "@rpath/libCore.dylib", NULL, 0, 0, 0, 1);
     return write_bytes(path, bytes, size);
 }
 
@@ -254,6 +314,9 @@ static int test_mapping_success(void) {
     xb_macho_runtime_dependency_mapping_status status;
     const uint8_t *widget_text;
     const uint8_t *core_data;
+    const uint8_t *widget_bind_slot;
+    const uint8_t *core_symbol;
+    uint64_t bound_pointer = 0u;
 
     status = xb_macho_map_discovered_dylib_images(
         &g_discovery, &g_mapping, &diagnostic);
@@ -285,8 +348,18 @@ static int test_mapping_success(void) {
     core_data = (const uint8_t *)xb_macho_dylib_vm_address_to_host(
         &g_mapping.images[1].runtime_image.mapped_image,
         TEXT_VM + UINT64_C(0x1000) + UINT64_C(0x200));
+    widget_bind_slot = (const uint8_t *)xb_macho_dylib_vm_address_to_host(
+        &g_mapping.images[0].runtime_image.mapped_image,
+        TEXT_VM + UINT64_C(0x1000) + UINT64_C(0x100));
+    core_symbol = (const uint8_t *)xb_macho_dylib_vm_address_to_host(
+        &g_mapping.images[1].runtime_image.mapped_image,
+        TEXT_VM + UINT64_C(0x400));
     if (widget_text == NULL || core_data == NULL ||
+        widget_bind_slot == NULL || core_symbol == NULL ||
         widget_text[1] != 0xA2u || core_data[0] != 0xB1u)
+        return 0;
+    memcpy(&bound_pointer, widget_bind_slot, sizeof(bound_pointer));
+    if (bound_pointer != (uint64_t)(uintptr_t)core_symbol)
         return 0;
 
     if (!xb_macho_release_discovered_dylib_images(&g_mapping) ||
@@ -310,6 +383,27 @@ static int test_stale_dependency_metadata(
         &g_discovery, &untouched, &diagnostic);
     return status ==
             XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_METADATA_MISMATCH &&
+        memcmp(&untouched, &g_unchanged, sizeof(untouched)) == 0;
+}
+
+
+static int test_missing_export_rolls_back(
+    const char *widget_path,
+    const char *core_path) {
+    xb_macho_runtime_dependency_mapping_result untouched;
+    xb_macho_runtime_dependency_mapping_diagnostic diagnostic;
+    xb_macho_runtime_dependency_mapping_status status;
+
+    memset(&untouched, 0, sizeof(untouched));
+    g_unchanged = untouched;
+    if (!write_widget(widget_path, 0, 0) ||
+        !write_core_without_export(core_path))
+        return 0;
+    status = xb_macho_map_discovered_dylib_images(
+        &g_discovery, &untouched, &diagnostic);
+    return status ==
+            XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_TRANSACTION_FAILED &&
+        diagnostic.transaction_status == XB_MACHO_RUNTIME_BIND_FAILED &&
         memcmp(&untouched, &g_unchanged, sizeof(untouched)) == 0;
 }
 
@@ -350,7 +444,8 @@ int main(int argc, char **argv) {
     if (!test_mapping_success()) return 1;
     if (!test_stale_dependency_metadata(widget_path, core_path)) return 2;
     if (!test_mapper_rejects_unhandled_fixups(widget_path, core_path)) return 3;
+    if (!test_missing_export_rolls_back(widget_path, core_path)) return 4;
 
-    puts("XB9_63_DEPENDENCY_ORDERED_DYLIB_MAPPING_OK");
+    puts("XB9_64_CLASSIC_DYLIB_BINDING_OK");
     return 0;
 }
