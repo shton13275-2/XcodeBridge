@@ -9,6 +9,7 @@ import argparse
 import json
 import sys
 from pathlib import Path, PurePosixPath
+import os
 from typing import Any
 
 from xcodebridge.macho import MachOParseError, parse_file
@@ -50,7 +51,7 @@ def _find_dependency_cycles(
     reverse = {node: [] for node in nodes}
     for edge in edges:
         source, target = edge["source"], edge["target"]
-        if edge["resolution"] == "resolved_exact" and target in adjacency:
+        if edge["resolution"] in {"resolved_exact", "resolved_loader_path", "resolved_rpath"} and target in adjacency:
             adjacency[source].append(target)
             reverse[target].append(source)
 
@@ -93,17 +94,36 @@ def _find_dependency_cycles(
     return sorted(cycles, key=lambda cycle: cycle["images"])
 
 
-def analyze_files(paths: list[str | Path]) -> dict[str, Any]:
-    """Inventory dependencies for the explicitly supplied files only."""
-    if not paths:
-        raise ValueError("at least one Mach-O input file is required")
+def _path_key(path: str | Path) -> str:
+    """Normalize a supplied filesystem path without opening or following it."""
+    return os.path.normcase(os.path.abspath(os.fspath(path)))
 
+
+def _compatible_path_candidates(path_index, candidate_path, source):
+    candidates = path_index.get(_path_key(candidate_path), [])
+    compatible = [candidate for candidate in candidates
+                  if candidate["cpu_type"] == source["cpu_type"]
+                  and candidate["cpu_subtype"] == source["cpu_subtype"]]
+    if len(compatible) == 1: return compatible, "match"
+    if len(compatible) > 1: return compatible, "ambiguous"
+    if candidates: return [], "architecture_mismatch"
+    return [], "missing"
+
+
+def _expand_loader_relative(value: str, image: dict[str, Any]) -> Path | None:
+    prefix = "@loader_path/"
+    if not value.startswith(prefix): return None
+    return Path(image["path"]).parent / value[len(prefix):]
+
+
+def analyze_files(paths: list[str | Path]) -> dict[str, Any]:
+    """Inventory dependencies for explicitly supplied files only."""
+    if not paths: raise ValueError("at least one Mach-O input file is required")
     files: list[dict[str, Any]] = []
     images: list[dict[str, Any]] = []
     for supplied in paths:
         path = Path(supplied).expanduser().resolve()
-        try:
-            records = _images_for(path)
+        try: records = _images_for(path)
         except (OSError, MachOParseError) as exc:
             files.append({"path": str(path), "status": "error", "error": str(exc)})
             continue
@@ -112,93 +132,83 @@ def analyze_files(paths: list[str | Path]) -> dict[str, Any]:
 
     install_name_index: dict[str, list[dict[str, Any]]] = {}
     basename_index: dict[str, list[dict[str, Any]]] = {}
+    path_index: dict[str, list[dict[str, Any]]] = {}
     for image in images:
         install_name = image["install_name"]
         if install_name:
             install_name_index.setdefault(install_name, []).append(image)
             basename_index.setdefault(PurePosixPath(install_name).name, []).append(image)
+        path_index.setdefault(_path_key(image["path"]), []).append(image)
 
     edges: list[dict[str, Any]] = []
     for image in images:
         for dependency in image["dependencies"]:
-            edge: dict[str, Any] = {
-                "source": image["id"],
-                "dependency": dependency,
-                "target": None,
-                "resolution": "unresolved",
-                "note": "No matching explicitly supplied image was found.",
-            }
+            edge = {"source": image["id"], "dependency": dependency, "target": None,
+                    "resolution": "unresolved",
+                    "note": "No matching explicitly supplied image was found."}
             if dependency.startswith(SYSTEM_PREFIXES):
-                edge.update(
-                    resolution="system_dependency",
-                    note="System path recorded only; the file was not accessed.",
-                )
-            elif dependency.startswith(DYLD_CONTEXT_PREFIXES):
-                edge.update(
-                    resolution="requires_dyld_context",
-                    note="The token requires the loading image or main executable path; that runtime context is not evaluated.",
-                )
+                edge.update(resolution="system_dependency",
+                            note="System path recorded only; the file was not accessed.")
+            elif dependency.startswith("@executable_path/"):
+                edge.update(resolution="requires_dyld_context",
+                            note="The main executable path is unknown; this token is not expanded.")
+            elif dependency.startswith("@loader_path/"):
+                expanded = _expand_loader_relative(dependency, image)
+                candidates, match = _compatible_path_candidates(path_index, expanded, image)
+                if match == "match":
+                    edge.update(target=candidates[0]["id"], resolution="resolved_loader_path",
+                                note="Lexical @loader_path expansion matches one supplied image with the same architecture.")
+                elif match == "ambiguous": edge.update(resolution="ambiguous", note="Multiple supplied images match the expanded loader path.")
+                elif match == "architecture_mismatch": edge.update(resolution="architecture_mismatch", note="The expanded loader path matches a supplied image with a different architecture.")
+                else: edge.update(resolution="requires_dyld_context", note="The expanded loader path does not identify an image among supplied inputs.")
+            elif dependency.startswith("@rpath/"):
+                suffix = dependency[len("@rpath/"):]; resolved = False; needs_context = False
+                for runpath in image["rpaths"]:
+                    expanded_runpath = _expand_loader_relative(runpath, image)
+                    if expanded_runpath is None:
+                        needs_context = True
+                        continue
+                    candidates, match = _compatible_path_candidates(path_index, expanded_runpath / suffix, image)
+                    if match == "match":
+                        edge.update(target=candidates[0]["id"], resolution="resolved_rpath",
+                                    note="The first matching LC_RPATH expansion identifies one supplied image with the same architecture.")
+                        resolved = True; break
+                    if match == "ambiguous":
+                        edge.update(resolution="ambiguous", note="The first matching LC_RPATH expansion identifies multiple supplied images.")
+                        resolved = True; break
+                    if match == "architecture_mismatch":
+                        edge.update(resolution="architecture_mismatch", note="The first matching LC_RPATH expansion identifies a supplied image with a different architecture.")
+                        resolved = True; break
+                if not resolved:
+                    if basename_index.get(PurePosixPath(dependency).name):
+                        edge.update(resolution="candidate_only", note="A basename candidate exists, but no ordered runpath expansion confirmed its filesystem path.")
+                    elif needs_context or not image["rpaths"]:
+                        edge.update(resolution="requires_rpath_expansion", note="Ordered LC_RPATH evaluation requires an unsupported absolute or executable-relative search root.")
             else:
                 candidates = install_name_index.get(dependency, [])
-                match_kind = "exact_install_name"
-                if not candidates and dependency.startswith("@rpath/"):
-                    candidates = basename_index.get(PurePosixPath(dependency).name, [])
-                    match_kind = "basename_candidate_only"
-
                 if candidates:
-                    compatible = [
-                        candidate for candidate in candidates
-                        if candidate["cpu_type"] == image["cpu_type"]
-                        and candidate["cpu_subtype"] == image["cpu_subtype"]
-                    ]
-                    if len(compatible) == 1 and match_kind == "exact_install_name":
-                        edge.update(
-                            target=compatible[0]["id"],
-                            resolution="resolved_exact",
-                            note="Exact install-name and CPU type/subtype match within supplied inputs.",
-                        )
-                    elif len(compatible) > 1:
-                        edge.update(
-                            resolution="ambiguous",
-                            note="Multiple supplied images match this dependency and architecture.",
-                        )
-                    elif not compatible:
-                        edge.update(
-                            resolution="architecture_mismatch",
-                            note="A name match exists, but no supplied slice has the same CPU type/subtype.",
-                        )
-                    elif match_kind == "basename_candidate_only":
-                        edge.update(
-                            resolution="candidate_only",
-                            note="Basename matches, but ordered @rpath search was not evaluated.",
-                        )
-                elif dependency.startswith("@rpath/"):
-                    edge.update(
-                        resolution="requires_rpath_expansion",
-                        note="The @rpath token requires ordered LC_RPATH and loader-context evaluation; no basename candidate was found.",
-                    )
+                    compatible = [item for item in candidates if item["cpu_type"] == image["cpu_type"] and item["cpu_subtype"] == image["cpu_subtype"]]
+                    if len(compatible) == 1:
+                        edge.update(target=compatible[0]["id"], resolution="resolved_exact",
+                                    note="Exact install-name and CPU type/subtype match within supplied inputs.")
+                    elif len(compatible) > 1: edge.update(resolution="ambiguous", note="Multiple supplied images match this dependency and architecture.")
+                    else: edge.update(resolution="architecture_mismatch", note="A name match exists, but no supplied slice has the same CPU type/subtype.")
             edges.append(edge)
 
-    return {
-        "schema_version": 2,
-        "analysis_mode": "static_metadata_only",
-        "resolution_scope": "explicit_input_files_only",
-        "files": files,
-        "images": images,
-        "dependencies": edges,
-        "dependency_cycles": _find_dependency_cycles(images, edges),
-        "limitations": [
-            "Embedded dependency paths are never opened or followed.",
-            "No library is loaded and no binary code is executed.",
-            "Only exact LC_ID_DYLIB install-name matches are resolved.",
-            "@rpath basename matches are candidates, not confirmed resolutions; rpath order is not evaluated.",
-            "@loader_path and @executable_path are reported as requiring dyld context and are not expanded.",
-            "System dependencies are classified by path prefix and are not verified on disk.",
-            "Dependency cycles include only edges resolved by exact install-name and architecture matches.",
-            "This is not a dyld implementation and does not prove runtime loadability.",
-        ],
-    }
-
+    return {"schema_version": 3, "analysis_mode": "static_metadata_only",
+            "resolution_scope": "explicit_input_files_only", "files": files, "images": images,
+            "dependencies": edges, "dependency_cycles": _find_dependency_cycles(images, edges),
+            "limitations": [
+                "Embedded dependency paths are never opened or followed.",
+                "No library is loaded and no binary code is executed.",
+                "Exact install-name matches are resolved only among explicitly supplied images.",
+                "@loader_path is expanded lexically and matched only against supplied image paths.",
+                "@rpath is evaluated in LC_RPATH order only for @loader_path-relative runpaths and supplied image paths.",
+                "@executable_path and absolute @rpath roots require dyld installation context and are not guessed.",
+                "System dependencies are classified by path prefix and are not verified on disk.",
+                "Dependency cycles include exact, loader-path, and runpath edges confirmed among supplied images.",
+                "This is not a dyld implementation and does not prove runtime loadability."
+            ]}
 
 def main() -> int:
     parser = argparse.ArgumentParser(
