@@ -7,8 +7,6 @@ static int expect_failure(const char *install_name,
                           const xb_macho_path_context *context,
                           xb_macho_path_status expected) {
     xb_macho_path_candidate candidates[XB_MACHO_PATH_MAX_CANDIDATES];
-    uint8_t loader_image[128];
-    size_t loader_image_size;
     size_t count = 99u, i;
     memset(candidates, 0xA5, sizeof(candidates));
     if (xb_macho_resolve_dylib_path_candidates(install_name, context,
@@ -49,6 +47,8 @@ int main(void) {
         3u
     };
     xb_macho_path_candidate candidates[XB_MACHO_PATH_MAX_CANDIDATES];
+    uint8_t loader_image[128];
+    size_t loader_image_size;
     size_t count = 0u;
 
     if (xb_macho_resolve_dylib_path_candidates(
@@ -126,6 +126,6 @@ int main(void) {
             return 10;
     }
 
-    puts("XB9_25_MACHO_DYLIB_PATH_CANDIDATES_OK");
+    puts("XB9_26_MACHO_DYLIB_PATH_CANDIDATES_OK");
     return 0;
 }
