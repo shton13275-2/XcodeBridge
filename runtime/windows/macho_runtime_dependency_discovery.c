@@ -74,11 +74,14 @@ static xb_macho_namespace_status xb_discovery_normalize_path(
             input[start + 1u] == '.') {
             if (segment_count == 0u)
                 return XB_MACHO_NAMESPACE_PATH_TRAVERSAL;
-            --segment_count;
-            used = segment_count == 0u
-                ? 1u
-                : segment_starts[segment_count - 1u] - 1u;
-            output[used] = '\0';
+            {
+                size_t removed_index = segment_count - 1u;
+                --segment_count;
+                used = segment_count == 0u
+                    ? 1u
+                    : segment_starts[removed_index] - 1u;
+                output[used] = '\0';
+            }
             continue;
         }
 
