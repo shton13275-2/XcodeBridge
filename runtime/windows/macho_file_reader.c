@@ -9,7 +9,7 @@
 #include <windows.h>
 #endif
 #define XB_CPU_TYPE_X86_64 UINT32_C(0x01000007)
-#define XB_MH_MAGIC_64 UINT32_C(0xFEEDFACF)
+#define XB_MH_CIGAM_64 UINT32_C(0xCFFAEDFE)
 #define XB_FAT_MAGIC UINT32_C(0xCAFEBABE)
 #define XB_FAT_MAGIC_64 UINT32_C(0xCAFEBABF)
 #define XB_FAT_HEADER_SIZE 8u
@@ -26,7 +26,7 @@ static int xb_file_range(size_t total,uint64_t offset,uint64_t length) {
 }
 static xb_macho_file_reader_status xb_read_all(const char *path,uint8_t **out,size_t *size_out) {
 #ifdef _WIN32
- WCHAR wide_path[32768]; HANDLE h; LARGE_INTEGER size; DWORD type;
+ WCHAR wide_path[32768]; HANDLE h; LARGE_INTEGER size; DWORD type; BY_HANDLE_FILE_INFORMATION info;
  uint8_t *bytes; size_t offset=0u; int converted;
  converted=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,path,-1,wide_path,
                                (int)(sizeof(wide_path)/sizeof(wide_path[0])));
@@ -35,7 +35,7 @@ static xb_macho_file_reader_status xb_read_all(const char *path,uint8_t **out,si
                FILE_ATTRIBUTE_NORMAL|FILE_FLAG_SEQUENTIAL_SCAN,NULL);
  if(h==INVALID_HANDLE_VALUE) return XB_MACHO_FILE_READER_OPEN_FAILED;
  type=GetFileType(h);
- if(type!=FILE_TYPE_DISK || !GetFileSizeEx(h,&size) || size.QuadPart<0) {
+ if(type!=FILE_TYPE_DISK || !GetFileInformationByHandle(h,&info) ||\n    (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)!=0u ||\n    !GetFileSizeEx(h,&size) || size.QuadPart<0) {
   CloseHandle(h); return XB_MACHO_FILE_READER_NOT_REGULAR;
  }
  if((uint64_t)size.QuadPart>XB_MACHO_FILE_MAX_BYTES ||
@@ -79,7 +79,7 @@ static xb_macho_file_reader_status xb_select_slice(const uint8_t *b,size_t n,
  uint32_t magic,count,i; size_t es,table,chosen_off=0u,chosen_len=0u,found=0u;
  if(n<4u) return XB_MACHO_FILE_READER_MALFORMED_CONTAINER;
  magic=xb_read_be32(b);
- if(magic==XB_MH_MAGIC_64) { *off=0u; *len=n; return XB_MACHO_FILE_READER_OK; }
+ if(magic==XB_MH_CIGAM_64) { *off=0u; *len=n; return XB_MACHO_FILE_READER_OK; }
  if(magic!=XB_FAT_MAGIC&&magic!=XB_FAT_MAGIC_64) return XB_MACHO_FILE_READER_MALFORMED_CONTAINER;
  if(n<XB_FAT_HEADER_SIZE) return XB_MACHO_FILE_READER_MALFORMED_CONTAINER;
  count=xb_read_be32(b+4u); es=magic==XB_FAT_MAGIC?XB_FAT_ARCH_SIZE:XB_FAT_ARCH_64_SIZE;
