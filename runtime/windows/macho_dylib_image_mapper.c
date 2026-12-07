@@ -93,6 +93,7 @@ typedef struct xb_dylib_parse_state {
     uint32_t export_trie_size;
     uint32_t chained_fixups_offset;
     uint32_t chained_fixups_size;
+    xb_chained_fixups_summary chained_summary;
     uint32_t symbol_table_offset;
     uint32_t symbol_table_size;
     uint32_t string_table_offset;
@@ -428,12 +429,13 @@ static int xb_validate_rebase_stream(
 }
 static int xb_validate_chained_fixups_stream(
     const uint8_t *bytes, size_t file_size,
-    const xb_dylib_parse_state *state) {
+    xb_dylib_parse_state *state) {
     xb_chained_segment_layout layouts[XB_CHAINED_FIXUPS_MAX_SEGMENTS];
     xb_chained_fixups_summary summary;
     size_t i, linkedit_count = 0u;
     xb_chained_fixups_status status;
 
+    memset(&state->chained_summary, 0, sizeof(state->chained_summary));
     if (state->chained_fixups_size == 0u) return 1;
     for (i = 0u; i < state->segment_count; ++i) {
         const xb_macho_dylib_segment *segment = &state->segments[i];
@@ -458,7 +460,9 @@ static int xb_validate_chained_fixups_stream(
         bytes, file_size, state->chained_fixups_offset,
         state->chained_fixups_size, layouts, state->segment_count,
         state->text_vm_address, state->dependency_count, &summary);
-    return status == XB_CHAINED_FIXUPS_OK;
+    if (status != XB_CHAINED_FIXUPS_OK) return 0;
+    state->chained_summary = summary;
+    return 1;
 }
 
 static int xb_parse_dylib(const uint8_t *bytes, size_t size,
@@ -691,6 +695,12 @@ xb_macho_dylib_map_status xb_macho_validate_dylib_image(
     out_plan->rebase_stream_size = state.rebase_stream_size;
     out_plan->chained_fixups_offset = state.chained_fixups_offset;
     out_plan->chained_fixups_size = state.chained_fixups_size;
+    out_plan->chained_pointer_count = state.chained_summary.pointer_count;
+    out_plan->chained_bind_count = state.chained_summary.bind_count;
+    out_plan->chained_rebase_count = state.chained_summary.rebase_count;
+    out_plan->dependency_count = (uint32_t)state.dependency_count;
+    out_plan->chained_text_vm_address = state.chained_fixups_size != 0u
+        ? state.text_vm_address : 0u;
     memcpy(out_plan->install_name, state.install_name,
            sizeof(out_plan->install_name));
     memcpy(out_plan->segments, state.segments,
@@ -710,6 +720,11 @@ static int xb_dylib_plans_equal(
         left->rebase_stream_size != right->rebase_stream_size ||
         left->chained_fixups_offset != right->chained_fixups_offset ||
         left->chained_fixups_size != right->chained_fixups_size ||
+        left->chained_pointer_count != right->chained_pointer_count ||
+        left->chained_bind_count != right->chained_bind_count ||
+        left->chained_rebase_count != right->chained_rebase_count ||
+        left->dependency_count != right->dependency_count ||
+        left->chained_text_vm_address != right->chained_text_vm_address ||
         memcmp(left->install_name, right->install_name,
                sizeof(left->install_name)) != 0 ||
         left->segment_count > XB_MACHO_DYLIB_MAX_SEGMENTS)

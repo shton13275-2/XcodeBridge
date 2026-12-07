@@ -105,6 +105,37 @@ static int test_bind(void) {
            summary.bind_count == 1u && summary.rebase_count == 0u;
 }
 
+static int test_collect_intents(void) {
+    uint8_t bytes[FILE_SIZE];
+    xb_chained_fixup_intent intents[2];
+    xb_chained_fixups_summary summary;
+    xb_chained_fixups_status status;
+    size_t count = 0u;
+
+    build_fixture(bytes, 0, 6u, UINT64_C(0x20));
+    status = xb_macho_collect_chained_fixups(
+        bytes, sizeof(bytes), PAYLOAD_OFFSET, PAYLOAD_SIZE,
+        segments, 3u, PREFERRED_BASE, 1u, intents, 2u, &count, &summary);
+    if (status != XB_CHAINED_FIXUPS_OK || count != 1u ||
+        intents[0].kind != (uint8_t)XB_CHAINED_FIXUP_REBASE ||
+        intents[0].segment_index != 1u ||
+        intents[0].segment_offset != UINT64_C(0x20) ||
+        intents[0].target_offset != UINT64_C(0x20))
+        return 0;
+
+    build_fixture(bytes, 1, 6u,
+        (UINT64_C(1) << 63u) | (UINT64_C(3) << 24u));
+    status = xb_macho_collect_chained_fixups(
+        bytes, sizeof(bytes), PAYLOAD_OFFSET, PAYLOAD_SIZE,
+        segments, 3u, PREFERRED_BASE, 1u, intents, 2u, &count, &summary);
+    return status == XB_CHAINED_FIXUPS_OK && count == 1u &&
+           intents[0].kind == (uint8_t)XB_CHAINED_FIXUP_BIND &&
+           intents[0].segment_index == 1u &&
+           intents[0].segment_offset == UINT64_C(0x20) &&
+           intents[0].import_index == 0u &&
+           intents[0].pointer_addend == 3u;
+}
+
 static int test_import_addend_formats(void) {
     uint8_t bytes[FILE_SIZE];
     xb_chained_fixups_summary summary;
@@ -203,6 +234,7 @@ int main(void) {
     if (!test_rejections()) return 3;
     if (!test_import_addend_formats()) return 4;
     if (!test_two_word_chain()) return 5;
+    if (!test_collect_intents()) return 6;
     puts("XB9_67_CHAINED_FIXUPS_PREFLIGHT_OK");
     return 0;
 }

@@ -67,10 +67,11 @@ typedef struct xb_macho_runtime_dependency_mapping_diagnostic {
  * This mapper supports only x86_64, bounded sectionless segments, LC_ID_DYLIB,
  * recognized dependency declarations, LC_RPATH, LC_SYMTAB, bounded classic
  * pointer-rebase streams, regular classic-bind streams, and regular export
- * tries. Chained fixups are preflighted only for the narrow x86_64
- * DYLD_CHAINED_PTR_64_OFFSET subset; no chained pointer is written, and the
- * runtime transaction refuses to mark an image with pending chained fixups
- * BOUND. The binder supports positive dependency ordinals and externally
+ * tries. The runtime adapter applies same-image x86_64
+ * DYLD_CHAINED_PTR_64_OFFSET rebases after staging all pointer writes and
+ * restoring segment protections. Images with chained bind sites are still
+ * rejected before BOUND until chained-import resolution is implemented.
+ * The classic binder supports positive dependency ordinals and externally
  * visible N_SECT symbols or regular, non-absolute export-trie terminals.
  * Weak/lazy bind, special ordinals, unsupported export terminals, other chained
  * pointer formats, and initializer commands remain unsupported.

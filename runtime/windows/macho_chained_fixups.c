@@ -417,6 +417,105 @@ xb_chained_fixups_status xb_macho_validate_chained_fixups(
     return XB_CHAINED_FIXUPS_OK;
 }
 
+xb_chained_fixups_status xb_macho_collect_chained_fixups(
+    const uint8_t *file_bytes,
+    size_t file_size,
+    uint32_t payload_offset,
+    uint32_t payload_size,
+    const xb_chained_segment_layout *segments,
+    size_t segment_count,
+    uint64_t preferred_base,
+    size_t dependency_count,
+    xb_chained_fixup_intent *out_intents,
+    size_t intent_capacity,
+    size_t *out_intent_count,
+    xb_chained_fixups_summary *out_summary) {
+    xb_chained_fixups_summary summary;
+    const uint8_t *payload;
+    uint32_t starts_offset, imports_count;
+    uint32_t starts_segment_count;
+    size_t count = 0u, i;
+    xb_chained_fixups_status status;
+
+    if (out_intent_count == NULL || out_summary == NULL)
+        return XB_CHAINED_FIXUPS_INVALID_ARGUMENT;
+    *out_intent_count = 0u;
+    memset(out_summary, 0, sizeof(*out_summary));
+    status = xb_macho_validate_chained_fixups(
+        file_bytes, file_size, payload_offset, payload_size,
+        segments, segment_count, preferred_base, dependency_count, &summary);
+    if (status != XB_CHAINED_FIXUPS_OK) return status;
+    if ((summary.pointer_count != 0u && out_intents == NULL) ||
+        (size_t)summary.pointer_count > intent_capacity)
+        return XB_CHAINED_FIXUPS_CAPACITY_EXCEEDED;
+
+    payload = file_bytes + payload_offset;
+    starts_offset = xb_read_u32(payload + 4u);
+    imports_count = xb_read_u32(payload + 16u);
+    starts_segment_count = xb_read_u32(payload + starts_offset);
+
+    for (i = 0u; i < segment_count; ++i) {
+        uint32_t relative = xb_read_u32(
+            payload + starts_offset + 4u + i * 4u);
+        uint64_t record_offset;
+        uint16_t page_size, page_count;
+        size_t page_index;
+
+        if (relative == 0u) continue;
+        record_offset = (uint64_t)starts_offset + relative;
+        page_size = xb_read_u16(payload + (size_t)record_offset + 4u);
+        page_count = xb_read_u16(payload + (size_t)record_offset + 20u);
+
+        for (page_index = 0u; page_index < page_count; ++page_index) {
+            uint16_t page_start = xb_read_u16(
+                payload + (size_t)record_offset + 22u + page_index * 2u);
+            uint64_t offset, step_limit, steps;
+            if (page_start == XB_DYLD_CHAINED_PTR_START_NONE) continue;
+            offset = page_start;
+            step_limit = (uint64_t)page_size / XB_CHAINED_POINTER_STRIDE;
+            for (steps = 0u; steps < step_limit; ++steps) {
+                uint64_t segment_offset =
+                    (uint64_t)page_index * page_size + offset;
+                uint64_t file_offset = segments[i].file_offset +
+                                       segment_offset;
+                uint64_t word = xb_read_u64(
+                    file_bytes + (size_t)file_offset);
+                uint64_t next =
+                    (word >> XB_CHAINED_POINTER_NEXT_SHIFT) &
+                    XB_CHAINED_POINTER_NEXT_MASK;
+                xb_chained_fixup_intent *intent = &out_intents[count++];
+
+                memset(intent, 0, sizeof(*intent));
+                intent->segment_index = (uint32_t)i;
+                intent->segment_offset = segment_offset;
+                if ((word & XB_CHAINED_POINTER_BIND_BIT) != 0u) {
+                    intent->kind = (uint8_t)XB_CHAINED_FIXUP_BIND;
+                    intent->import_index =
+                        (uint32_t)(word & UINT64_C(0xFFFFFF));
+                    intent->pointer_addend =
+                        (uint8_t)((word >> 24u) & UINT64_C(0xFF));
+                } else {
+                    intent->kind = (uint8_t)XB_CHAINED_FIXUP_REBASE;
+                    intent->target_offset =
+                        word & XB_CHAINED_POINTER_TARGET_MASK;
+                }
+                if (next == 0u) break;
+                offset += next * XB_CHAINED_POINTER_STRIDE;
+            }
+        }
+    }
+
+    if (count != (size_t)summary.pointer_count ||
+        starts_segment_count != summary.segment_count ||
+        imports_count != summary.import_count) {
+        *out_intent_count = 0u;
+        return XB_CHAINED_FIXUPS_MALFORMED;
+    }
+    *out_intent_count = count;
+    *out_summary = summary;
+    return XB_CHAINED_FIXUPS_OK;
+}
+
 const char *xb_chained_fixups_status_name(xb_chained_fixups_status status) {
     switch (status) {
     case XB_CHAINED_FIXUPS_OK: return "ok";

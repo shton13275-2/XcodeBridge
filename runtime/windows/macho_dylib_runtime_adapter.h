@@ -6,9 +6,9 @@
  * Dependency declarations are retained as metadata. The runtime adapter
  * supports narrow LC_DYLD_INFO classic pointer-rebase and classic-bind subsets
  * documented by the runtime_classic_rebase and runtime_classic_binding headers.
- * The mapper also preflights a restricted chained-fixup payload, but does not
- * apply it. The runtime adapter refuses to mark images with pending chained
- * fixups as BOUND until a later application stage is added.
+ * The mapper preflights restricted format-6 chained fixups. The runtime
+ * adapter applies same-image chained rebases transactionally; images with
+ * pending chained bind sites are refused until binding support is implemented.
  */
 #include <stddef.h>
 #include <stdint.h>
@@ -25,6 +25,7 @@ typedef struct xb_macho_dylib_runtime_image {
     size_t file_size;
     xb_macho_dylib_image_plan validated_plan;
     xb_macho_mapped_dylib mapped_image;
+    int chained_rebases_applied;
 } xb_macho_dylib_runtime_image;
 
 /*
