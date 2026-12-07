@@ -434,7 +434,7 @@ class MachOParserTests(unittest.TestCase):
 
     def _chained_ptr_64_page_fixture(
         self, raw_word=0x8000000000000005, pointer_format=2, page_start=16,
-        page_size=4096, segment_file_size=4096, write_word=True,
+        page_size=4096, segment_file_size=4096, write_word=True, additional_words=None,
     ):
         segment_file_offset = 256
         payload = bytearray(struct.pack("<7I", 0, 28, 28, 28, 0, 1, 0))
@@ -460,9 +460,37 @@ class MachOParserTests(unittest.TestCase):
             and page_start + 8 <= segment_file_size
         ):
             struct.pack_into("<Q", data, segment_file_offset + page_start, raw_word)
+        for offset, following_word in additional_words or []:
+            if 0 <= offset and offset + 8 <= page_size and offset + 8 <= segment_file_size:
+                struct.pack_into("<Q", data, segment_file_offset + offset, following_word)
         data.extend(payload)
         return bytes(data)
 
+    def test_chained_ptr_64_page_start_walks_next_links_with_four_byte_stride(self):
+        first = (1 << 63) | 0x123 | (2 << 51)
+        second = 0x456
+        data = self._chained_ptr_64_page_fixture(
+            raw_word=first, additional_words=[(24, second)]
+        )
+        parsed = parse_macho(data)
+        segment = parsed.slices[0].image.commands[1].details["chained_fixups"]["segments"][0]
+        chains = segment["page_start_chains_decoded"]
+        self.assertEqual(len(chains), 1)
+        self.assertEqual(chains[0]["next_stride_bytes"], 4)
+        self.assertEqual([word["page_offset"] for word in chains[0]["words"]], [16, 24])
+        self.assertEqual(chains[0]["words"][0]["decoded"]["next"], 2)
+        self.assertEqual(chains[0]["words"][1]["decoded"]["next"], 0)
+
+    def test_chained_ptr_64_next_link_may_not_escape_page(self):
+        raw = (1 << 63) | (0xFFF << 51)
+        data = self._chained_ptr_64_page_fixture(raw_word=raw)
+        with self.assertRaises(MachOParseError):
+            parse_macho(data)
+
+    def test_chained_ptr_64_requires_supported_page_size(self):
+        data = self._chained_ptr_64_page_fixture(page_size=8192, write_word=False)
+        with self.assertRaises(MachOParseError):
+            parse_macho(data)
     def test_chained_ptr_64_page_start_reads_word_from_matching_segment(self):
         raw = (1 << 63) | 0x123456 | (0x2A << 24) | (0x17 << 51)
         parsed = parse_macho(self._chained_ptr_64_page_fixture(raw_word=raw))
