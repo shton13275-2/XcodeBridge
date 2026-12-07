@@ -356,6 +356,63 @@ def _parse_chained_starts(payload: bytes, starts_offset: int, endian: str) -> li
         })
     return segments
 
+
+def _parse_chained_imports(
+    payload: bytes, imports_offset: int, symbols_offset: int,
+    imports_count: int, imports_format: int, symbols_format: int, endian: str,
+) -> dict[str, Any]:
+    """Decode chained import records and bounded uncompressed symbol names only."""
+    entry_sizes = {1: 4, 2: 8, 3: 16}
+    if imports_format not in entry_sizes:
+        raise MachOParseError(f"unsupported chained-fixups imports format ({imports_format})")
+    entry_size = entry_sizes[imports_format]
+    table_size = imports_count * entry_size
+    if table_size > len(payload) - imports_offset:
+        raise MachOParseError("chained-fixups imports table exceeds its payload")
+    imports_end = imports_offset + table_size
+    if imports_end > symbols_offset:
+        raise MachOParseError("chained-fixups imports table overlaps the symbols pool")
+
+    symbols_supported = symbols_format == 0
+    records: list[dict[str, Any]] = []
+    for index in range(imports_count):
+        entry_offset = imports_offset + index * entry_size
+        if imports_format in {1, 2}:
+            raw = struct.unpack_from(endian + "I", payload, entry_offset)[0]
+            ordinal = raw & 0xFF
+            if ordinal & 0x80:
+                ordinal -= 0x100
+            weak_import = bool((raw >> 8) & 1)
+            name_offset = raw >> 9
+            addend = struct.unpack_from(endian + "i", payload, entry_offset + 4)[0] if imports_format == 2 else 0
+            reserved = 0
+        else:
+            raw = struct.unpack_from(endian + "Q", payload, entry_offset)[0]
+            ordinal = raw & 0xFFFF
+            if ordinal & 0x8000:
+                ordinal -= 0x10000
+            weak_import = bool((raw >> 16) & 1)
+            reserved = (raw >> 17) & 0x7FFF
+            name_offset = (raw >> 32) & 0xFFFFFFFF
+            addend = struct.unpack_from(endian + "q", payload, entry_offset + 8)[0]
+
+        symbol_name = None
+        if symbols_supported:
+            if name_offset >= len(payload) - symbols_offset:
+                raise MachOParseError(f"chained import {index} has a symbol-name offset outside the symbols pool")
+            symbol_name = _cstring(payload, symbols_offset + name_offset, len(payload), f"chained import {index} symbol")
+        records.append({
+            "index": index, "library_ordinal": ordinal, "weak_import": weak_import,
+            "name_offset": name_offset, "symbol_name": symbol_name,
+            "addend": addend, "reserved": reserved,
+        })
+    return {
+        "entry_size": entry_size, "imports_end": imports_end,
+        "symbols_format": symbols_format, "symbols_supported": symbols_supported,
+        "imports": records,
+    }
+
+
 def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
     _need(data, 0, 4, "Mach-O magic")
     magic = data[:4]
@@ -465,18 +522,19 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
                 ):
                     if relative_offset < 28 or relative_offset >= data_size:
                         raise MachOParseError(f"chained-fixups {label} offset is outside its payload")
-                import_entry_size = {1: 4, 2: 8, 3: 16}[imports_format]
-                import_bytes = imports_count * import_entry_size
-                if import_bytes > data_size - imports_offset:
-                    raise MachOParseError("chained-fixups imports table exceeds its payload")
-                chained_starts = _parse_chained_starts(
-                    data[data_offset:data_offset + data_size], starts_offset, endian
+                payload = data[data_offset:data_offset + data_size]
+                chained_imports = _parse_chained_imports(
+                    payload, imports_offset, symbols_offset, imports_count,
+                    imports_format, symbols_format, endian,
                 )
+                chained_starts = _parse_chained_starts(payload, starts_offset, endian)
                 details["chained_fixups"] = {
                     "version": version, "starts_offset": starts_offset,
                     "imports_offset": imports_offset, "symbols_offset": symbols_offset,
                     "imports_count": imports_count, "imports_format": imports_format,
-                    "symbols_format": symbols_format, "segments": chained_starts,
+                    "symbols_format": symbols_format, "imports": chained_imports["imports"],
+                    "symbols_supported": chained_imports["symbols_supported"],
+                    "segments": chained_starts,
                 }
 
         elif cmd == 0x32:
