@@ -83,6 +83,8 @@ xb_macho_dylib_map_status xb_macho_validate_dylib_image(
 /*
  * Map only when a previously produced plan still matches a fresh validation
  * of the supplied bytes. The plan is a value object and may be copied.
+ * If post-allocation protection setup fails and release also fails, this
+ * returns CLEANUP_FAILED and out_image retains ownership of the allocation.
  */
 xb_macho_dylib_map_status xb_macho_map_validated_dylib_image(
     const uint8_t *file_bytes,
