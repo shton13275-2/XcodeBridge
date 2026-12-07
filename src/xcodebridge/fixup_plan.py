@@ -28,8 +28,10 @@ def build_chained_fixup_plan(
     selected import record. Those two ordinal namespaces are kept distinct.
 
     Returned bind entries preserve pointer addends and import-table addends as
-    separate fields. Rebase entries preserve decoded target metadata. Neither
-    kind is converted into a runtime pointer or applied to image memory.
+    separate fields. They also preserve whether the pointer uses authenticated
+    binding, because authenticated ARM64E bind layouts do not contain an
+    embedded pointer addend. Neither kind is converted into a runtime pointer
+    or applied to image memory.
     """
     if not isinstance(image, ThinImage):
         raise TypeError("image must be a parsed ThinImage")
@@ -51,7 +53,7 @@ def build_chained_fixup_plan(
 
     entries: list[dict[str, Any]] = []
     segments: list[dict[str, Any]] = []
-    seen_locations: set[tuple[int, int]] = set()
+    seen_locations: set[int] = set()
     bind_count = 0
     rebase_count = 0
     unsupported_count = 0
@@ -139,13 +141,12 @@ def build_chained_fixup_plan(
 
                     file_offset = word.get("file_offset")
                     if isinstance(file_offset, int) and not isinstance(file_offset, bool):
-                        location_key = file_offset
-                        if location_key in seen_locations:
+                        if file_offset in seen_locations:
                             entry["status"] = "duplicate_chain_location"
                             unsupported_count += 1
                             entries.append(entry)
                             continue
-                        seen_locations.add(location_key)
+                        seen_locations.add(file_offset)
 
                     if kind == "rebase":
                         entry["status"] = "rebase_metadata_only"
@@ -156,6 +157,12 @@ def build_chained_fixup_plan(
                         import_index = decoded.get("ordinal")
                         entry["import_index"] = import_index
                         entry["pointer_addend"] = decoded.get("addend")
+                        entry["pointer_authenticated"] = decoded.get("authenticated", False)
+                        if entry["pointer_authenticated"] is True:
+                            entry["pointer_authentication"] = {
+                                key: decoded.get(key)
+                                for key in ("diversity", "address_diversity", "key")
+                            }
                         entry["import_addend"] = None
                         entry["addend_handling"] = "preserved_separately_not_applied"
 
