@@ -639,6 +639,104 @@ def _parse_chained_imports(
     }
 
 
+def _parse_export_trie(data: bytes, *, max_nodes: int = 100_000) -> list[dict[str, Any]]:
+    """Decode a bounded dyld export trie into symbol metadata; never resolves or loads symbols."""
+    if not isinstance(data, bytes):
+        raise TypeError("export trie data must be bytes")
+    if isinstance(max_nodes, bool) or not isinstance(max_nodes, int) or max_nodes < 1:
+        raise ValueError("max_nodes must be a positive integer")
+    if not data:
+        return []
+
+    known_flags = 0x03 | 0x04 | 0x08 | 0x10 | 0x20
+    kind_names = {0: "regular", 1: "thread_local", 2: "absolute"}
+    exports: list[dict[str, Any]] = []
+    active_offsets: set[int] = set()
+    node_visits = 0
+
+    def visit(node_offset: int, prefix: str, depth: int) -> None:
+        nonlocal node_visits
+        if depth > 512:
+            raise MachOParseError("export trie exceeds the maximum traversal depth")
+        if node_offset < 0 or node_offset >= len(data):
+            raise MachOParseError("export trie child node offset is outside the trie")
+        if node_offset in active_offsets:
+            raise MachOParseError("export trie contains a child cycle")
+        node_visits += 1
+        if node_visits > max_nodes:
+            raise MachOParseError("export trie exceeds the configured node limit")
+
+        active_offsets.add(node_offset)
+        try:
+            terminal_size, cursor = _read_uleb(data, node_offset, "export trie terminal size")
+            terminal_end = cursor + terminal_size
+            if terminal_end < cursor or terminal_end > len(data):
+                raise MachOParseError("export trie terminal payload exceeds the trie")
+            if terminal_size:
+                terminal = data[cursor:terminal_end]
+                flags, terminal_cursor = _read_uleb(terminal, 0, "export trie flags")
+                kind = flags & 0x03
+                if kind not in kind_names:
+                    raise MachOParseError("export trie symbol has an invalid kind")
+                is_reexport = bool(flags & 0x08)
+                has_stub_resolver = bool(flags & 0x10)
+                if is_reexport and has_stub_resolver:
+                    raise MachOParseError("export trie symbol cannot be both re-exported and stub-resolved")
+                record: dict[str, Any] = {
+                    "name": prefix, "node_offset": node_offset, "flags": flags,
+                    "kind": kind_names[kind],
+                    "weak_definition": bool(flags & 0x04),
+                    "reexport": is_reexport,
+                    "stub_and_resolver": has_stub_resolver,
+                    "static_resolver": bool(flags & 0x20),
+                    "unknown_flags": flags & ~known_flags,
+                }
+                if is_reexport:
+                    ordinal, terminal_cursor = _read_uleb(terminal, terminal_cursor, "export trie re-export ordinal")
+                    import_name, terminal_cursor = _read_stream_string(terminal, terminal_cursor, "export trie re-export")
+                    record.update(ordinal=ordinal, import_name=import_name)
+                elif has_stub_resolver:
+                    stub_address, terminal_cursor = _read_uleb(terminal, terminal_cursor, "export trie stub address")
+                    resolver_address, terminal_cursor = _read_uleb(terminal, terminal_cursor, "export trie resolver address")
+                    record.update(address=stub_address, stub_address=stub_address, resolver_address=resolver_address)
+                else:
+                    address, terminal_cursor = _read_uleb(terminal, terminal_cursor, "export trie address")
+                    record["address"] = address
+                if terminal_cursor != len(terminal):
+                    raise MachOParseError("export trie terminal payload has trailing or unconsumed bytes")
+                exports.append(record)
+
+            cursor = terminal_end
+            if cursor >= len(data):
+                raise MachOParseError("export trie node is missing its child count")
+            child_count = data[cursor]
+            cursor += 1
+            children: list[tuple[str, int]] = []
+            for _ in range(child_count):
+                edge_end = data.find(b"\0", cursor)
+                if edge_end < 0:
+                    raise MachOParseError("export trie child edge is not NUL-terminated")
+                edge_bytes = data[cursor:edge_end]
+                if not edge_bytes:
+                    raise MachOParseError("export trie contains an empty child edge")
+                try:
+                    edge = edge_bytes.decode("utf-8")
+                except UnicodeDecodeError as exc:
+                    raise MachOParseError("export trie child edge is not valid UTF-8") from exc
+                child_offset, cursor = _read_uleb(data, edge_end + 1, "export trie child offset")
+                if child_offset >= len(data):
+                    raise MachOParseError("export trie child node offset is outside the trie")
+                children.append((edge, child_offset))
+
+            for edge, child_offset in children:
+                visit(child_offset, prefix + edge, depth + 1)
+        finally:
+            active_offsets.remove(node_offset)
+
+    visit(0, "", 0)
+    return exports
+
+
 def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
     _need(data, 0, 4, "Mach-O magic")
     magic = data[:4]
@@ -722,9 +820,13 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
                 streams[stream_name] = {"offset": stream_offset, "size": stream_size}
             for stream_name, stream_info in streams.items():
                 stream_size = stream_info["size"]
-                if stream_size and stream_name in {"rebase", "bind", "weak_bind", "lazy_bind"}:
-                    stream_data = data[stream_info["offset"]:stream_info["offset"] + stream_size]
+                if not stream_size:
+                    continue
+                stream_data = data[stream_info["offset"]:stream_info["offset"] + stream_size]
+                if stream_name in {"rebase", "bind", "weak_bind", "lazy_bind"}:
                     stream_info["operations"] = _decode_dyld_stream(stream_data, stream_name)
+                elif stream_name == "export":
+                    stream_info["symbols"] = _parse_export_trie(stream_data)
             details["streams"] = streams
 
         elif cmd in {0x80000033, 0x80000034}:
@@ -733,6 +835,9 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
             data_offset, data_size = struct.unpack_from(endian + "II", data, cursor + 8)
             _need(data, data_offset, data_size, f"{name} payload")
             details.update(data_offset=data_offset, data_size=data_size)
+            if cmd == 0x80000033:
+                export_data = data[data_offset:data_offset + data_size]
+                details["exports"] = _parse_export_trie(export_data)
             if cmd == 0x80000034:
                 if data_size < 28:
                     raise MachOParseError("chained-fixups payload is shorter than its header")
