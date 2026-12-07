@@ -2,9 +2,9 @@
 
 ## Scope
 
-XB9-54 extends the file-based chained-fixup analyzer with an explicit mapping
-from a dylib install name referenced by the root image to a caller-supplied
-Mach-O file path.
+XB9-54 extends the file-based chained-fixup analyzer with explicit mappings
+from dylib install names in the reachable dependency graph to caller-supplied
+Mach-O file paths.
 
 The API accepts one root Mach-O path and zero or more dependency mappings.
 For example, the install name @rpath/libExample.dylib may be mapped to an
@@ -16,13 +16,18 @@ filesystem candidates, or download missing dependencies.
 
 ## Architecture selection
 
-Each dependency file is parsed once. For each root architecture slice, the
-analyzer selects a dependency only when exactly one dependency slice has the
-same CPU type and CPU subtype. Missing, unreadable, mismatched, duplicate, and
-unreferenced inputs remain separately visible in the report.
+Each dependency file is parsed once. Starting with the root image's dylib
+load commands, the analyzer follows exact install-name strings from each
+selected dependency image's own dylib load commands. This bounded traversal
+supports multi-level dependencies and re-export chains while detecting cycles
+through a visited-name set.
 
-The install-name key must exactly match a dylib path from the root image's load
-commands. A different alias is not used as a substitute.
+For each root architecture slice, a dependency is selected only when exactly
+one dependency slice has the same CPU type and CPU subtype. Missing, unreadable,
+mismatched, duplicate, and unreferenced inputs remain separately visible in
+the report. An install-name key must exactly match a load-command name in the
+reachable graph; a different alias is not used as a substitute. No path
+expansion or filesystem search is performed.
 
 ## Analysis behavior
 
@@ -44,9 +49,10 @@ Synthetic fixtures include a root ARM64 image with one chained bind entry and
 one load-command dependency, plus an ARM64 dylib exporting the requested
 symbol. A second dependency fixture has a different CPU architecture.
 
-Tests cover successful export-metadata resolution, the unresolved case when no
-dependency is supplied, architecture mismatch, an unreadable dependency, an
-install-name mismatch, argument validation, and the execution boundary.
+Tests cover successful direct export-metadata resolution, a two-library
+re-export chain, the unresolved case when a direct or transitive dependency is
+not supplied, architecture mismatch, an unreadable dependency, an install-name
+mismatch, argument validation, and the execution boundary.
 
 This stage resolves static symbol/export metadata only. It does not calculate
 a live process address, load an image, apply a fixup, authenticate a pointer,
