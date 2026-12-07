@@ -1,10 +1,12 @@
 import hashlib
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 from xcodebridge.macho import parse_file
 
+sys.path.insert(0, str(Path(__file__).parent / "xb9"))
 from generate_macho_chained_file_fixture import (
     CHAINED_FIXUPS_FILE_OFFSET,
     POINTER_FORMAT,
@@ -45,7 +47,7 @@ class ChainedFileFixtureTests(unittest.TestCase):
             manifest = write_fixtures(output)
             record = manifest["cases"]["valid"]
             data = (output / record["file"]).read_bytes()
-
+    
         self.assertEqual(record["size_bytes"], len(data))
         self.assertEqual(record["sha256"], hashlib.sha256(data).hexdigest())
         self.assertFalse(manifest["apple_sdk_used"])
