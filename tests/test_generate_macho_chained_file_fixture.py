@@ -11,7 +11,7 @@ from generate_macho_chained_file_fixture import (
     CHAINED_FIXUPS_FILE_OFFSET,
     POINTER_FORMAT,
     POINTER_TARGET_OFFSET,
-    SEGMENT_FILE_OFFSET,
+    DATA_FILE_OFFSET,
     PAGE_START,
     DATA_SEGMENT_INDEX,
     build_fixture,
@@ -38,7 +38,7 @@ class ChainedFileFixtureTests(unittest.TestCase):
         self.assertEqual(image.cpu_type, 0x0100000C)
         self.assertEqual(segment["segment_index"], DATA_SEGMENT_INDEX)
         self.assertEqual(segment["pointer_format"], POINTER_FORMAT)
-        self.assertEqual(word["file_offset"], SEGMENT_FILE_OFFSET + PAGE_START)
+        self.assertEqual(word["file_offset"], DATA_FILE_OFFSET + PAGE_START)
         self.assertEqual(word["decoded"]["kind"], "rebase")
         self.assertEqual(word["decoded"]["target"], POINTER_TARGET_OFFSET)
         self.assertEqual(command.details["data_offset"], CHAINED_FIXUPS_FILE_OFFSET)
