@@ -7,6 +7,8 @@ static int expect_failure(const char *install_name,
                           const xb_macho_path_context *context,
                           xb_macho_path_status expected) {
     xb_macho_path_candidate candidates[XB_MACHO_PATH_MAX_CANDIDATES];
+    uint8_t loader_image[128];
+    size_t loader_image_size;
     size_t count = 99u, i;
     memset(candidates, 0xA5, sizeof(candidates));
     if (xb_macho_resolve_dylib_path_candidates(install_name, context,
@@ -17,6 +19,21 @@ static int expect_failure(const char *install_name,
         if (((const unsigned char *)candidates)[i] != 0xA5u) return 0;
     }
     return 1;
+}
+
+static size_t make_image_with_rpath(uint8_t *bytes) {
+    const char path[] = "@loader_path/../Frameworks";
+    const size_t command_size = (12u + sizeof(path) + 3u) & ~(size_t)3u;
+    memset(bytes, 0, 128u);
+    bytes[0] = 0xCFu; bytes[1] = 0xFAu; bytes[2] = 0xEDu; bytes[3] = 0xFEu;
+    bytes[4] = 0x07u; bytes[5] = 0x00u; bytes[6] = 0x00u; bytes[7] = 0x01u;
+    bytes[16] = 1u;
+    bytes[20] = (unsigned char)command_size;
+    bytes[32] = 0x1Cu; bytes[33] = 0x00u; bytes[34] = 0x00u; bytes[35] = 0x80u;
+    bytes[36] = (unsigned char)command_size;
+    bytes[40] = 12u;
+    memcpy(bytes + 44u, path, sizeof(path));
+    return 32u + command_size;
 }
 
 int main(void) {
