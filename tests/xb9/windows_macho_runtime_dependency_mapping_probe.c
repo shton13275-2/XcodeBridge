@@ -286,7 +286,7 @@ static int test_mapping_success(void) {
         &g_mapping.images[1].runtime_image.mapped_image,
         TEXT_VM + UINT64_C(0x1000) + UINT64_C(0x200));
     if (widget_text == NULL || core_data == NULL ||
-        widget_text[1] != 0xA2u || core_data[0] != 0u)
+        widget_text[1] != 0xA2u || core_data[0] != 0xB1u)
         return 0;
 
     if (!xb_macho_release_discovered_dylib_images(&g_mapping) ||
