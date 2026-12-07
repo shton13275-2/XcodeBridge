@@ -1,7 +1,7 @@
 import struct
 import unittest
 
-from xcodebridge.macho import MachOParseError, _decode_chained_ptr_64, _decode_chained_ptr_arm64e, _decode_chained_ptr_arm64e_shared_cache, parse_file, parse_macho
+from xcodebridge.macho import MachOParseError, _decode_chained_ptr_64, _decode_chained_ptr_arm64e, _decode_chained_ptr_arm64e_shared_cache, _parse_export_trie, parse_file, parse_macho
 
 
 def thin64(commands=b"", ncmds=0, cpu_type=0x01000007, cpu_subtype=3):
@@ -501,6 +501,60 @@ class MachOParserTests(unittest.TestCase):
         self.assertEqual(bind["ordinal"], 0x321)
         self.assertEqual(bind["diversity"], 0xBEEF)
         self.assertEqual(bind["key"], 3)
+
+    def test_export_trie_parses_regular_symbol_and_shared_prefix(self):
+        trie = b"\x00\x01_foo\x00\x08\x02\x00\x2a\x00"
+        exports = _parse_export_trie(trie)
+        self.assertEqual(len(exports), 1)
+        self.assertEqual(exports[0]["name"], "_foo")
+        self.assertEqual(exports[0]["kind"], "regular")
+        self.assertEqual(exports[0]["address"], 42)
+        self.assertFalse(exports[0]["weak_definition"])
+
+    def test_export_trie_parses_reexport_and_stub_resolver_terminals(self):
+        reexport = bytes([10, 8, 2]) + b"_target\x00\x00"
+        parsed_reexport = _parse_export_trie(reexport)
+        self.assertEqual(parsed_reexport[0]["ordinal"], 2)
+        self.assertEqual(parsed_reexport[0]["import_name"], "_target")
+        self.assertTrue(parsed_reexport[0]["reexport"])
+        stub_resolver = bytes([3, 0x10, 0x20, 0x30, 0])
+        parsed_stub = _parse_export_trie(stub_resolver)
+        self.assertEqual(parsed_stub[0]["stub_address"], 0x20)
+        self.assertEqual(parsed_stub[0]["resolver_address"], 0x30)
+        self.assertTrue(parsed_stub[0]["stub_and_resolver"])
+
+    def test_export_trie_rejects_child_cycle_and_out_of_range_offset(self):
+        cyclic = b"\x00\x01x\x00\x00"
+        with self.assertRaises(MachOParseError):
+            _parse_export_trie(cyclic)
+        out_of_range = b"\x00\x01x\x00\x7f"
+        with self.assertRaises(MachOParseError):
+            _parse_export_trie(out_of_range)
+
+    def test_export_trie_rejects_truncated_terminal_and_bad_edges(self):
+        with self.assertRaises(MachOParseError):
+            _parse_export_trie(b"\x05\x00")
+        with self.assertRaises(MachOParseError):
+            _parse_export_trie(b"\x00\x01unterminated")
+
+    def test_export_trie_node_limit_is_enforced(self):
+        with self.assertRaises(ValueError):
+            _parse_export_trie(b"\x00\x00", max_nodes=0)
+
+    def test_lc_dyld_exports_trie_command_parses_payload(self):
+        trie = b"\x00\x01_foo\x00\x08\x02\x00\x2a\x00"
+        command = struct.pack("<IIII", 0x80000033, 16, 48, len(trie))
+        parsed = parse_macho(thin64(command, 1) + trie)
+        details = parsed.slices[0].image.commands[0].details
+        self.assertEqual(details["exports"][0]["name"], "_foo")
+
+    def test_dyld_info_export_stream_parses_trie(self):
+        trie = b"\x00\x01_foo\x00\x08\x02\x00\x2a\x00"
+        export_offset = 80
+        command = struct.pack("<12I", 0x22, 48, 0, 0, 0, 0, 0, 0, 0, 0, export_offset, len(trie))
+        parsed = parse_macho(thin64(command, 1) + trie)
+        stream = parsed.slices[0].image.commands[0].details["streams"]["export"]
+        self.assertEqual(stream["symbols"][0]["name"], "_foo")
 
     def test_arm64e_shared_cache_unauthenticated_rebase_fields(self):
         raw = 0x123456789 | (0xAB << 34) | (0x155 << 42) | (0x21 << 52)
