@@ -276,7 +276,8 @@ xb_macho_runtime_status xb_macho_run_load_transaction(
         if (xb_image_lifecycle_advance(&lifecycle, index, XB_IMAGE_BOUND) !=
             XB_IMAGE_LIFECYCLE_OK) {
             xb_runtime_rollback(images, ops, operation_context, order,
-                order_count, handles, mapped, bound, rolled_back, result);
+                order_count, handles, mapped, bound, rolled_back,
+                partially_mapped, result);
             return xb_runtime_finish_failure(
                 XB_MACHO_RUNTIME_LIFECYCLE_ERROR,
                 XB_MACHO_RUNTIME_STAGE_BIND, index, &lifecycle,
