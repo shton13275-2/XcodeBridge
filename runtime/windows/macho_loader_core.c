@@ -171,6 +171,8 @@ static int xb_parse_rebases(const uint8_t *file_bytes, size_t file_size,
                             xb_parse_state *state) {
     const uint8_t *stream;
     size_t cursor = 0;
+    size_t linkedit_index;
+    int has_linkedit = 0;
     uint64_t segment_offset = 0;
     size_t segment_index = 0;
     int has_type = 0;
@@ -185,6 +187,24 @@ static int xb_parse_rebases(const uint8_t *file_bytes, size_t file_size,
         state->dyld.rebase_size == 0u ||
         !xb_range(file_size, state->dyld.rebase_offset,
                   state->dyld.rebase_size)) return 0;
+
+    for (linkedit_index = 0; linkedit_index < state->segment_count;
+         ++linkedit_index) {
+        const xb_segment_command_64 *segment =
+            &state->segments[linkedit_index];
+        if (memcmp(segment->name, "__LINKEDIT", 10u) == 0) {
+            uint64_t relative;
+            if (has_linkedit ||
+                state->dyld.rebase_offset < segment->file_offset) return 0;
+            relative = (uint64_t)state->dyld.rebase_offset -
+                       segment->file_offset;
+            if (relative > segment->file_size ||
+                state->dyld.rebase_size > segment->file_size - relative)
+                return 0;
+            has_linkedit = 1;
+        }
+    }
+    if (!has_linkedit) return 0;
 
     stream = file_bytes + state->dyld.rebase_offset;
     while (cursor < state->dyld.rebase_size && !done) {
