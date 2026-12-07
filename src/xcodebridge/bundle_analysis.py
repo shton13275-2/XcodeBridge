@@ -1,17 +1,19 @@
-"""Read-only Mach-O dependency analysis for an explicitly supplied bundle."""
+"""Read-only Mach-O dependency and optional chained-fixup analysis for a bundle."""
 from __future__ import annotations
 
 import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
+from xcodebridge.bundle_chained_analysis import analyze_bundle_chained_roots
 from xcodebridge.bundle_inventory import inventory_bundle
 from xcodebridge.dependencies import analyze_files
 
 DEFAULT_MAX_MACHO_FILES = 50_000
 DEFAULT_MAX_FILE_SIZE = 512 * 1024 * 1024
+DEFAULT_MAX_CHAINED_ROOTS = 128
 BUNDLE_KINDS = {
     "application_bundle", "framework_bundle", "xpc_service_bundle",
     "app_extension_bundle", "resource_bundle", "plugin_bundle",
@@ -115,12 +117,22 @@ def analyze_bundle(
     max_depth: int = 64,
     max_macho_files: int = DEFAULT_MAX_MACHO_FILES,
     max_file_size: int = DEFAULT_MAX_FILE_SIZE,
+    chained_roots: Sequence[str | Path] | None = None,
+    max_chained_roots: int = DEFAULT_MAX_CHAINED_ROOTS,
 ) -> dict[str, Any]:
-    """Inventory a bundle and statically analyze discovered Mach-O files."""
+    """Inventory a bundle and statically analyze its discovered Mach-O files.
+
+    When chained_roots is provided, each explicitly selected bundle-relative
+    or absolute Mach-O path also receives chained-fixup analysis. Dependency
+    paths for that analysis are derived only from confirmed edges in this
+    bundle's explicit static dependency graph.
+    """
     if not isinstance(max_macho_files, int) or isinstance(max_macho_files, bool) or max_macho_files < 1:
         raise ValueError("max_macho_files must be a positive integer")
     if not isinstance(max_file_size, int) or isinstance(max_file_size, bool) or max_file_size < 1:
         raise ValueError("max_file_size must be a positive integer")
+    if not isinstance(max_chained_roots, int) or isinstance(max_chained_roots, bool) or max_chained_roots < 1:
+        raise ValueError("max_chained_roots must be a positive integer")
 
     inventory = inventory_bundle(bundle_path, max_entries=max_entries, max_depth=max_depth)
     root = Path(inventory["root"])
@@ -165,6 +177,17 @@ def analyze_bundle(
             "limitations": ["No discovered Mach-O files passed the configured safety limits."],
         }
 
+    chained_analysis = None
+    if chained_roots is not None:
+        chained_analysis = analyze_bundle_chained_roots(
+            root,
+            chained_roots,
+            dependency_report,
+            selected,
+            max_file_size=max_file_size,
+            max_roots=max_chained_roots,
+        )
+
     relationships = _bundle_binary_relationships(inventory, dependency_report, root)
     resolution_counts: dict[str, int] = {}
     for edge in dependency_report["dependencies"]:
@@ -172,11 +195,15 @@ def analyze_bundle(
     partial = (
         inventory["status"] != "complete" or bool(truncation_reasons) or bool(skipped)
         or any(record["status"] == "error" for record in dependency_report["files"])
+        or (chained_analysis is not None and chained_analysis["status"] != "complete")
     )
     evidence = _evidence_assessment(
         inventory, len(discovered), len(selected), skipped, dependency_report, truncation_reasons
     )
-    return {
+    if chained_analysis is not None:
+        evidence["chained_fixup_analysis_status"] = chained_analysis["status"]
+
+    report = {
         "schema_version": 3,
         "analysis_mode": "read_only_bundle_static_dependency_analysis",
         "status": "partial" if partial else "complete",
@@ -184,6 +211,7 @@ def analyze_bundle(
         "limits": {
             "max_entries": max_entries, "max_depth": max_depth,
             "max_macho_files": max_macho_files, "max_file_size": max_file_size,
+            "max_chained_roots": max_chained_roots,
         },
         "summary": {
             "macho_files_discovered": len(discovered),
@@ -205,13 +233,19 @@ def analyze_bundle(
             "No symlink is followed; candidate paths are rechecked before parsing.",
             "Files above configured size/count limits are skipped.",
             "Dependency resolution is limited to explicitly supplied bundle images.",
-            "@rpath search order and @loader_path/@executable_path expansion are not implemented.",
+            "Only lexical @loader_path expansion and ordered @rpath evaluation rooted at @loader_path are supported; @executable_path, absolute runpath roots, and dyld fallback locations remain context-dependent.",
             "System dependencies are classified by path prefix and are not verified on disk.",
             "No binary is loaded or executed; this is not a dyld implementation.",
             "A complete report does not mean every dependency is resolved or Xcode is runnable.",
             "A real Xcode.app scan is required to establish the actual Xcode dependency graph.",
         ],
     }
+    if chained_analysis is not None:
+        report["chained_fixup_analysis"] = chained_analysis
+        report["limitations"].append(
+            "Opt-in chained-fixup analysis uses only the explicitly selected roots and dependency files confirmed by this bundle graph."
+        )
+    return report
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -223,14 +257,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-depth", type=int, default=64)
     parser.add_argument("--max-macho-files", type=int, default=DEFAULT_MAX_MACHO_FILES)
     parser.add_argument("--max-file-size", type=int, default=DEFAULT_MAX_FILE_SIZE)
+    parser.add_argument(
+        "--chained-root",
+        action="append",
+        default=None,
+        metavar="BUNDLE_RELATIVE_PATH",
+        help="also analyze chained fixups for this explicitly selected Mach-O file; may be supplied more than once",
+    )
+    parser.add_argument("--max-chained-roots", type=int, default=DEFAULT_MAX_CHAINED_ROOTS)
     parser.add_argument("--output", type=Path, help="write JSON report to this path")
     args = parser.parse_args(argv)
     try:
         report = analyze_bundle(
             args.bundle, max_entries=args.max_entries, max_depth=args.max_depth,
             max_macho_files=args.max_macho_files, max_file_size=args.max_file_size,
+            chained_roots=args.chained_root, max_chained_roots=args.max_chained_roots,
         )
-    except (OSError, ValueError) as exc:
+    except (OSError, TypeError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     rendered = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
