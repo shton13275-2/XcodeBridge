@@ -96,6 +96,13 @@ static int xb_bind_range(size_t size, uint64_t offset, uint64_t length) {
            length <= (uint64_t)size - offset;
 }
 
+static int xb_bind_ranges_overlap(
+    uint64_t left_offset, uint64_t left_size,
+    uint64_t right_offset, uint64_t right_size) {
+    if (left_size == 0u || right_size == 0u) return 0;
+    return left_offset < right_offset + right_size &&
+           right_offset < left_offset + left_size;
+}
 static int xb_bind_parse_file_metadata(
     const uint8_t *bytes,
     size_t size,
@@ -216,6 +223,47 @@ static int xb_bind_parse_file_metadata(
     if (metadata->has_export_trie &&
         (metadata->export_trie_offset < command_end ||
          metadata->export_trie_size == 0u))
+        return 0;
+    if (metadata->has_symtab) {
+        uint64_t symbol_bytes =
+            (uint64_t)metadata->symtab.symbol_count *
+            (uint64_t)sizeof(xb_bind_nlist_64);
+        if (xb_bind_ranges_overlap(
+                metadata->symtab.symbol_offset, symbol_bytes,
+                metadata->symtab.string_offset,
+                metadata->symtab.string_size))
+            return 0;
+        if (metadata->has_dyld_info &&
+            xb_bind_ranges_overlap(
+                metadata->symtab.symbol_offset, symbol_bytes,
+                metadata->dyld_info.bind_offset,
+                metadata->dyld_info.bind_size))
+            return 0;
+        if (metadata->has_dyld_info &&
+            xb_bind_ranges_overlap(
+                metadata->symtab.string_offset,
+                metadata->symtab.string_size,
+                metadata->dyld_info.bind_offset,
+                metadata->dyld_info.bind_size))
+            return 0;
+        if (metadata->has_export_trie &&
+            (xb_bind_ranges_overlap(
+                 metadata->symtab.symbol_offset, symbol_bytes,
+                 metadata->export_trie_offset,
+                 metadata->export_trie_size) ||
+             xb_bind_ranges_overlap(
+                 metadata->symtab.string_offset,
+                 metadata->symtab.string_size,
+                 metadata->export_trie_offset,
+                 metadata->export_trie_size)))
+            return 0;
+    }
+    if (metadata->has_dyld_info && metadata->has_export_trie &&
+        xb_bind_ranges_overlap(
+            metadata->dyld_info.bind_offset,
+            metadata->dyld_info.bind_size,
+            metadata->export_trie_offset,
+            metadata->export_trie_size))
         return 0;
     return 1;
 }
