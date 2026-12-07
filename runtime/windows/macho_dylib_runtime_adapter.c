@@ -1,4 +1,5 @@
 #include "macho_dylib_runtime_adapter.h"
+#include "macho_runtime_classic_binding.h"
 
 #include <string.h>
 
@@ -123,22 +124,18 @@ static int xb_macho_dylib_runtime_bind(
     void *image_handle) {
     xb_macho_dylib_runtime_image *image;
 
-    (void)operation_context;
-    (void)image_index;
     if (spec == NULL || spec->user_context == NULL)
         return 0;
 
     image = (xb_macho_dylib_runtime_image *)spec->user_context;
-    /*
-     * This is intentionally a verified no-op: the mapper accepts bounded
-     * segment, ID, dependency-declaration, and RPATH metadata only. It still
-     * rejects binding, rebase, chained-fixup, export, symbol, and initializer
-     * commands. Do not extend this callback to claim general symbol binding.
-     */
-    return image_handle == &image->mapped_image &&
-           image->mapped_image.allocation != NULL &&
-           image->mapped_image.segment_count ==
-               image->validated_plan.segment_count;
+    if (image_handle != &image->mapped_image ||
+        image->mapped_image.allocation == NULL ||
+        image->mapped_image.segment_count !=
+            image->validated_plan.segment_count)
+        return 0;
+
+    return xb_macho_bind_classic_runtime_image(
+        operation_context, image_index, spec, image_handle);
 }
 
 static int xb_macho_dylib_runtime_unmap(
