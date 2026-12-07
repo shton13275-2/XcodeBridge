@@ -104,6 +104,76 @@ xb_dylib_metadata_status xb_macho_inspect_dylib_metadata(
     return XB_DYLIB_METADATA_OK;
 }
 
+
+xb_dylib_metadata_status xb_macho_inspect_rpaths(
+    const uint8_t *file_bytes,
+    size_t file_size,
+    char (*runpaths)[XB_DYLIB_METADATA_NAME_CAPACITY],
+    size_t runpath_capacity,
+    size_t *runpath_count) {
+    char staged[XB_DYLIB_METADATA_MAX_RPATHS][XB_DYLIB_METADATA_NAME_CAPACITY];
+    uint32_t command_count, command_bytes, i;
+    size_t cursor, command_end, found = 0u;
+
+    if (runpath_count == NULL) return XB_DYLIB_METADATA_INVALID_ARGUMENT;
+    *runpath_count = 0u;
+    if (file_bytes == NULL || file_size < XB_HEADER_SIZE ||
+        (runpath_capacity != 0u && runpaths == NULL))
+        return XB_DYLIB_METADATA_INVALID_ARGUMENT;
+    if (xb_read_u32(file_bytes) != XB_MH_MAGIC_64 ||
+        (int32_t)xb_read_u32(file_bytes + 4u) != XB_CPU_TYPE_X86_64)
+        return XB_DYLIB_METADATA_MALFORMED;
+
+    command_count = xb_read_u32(file_bytes + 16u);
+    command_bytes = xb_read_u32(file_bytes + 20u);
+    if (command_count > XB_MAX_COMMANDS ||
+        !xb_range(file_size, XB_HEADER_SIZE, command_bytes))
+        return XB_DYLIB_METADATA_MALFORMED;
+
+    cursor = XB_HEADER_SIZE;
+    command_end = cursor + (size_t)command_bytes;
+    for (i = 0u; i < command_count; ++i) {
+        uint32_t command, command_size;
+        if (!xb_range(command_end, cursor, XB_LOAD_COMMAND_SIZE))
+            return XB_DYLIB_METADATA_MALFORMED;
+        command = xb_read_u32(file_bytes + cursor);
+        command_size = xb_read_u32(file_bytes + cursor + 4u);
+        if (command_size < XB_LOAD_COMMAND_SIZE ||
+            (command_size & 3u) != 0u ||
+            !xb_range(command_end, cursor, command_size))
+            return XB_DYLIB_METADATA_MALFORMED;
+
+        if (command == UINT32_C(0x8000001C)) {
+            uint32_t path_offset;
+            size_t j, length;
+            if (command_size < 12u) return XB_DYLIB_METADATA_MALFORMED;
+            path_offset = xb_read_u32(file_bytes + cursor + 8u);
+            if (path_offset < 12u || path_offset >= command_size)
+                return XB_DYLIB_METADATA_MALFORMED;
+            length = 0u;
+            for (j = path_offset; j < command_size; ++j) {
+                if (file_bytes[cursor + j] == 0u) break;
+                ++length;
+            }
+            if (j == command_size || length == 0u ||
+                length >= XB_DYLIB_METADATA_NAME_CAPACITY)
+                return XB_DYLIB_METADATA_MALFORMED;
+            if (found >= XB_DYLIB_METADATA_MAX_RPATHS ||
+                found >= runpath_capacity)
+                return XB_DYLIB_METADATA_CAPACITY_EXCEEDED;
+            memset(staged[found], 0, sizeof(staged[found]));
+            memcpy(staged[found], file_bytes + cursor + path_offset, length);
+            ++found;
+        }
+        cursor += command_size;
+    }
+    if (cursor != command_end) return XB_DYLIB_METADATA_MALFORMED;
+    for (i = 0u; i < found; ++i)
+        memcpy(runpaths[i], staged[i], sizeof(staged[i]));
+    *runpath_count = found;
+    return XB_DYLIB_METADATA_OK;
+}
+
 const char *xb_dylib_metadata_status_name(xb_dylib_metadata_status status) {
     switch (status) {
     case XB_DYLIB_METADATA_OK: return "ok";

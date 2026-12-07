@@ -10,6 +10,7 @@ extern "C" {
 
 #define XB_DYLIB_METADATA_MAX_DEPENDENCIES 32u
 #define XB_DYLIB_METADATA_NAME_CAPACITY 256u
+#define XB_DYLIB_METADATA_MAX_RPATHS 16u
 
 typedef enum xb_dylib_metadata_status {
     XB_DYLIB_METADATA_OK = 0,
@@ -41,6 +42,18 @@ xb_dylib_metadata_status xb_macho_inspect_dylib_metadata(
     xb_dylib_dependency *dependencies,
     size_t dependency_capacity,
     size_t *dependency_count);
+
+/*
+ * Extract LC_RPATH strings from a bounded 64-bit x86_64 Mach-O load-command
+ * table. The returned strings preserve command order and lexical spelling.
+ * On failure, *runpath_count is zero and runpaths is unchanged.
+ */
+xb_dylib_metadata_status xb_macho_inspect_rpaths(
+    const uint8_t *file_bytes,
+    size_t file_size,
+    char (*runpaths)[XB_DYLIB_METADATA_NAME_CAPACITY],
+    size_t runpath_capacity,
+    size_t *runpath_count);
 
 const char *xb_dylib_metadata_status_name(xb_dylib_metadata_status status);
 
