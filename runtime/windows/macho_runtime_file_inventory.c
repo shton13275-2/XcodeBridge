@@ -73,7 +73,6 @@ xb_macho_build_runtime_file_inventory(
     staged->image_count = image_count;
 
     memset(inventory_images, 0, sizeof(inventory_images));
-    memset(dependency_names, 0, sizeof(dependency_names));
     memset(graph_images, 0, sizeof(graph_images));
     memset(graph_edges, 0, sizeof(graph_edges));
 
