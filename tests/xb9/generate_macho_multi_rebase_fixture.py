@@ -26,16 +26,19 @@ def uleb(value: int) -> bytes:
         out.append(b | (0x80 if value else 0))
         if not value: return bytes(out)
 
-def build(*, bad_offset=False, truncated=False, bad_target=False) -> bytes:
+def build(*, bad_offset=False, truncated=False, bad_target=False,
+          writable_executable=False, oversized_span=False) -> bytes:
     stream=(bytes((0x11,0x21))+uleb(DATA_SIZE if bad_offset else 0)+
             bytes((0x52,0x21,0x18,0x60,0x01,0x00)))
     if truncated: stream=bytes((0x11,0x21,0x00,0x52,0x21,0x18,0x60,0x80))
     def segment(name, vm, size, off, maxp, initp):
         return SEG.pack(0x19,72,name.ljust(16,b"\0"),vm,size,off,size,maxp,initp,0,0)
     commands=(
-        segment(b"__TEXT",BASE,TEXT_SIZE,0,5,5)+
+        segment(b"__TEXT",BASE,TEXT_SIZE,0,7 if writable_executable else 5,
+                7 if writable_executable else 5)+
         segment(b"__DATA",BASE+DATA_OFF,DATA_SIZE,DATA_OFF,3,3)+
-        segment(b"__LINKEDIT",BASE+LINKEDIT_OFF,0x1000,LINKEDIT_OFF,1,1)+
+        segment(b"__LINKEDIT",BASE+LINKEDIT_OFF+(0x50000000 if oversized_span else 0),
+                0x1000,LINKEDIT_OFF,1,1)+
         DYLD.pack(0x80000022,48,LINKEDIT_OFF,len(stream),0,0,0,0,0,0,0,0)+
         MAIN.pack(0x80000028,24,ENTRY,0))
     header=HEADER.pack(0xFEEDFACF,0x01000007,3,2,5,len(commands),0,0)
@@ -51,7 +54,9 @@ def build(*, bad_offset=False, truncated=False, bad_target=False) -> bytes:
 def write(output: Path):
     output.mkdir(parents=True,exist_ok=True)
     cases={"valid":build(),"bad-offset":build(bad_offset=True),
-           "truncated-uleb":build(truncated=True),"bad-target":build(bad_target=True)}
+           "truncated-uleb":build(truncated=True),"bad-target":build(bad_target=True),
+           "bad-protection":build(writable_executable=True),
+           "oversized-span":build(oversized_span=True)}
     manifest={"schema_version":1,"kind":"synthetic-macho-multi-rebase",
       "file_size":FILE_SIZE,"apple_sdk_used":False,"cases":{}}
     for name,data in cases.items():
