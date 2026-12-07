@@ -170,7 +170,7 @@ xb_macho_runtime_status xb_macho_run_load_transaction(
 
     result->order_count = order_count;
     for (i = 0u; i < order_count; ++i)
-        result->initialization_order[i] = order[i];
+        result->dependency_order[i] = order[i];
 
     /* Validate every image before any callback is allowed to map memory. */
     for (i = 0u; i < image_count; ++i) {
