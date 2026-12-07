@@ -1,20 +1,20 @@
-"""Read-only end-to-end chained-fixup analysis for Mach-O files.
+"""Read-only chained-fixup analysis for Mach-O files and explicit dependencies.
 
-The input file is parsed from disk, then every architecture slice is passed
-through the existing fixup planner and static analysis stages. No dependency
-paths are followed, no image is loaded, and no pointer fixups are applied.
+Only the root file and dependency files explicitly supplied by the caller are
+opened. Embedded dependency paths are never searched or followed implicitly.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from xcodebridge.fixup_analysis import analyze_chained_fixups
 from xcodebridge.fixup_plan import build_chained_fixup_plan
-from xcodebridge.macho import parse_file
+from xcodebridge.macho import MachOFile, ThinImage, parse_file
 
 DEFAULT_MAX_FILE_SIZE = 512 * 1024 * 1024
 _SUMMARY_FIELDS = (
@@ -25,31 +25,143 @@ _SUMMARY_FIELDS = (
 )
 
 
+def _normalize_dependency_paths(
+    dependency_paths: Mapping[str, str | Path] | None,
+) -> dict[str, Path]:
+    if dependency_paths is None:
+        return {}
+    if not isinstance(dependency_paths, Mapping):
+        raise TypeError("dependency_paths must map Mach-O install names to explicit file paths")
+
+    normalized: dict[str, Path] = {}
+    for install_name, file_path in dependency_paths.items():
+        if not isinstance(install_name, str) or not install_name.strip():
+            raise ValueError("dependency install names must be non-empty strings")
+        if not isinstance(file_path, (str, Path)):
+            raise TypeError("dependency file paths must be strings or pathlib.Path values")
+        if isinstance(file_path, str) and not file_path.strip():
+            raise ValueError("dependency file paths must be non-empty")
+        normalized[install_name] = Path(file_path)
+    return normalized
+
+
+def _parse_dependency_inputs(
+    dependency_paths: Mapping[str, Path],
+    *,
+    max_file_size: int,
+) -> dict[str, dict[str, Any]]:
+    """Parse only caller-supplied dependency files and preserve parse failures."""
+    records: dict[str, dict[str, Any]] = {}
+    for install_name, file_path in dependency_paths.items():
+        try:
+            parsed = parse_file(file_path, max_file_size=max_file_size)
+        except (OSError, ValueError) as exc:
+            records[install_name] = {
+                "install_name": install_name,
+                "path": str(file_path),
+                "status": "dependency_file_parse_error",
+                "error": str(exc),
+                "parsed": None,
+            }
+        else:
+            records[install_name] = {
+                "install_name": install_name,
+                "path": str(file_path),
+                "status": "parsed",
+                "format": parsed.format,
+                "slice_count": len(parsed.slices),
+                "parsed": parsed,
+            }
+    return records
+
+
+def _select_dependency_slices(
+    image: ThinImage,
+    dependency_records: Mapping[str, dict[str, Any]],
+) -> tuple[dict[str, ThinImage], list[dict[str, Any]]]:
+    """Select one exact CPU type/subtype slice for each explicit install-name input."""
+    selected: dict[str, ThinImage] = {}
+    reports: list[dict[str, Any]] = []
+
+    for install_name, record in dependency_records.items():
+        report: dict[str, Any] = {
+            "install_name": install_name,
+            "path": record["path"],
+            "status": record["status"],
+        }
+        parsed = record.get("parsed")
+        if not isinstance(parsed, MachOFile):
+            if record.get("error") is not None:
+                report["error"] = record["error"]
+            reports.append(report)
+            continue
+
+        matches = [
+            (slice_index, fat_slice.image)
+            for slice_index, fat_slice in enumerate(parsed.slices)
+            if (
+                fat_slice.image.cpu_type == image.cpu_type
+                and fat_slice.image.cpu_subtype == image.cpu_subtype
+            )
+        ]
+        report["candidate_slice_count"] = len(matches)
+        if not matches:
+            report["status"] = "dependency_architecture_slice_not_found"
+        elif len(matches) > 1:
+            report["status"] = "dependency_architecture_slice_ambiguous"
+            report["matching_slice_indices"] = [index for index, _ in matches]
+        else:
+            slice_index, dependency_image = matches[0]
+            selected[install_name] = dependency_image
+            report["status"] = "dependency_image_selected"
+            report["selected_slice_index"] = slice_index
+        reports.append(report)
+
+    return selected, reports
+
+
 def analyze_chained_fixup_file(
     path: str | Path,
     *,
+    dependency_paths: Mapping[str, str | Path] | None = None,
     max_file_size: int = DEFAULT_MAX_FILE_SIZE,
 ) -> dict[str, Any]:
-    """Parse a Mach-O file and analyze chained fixups in every architecture slice.
+    """Analyze chained fixups from one Mach-O file and optional explicit dependencies.
 
-    The file is opened only through the bounded, read-only Mach-O parser.
-    Dependency images are deliberately not discovered or opened; self-export
-    metadata is still available to the existing planner.
+    dependency_paths maps an exact dylib install name from the root image's
+    load commands to a caller-supplied file path. A dependency is made available
+    to symbol resolution only when exactly one slice matches the root image's
+    CPU type and subtype. No install name is automatically searched on disk.
     """
+    normalized_dependencies = _normalize_dependency_paths(dependency_paths)
     parsed = parse_file(path, max_file_size=max_file_size)
+    dependency_records = _parse_dependency_inputs(
+        normalized_dependencies,
+        max_file_size=max_file_size,
+    )
+
     slice_reports: list[dict[str, Any]] = []
     aggregate = {field: 0 for field in _SUMMARY_FIELDS}
     status_counts: dict[str, int] = {}
     chained_command_count = 0
     entry_count = 0
+    selected_dependency_total = 0
 
     for slice_index, fat_slice in enumerate(parsed.slices):
         image = fat_slice.image
-        plan = build_chained_fixup_plan(image)
+        dependency_images, dependency_selection = _select_dependency_slices(
+            image,
+            dependency_records,
+        )
+        plan = build_chained_fixup_plan(
+            image,
+            dependency_images=dependency_images,
+        )
         analysis = analyze_chained_fixups(image, plan)
 
         chained_command_count += plan["command_count"]
         entry_count += plan["entry_count"]
+        selected_dependency_total += len(dependency_images)
         for field in _SUMMARY_FIELDS:
             aggregate[field] += analysis[field]
         for status, count in analysis["status_counts"].items():
@@ -63,6 +175,8 @@ def analyze_chained_fixup_file(
             },
             "file_type": image.file_type_name,
             "chained_fixup_command_count": plan["command_count"],
+            "dependency_images_supplied": len(dependency_images),
+            "dependency_selection": dependency_selection,
             "plan_summary": {
                 "segment_count": plan["segment_count"],
                 "entry_count": plan["entry_count"],
@@ -73,8 +187,17 @@ def analyze_chained_fixup_file(
             "analysis": analysis,
         })
 
+    dependency_input_reports = [
+        {
+            key: value
+            for key, value in record.items()
+            if key != "parsed"
+        }
+        for record in dependency_records.values()
+    ]
+
     return {
-        "version": 1,
+        "version": 2,
         "mode": "read_only_file_chained_fixup_analysis",
         "source": {
             "path": str(Path(path)),
@@ -85,9 +208,12 @@ def analyze_chained_fixup_file(
             "architecture_slices": len(parsed.slices),
             "chained_fixup_commands": chained_command_count,
             "fixup_entries": entry_count,
+            "dependency_files_supplied": len(normalized_dependencies),
+            "dependency_images_selected_across_slices": selected_dependency_total,
             **aggregate,
             "status_counts": dict(sorted(status_counts.items())),
         },
+        "dependency_inputs": dependency_input_reports,
         "slices": slice_reports,
         "execution_boundary": {
             "macho_code_executed": False,
@@ -98,15 +224,25 @@ def analyze_chained_fixup_file(
             "fixups_applied": False,
             "memory_modified": False,
         },
-        "dependency_images_supplied": 0,
         "limitations": [
-            "Only the explicitly supplied Mach-O file is opened.",
-            "Embedded dependency paths are not followed and dependency files are not opened.",
-            "External imports may remain unresolved without explicitly supplied dependency images.",
+            "Only the root file and dependency files explicitly supplied by the caller are opened.",
+            "Embedded dependency paths are never searched or followed implicitly.",
+            "A dependency image is selected only when exactly one slice matches CPU type and subtype.",
+            "Unprovided, unreadable, architecture-mismatched, or ambiguous dependencies remain unresolved.",
+            "Static export metadata resolution does not calculate live symbol addresses or apply pointer fixups.",
             "A successful static report does not establish dyld, Objective-C, Swift, AppKit, or Xcode runtime compatibility.",
             "Synthetic fixture success is not validation against an authentic Xcode.app binary.",
         ],
     }
+
+
+def _parse_dependency_argument(value: str) -> tuple[str, str]:
+    install_name, separator, file_path = value.partition("=")
+    if not separator or not install_name.strip() or not file_path.strip():
+        raise argparse.ArgumentTypeError(
+            "dependency must use INSTALL_NAME=FILE_PATH"
+        )
+    return install_name, file_path
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -114,6 +250,14 @@ def main(argv: list[str] | None = None) -> int:
         description="Read-only chained-fixup analysis for a Mach-O file."
     )
     parser.add_argument("path", type=Path, help="Mach-O or FAT Mach-O file")
+    parser.add_argument(
+        "--dependency",
+        action="append",
+        default=[],
+        type=_parse_dependency_argument,
+        metavar="INSTALL_NAME=FILE_PATH",
+        help="explicit dependency image; may be supplied more than once",
+    )
     parser.add_argument(
         "--max-file-size",
         type=int,
@@ -123,9 +267,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, help="write the JSON report to this path")
     args = parser.parse_args(argv)
 
+    dependency_paths: dict[str, str] = {}
+    for install_name, file_path in args.dependency:
+        if install_name in dependency_paths:
+            parser.error(f"duplicate dependency install name: {install_name}")
+        dependency_paths[install_name] = file_path
+
     try:
         report = analyze_chained_fixup_file(
             args.path,
+            dependency_paths=dependency_paths,
             max_file_size=args.max_file_size,
         )
         rendered = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
@@ -134,7 +285,7 @@ def main(argv: list[str] | None = None) -> int:
             args.output.write_text(rendered, encoding="utf-8")
         else:
             print(rendered, end="")
-    except (OSError, ValueError) as exc:
+    except (OSError, TypeError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     return 0
