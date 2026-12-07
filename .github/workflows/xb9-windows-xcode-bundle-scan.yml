@@ -44,7 +44,7 @@ jobs:
           & "$out/windows_macho_file_reader_probe.exe" (Join-Path $out "thin.macho") (Join-Path $out "universal.macho")
           if ($LASTEXITCODE -ne 0) { throw "Fixture generation failed: $LASTEXITCODE" }
           Copy-Item (Join-Path $out "thin.macho") (Join-Path $nested "clang")
-          Copy-Item (Join-Path $out "universal.macho") (Join-Path $bundle "Contents/MacOS/Xcode")
+          Copy-Item (Join-Path $out "universal.macho") (Join-Path $bundle "Contents/MacOS-Xcode")
           New-Item -ItemType Directory -Force -Path (Join-Path $bundle "Contents/Resources") | Out-Null
           Set-Content -Path (Join-Path $bundle "Contents/Resources/Info.plist") -Value "not a Mach-O file"
           $reportPath = Join-Path $out "bundle-inventory.json"
