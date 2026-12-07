@@ -54,7 +54,8 @@ int main(void) {
         !unchanged(image, before, sizeof(image)))
         return 3;
 
-    init_intent(&intents[0], 0u, INT64_MAX);
+    addresses[0] = UINT64_MAX;
+    init_intent(&intents[0], 0u, 1);
     status = xb_macho_apply_bind_batch(image, sizeof(image), segments, 1u,
                                        intents, addresses, 1u);
     if (status != XB_BIND_APPLY_ADDRESS_OVERFLOW ||
