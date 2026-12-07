@@ -737,6 +737,56 @@ def _parse_export_trie(data: bytes, *, max_nodes: int = 100_000) -> list[dict[st
     return exports
 
 
+def _build_chained_import_binding_hints(
+    imports: list[dict[str, Any]], dylibs: list[str],
+    exports_by_name: dict[str, dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Annotate chained imports with static lookup scope hints; never resolves external symbols."""
+    special_ordinals = {
+        -1: "main_executable",
+        -2: "flat_lookup",
+        -3: "weak_lookup",
+    }
+    bindings: list[dict[str, Any]] = []
+    for imported in imports:
+        ordinal = imported["library_ordinal"]
+        symbol_name = imported.get("symbol_name")
+        binding: dict[str, Any] = {
+            "import_index": imported["index"],
+            "library_ordinal": ordinal,
+            "symbol_name": symbol_name,
+            "weak_import": imported["weak_import"],
+            "addend": imported["addend"],
+        }
+        if symbol_name is None:
+            binding.update(scope="unknown", status="symbol_name_unavailable")
+        elif ordinal == 0:
+            local_export = exports_by_name.get(symbol_name)
+            binding.update(
+                scope="self",
+                status="matched_self_export" if local_export is not None else "self_export_not_found",
+            )
+            if local_export is not None:
+                binding["export"] = local_export
+        elif ordinal in special_ordinals:
+            binding.update(scope=special_ordinals[ordinal], status="runtime_lookup_required")
+        elif ordinal > 0:
+            dependency_index = ordinal - 1
+            binding["dependency_index"] = dependency_index
+            if dependency_index < len(dylibs):
+                binding.update(
+                    scope="dependency",
+                    dependency_path=dylibs[dependency_index],
+                    status="external_dependency_not_loaded",
+                )
+            else:
+                binding.update(scope="dependency", status="dependency_ordinal_out_of_range")
+        else:
+            binding.update(scope="unknown", status="unsupported_special_ordinal")
+        bindings.append(binding)
+    return bindings
+
+
 def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
     _need(data, 0, 4, "Mach-O magic")
     magic = data[:4]
@@ -938,6 +988,22 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
 
     if cursor != command_end:
         raise MachOParseError("load-command sizes do not match sizeofcmds")
+
+    # Build a symbol-name index from either supported export-trie load-command source.
+    exports_by_name: dict[str, dict[str, Any]] = {}
+    for export_command in commands:
+        direct_exports = export_command.details.get("exports", [])
+        dyld_info_exports = export_command.details.get("streams", {}).get("export", {}).get("symbols", [])
+        for export_record in direct_exports + dyld_info_exports:
+            exports_by_name.setdefault(export_record["name"], export_record)
+
+    # Attach static import lookup hints after dependency and export metadata are complete.
+    for command in commands:
+        chained = command.details.get("chained_fixups")
+        if chained:
+            chained["import_bindings"] = _build_chained_import_binding_hints(
+                chained["imports"], dylibs, exports_by_name
+            )
 
     # Resolve starts-in-image segment indices only after every segment command is known.
     for command in commands:

@@ -1,7 +1,7 @@
 import struct
 import unittest
 
-from xcodebridge.macho import MachOParseError, _decode_chained_ptr_64, _decode_chained_ptr_arm64e, _decode_chained_ptr_arm64e_shared_cache, _parse_export_trie, parse_file, parse_macho
+from xcodebridge.macho import MachOParseError, _build_chained_import_binding_hints, _decode_chained_ptr_64, _decode_chained_ptr_arm64e, _decode_chained_ptr_arm64e_shared_cache, _parse_export_trie, parse_file, parse_macho
 
 
 def thin64(commands=b"", ncmds=0, cpu_type=0x01000007, cpu_subtype=3):
@@ -501,6 +501,41 @@ class MachOParserTests(unittest.TestCase):
         self.assertEqual(bind["ordinal"], 0x321)
         self.assertEqual(bind["diversity"], 0xBEEF)
         self.assertEqual(bind["key"], 3)
+
+    def test_chained_import_binding_hints_classify_library_ordinals(self):
+        imports = [
+            {"index": 0, "library_ordinal": 0, "symbol_name": "_local", "weak_import": False, "addend": 1},
+            {"index": 1, "library_ordinal": 1, "symbol_name": "_dep", "weak_import": True, "addend": -2},
+            {"index": 2, "library_ordinal": -1, "symbol_name": "_main", "weak_import": False, "addend": 0},
+            {"index": 3, "library_ordinal": -2, "symbol_name": "_flat", "weak_import": False, "addend": 0},
+            {"index": 4, "library_ordinal": -3, "symbol_name": "_weak", "weak_import": True, "addend": 0},
+            {"index": 5, "library_ordinal": 9, "symbol_name": "_missing", "weak_import": False, "addend": 0},
+            {"index": 6, "library_ordinal": -4, "symbol_name": "_unknown", "weak_import": False, "addend": 0},
+            {"index": 7, "library_ordinal": 1, "symbol_name": None, "weak_import": False, "addend": 0},
+        ]
+        local_export = {"name": "_local", "kind": "regular", "address": 64}
+        bindings = _build_chained_import_binding_hints(
+            imports, ["/usr/lib/libExample.dylib"], {"_local": local_export}
+        )
+        self.assertEqual(bindings[0]["scope"], "self")
+        self.assertEqual(bindings[0]["status"], "matched_self_export")
+        self.assertEqual(bindings[0]["export"], local_export)
+        self.assertEqual(bindings[1]["dependency_path"], "/usr/lib/libExample.dylib")
+        self.assertEqual(bindings[1]["status"], "external_dependency_not_loaded")
+        self.assertTrue(bindings[1]["weak_import"])
+        self.assertEqual(bindings[2]["scope"], "main_executable")
+        self.assertEqual(bindings[3]["scope"], "flat_lookup")
+        self.assertEqual(bindings[4]["scope"], "weak_lookup")
+        self.assertEqual(bindings[5]["status"], "dependency_ordinal_out_of_range")
+        self.assertEqual(bindings[6]["status"], "unsupported_special_ordinal")
+        self.assertEqual(bindings[7]["status"], "symbol_name_unavailable")
+
+    def test_chained_import_binding_hints_keep_missing_self_export_unresolved(self):
+        imported = [{"index": 0, "library_ordinal": 0, "symbol_name": "_absent", "weak_import": False, "addend": 0}]
+        bindings = _build_chained_import_binding_hints(imported, [], {})
+        self.assertEqual(bindings[0]["scope"], "self")
+        self.assertEqual(bindings[0]["status"], "self_export_not_found")
+        self.assertNotIn("export", bindings[0])
 
     def test_export_trie_parses_regular_symbol_and_shared_prefix(self):
         trie = b"\x00\x01_foo\x00\x08\x02\x00\x2a\x00"
