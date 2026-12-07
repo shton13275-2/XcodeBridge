@@ -12,6 +12,13 @@ extern "C" {
 #define XB_DYLIB_METADATA_NAME_CAPACITY 256u
 #define XB_DYLIB_METADATA_MAX_RPATHS 16u
 
+#define XB_MACHO_LC_LOAD_DYLIB UINT32_C(0x0000000C)
+#define XB_MACHO_LC_ID_DYLIB UINT32_C(0x0000000D)
+#define XB_MACHO_LC_LOAD_WEAK_DYLIB UINT32_C(0x80000018)
+#define XB_MACHO_LC_REEXPORT_DYLIB UINT32_C(0x8000001F)
+#define XB_MACHO_LC_LAZY_LOAD_DYLIB UINT32_C(0x00000020)
+#define XB_MACHO_LC_LOAD_UPWARD_DYLIB UINT32_C(0x80000023)
+
 typedef enum xb_dylib_metadata_status {
     XB_DYLIB_METADATA_OK = 0,
     XB_DYLIB_METADATA_INVALID_ARGUMENT,
@@ -29,7 +36,7 @@ typedef struct xb_dylib_dependency {
 
 /*
  * Metadata-only inspection of a 64-bit x86_64 Mach-O load-command table.
- * Recognizes LC_LOAD_DYLIB and LC_ID_DYLIB, validates bounded strings and
+ * Recognizes LC_LOAD_DYLIB, LC_ID_DYLIB, weak, re-export, lazy, and upward\n * dylib commands; validates bounded strings and
  * command extents, and copies dependency metadata to caller-owned storage.
  * It never opens paths, loads images, resolves symbols, or executes code.
  *

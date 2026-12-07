@@ -27,7 +27,7 @@ class MultiRebaseFixtureTests(unittest.TestCase):
     def test_writer_hashes(self):
         with tempfile.TemporaryDirectory() as d:
             m=write(Path(d))
-            self.assertEqual(set(m["cases"]),{"valid","bad-offset","truncated-uleb","bad-target"})
+            self.assertEqual(set(m["cases"]),{"valid","bad-offset","truncated-uleb","bad-target","bad-protection","oversized-span"})
             for c in m["cases"].values():
                 raw=(Path(d)/c["file"]).read_bytes()
                 self.assertEqual(hashlib.sha256(raw).hexdigest(),c["sha256"])
