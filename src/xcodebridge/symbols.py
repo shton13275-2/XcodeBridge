@@ -20,9 +20,9 @@ def _is_compatible_image(source: ThinImage, candidate: ThinImage) -> bool:
     return source.cpu_type == candidate.cpu_type and source.cpu_subtype == candidate.cpu_subtype
 
 
-def _export_candidates(image: ThinImage, symbol_name: str) -> list[dict[str, Any]]:
-    """Return distinct export records for a name across supported trie sources."""
-    matches: list[dict[str, Any]] = []
+def _build_export_index(image: ThinImage) -> dict[str, list[dict[str, Any]]]:
+    """Index distinct export records once per image across supported trie sources."""
+    index: dict[str, list[dict[str, Any]]] = {}
     for command in image.commands:
         details = command.details
         direct_exports = details.get("exports", [])
@@ -33,11 +33,15 @@ def _export_candidates(image: ThinImage, symbol_name: str) -> list[dict[str, Any
             if not isinstance(records, list):
                 continue
             for record in records:
-                if not isinstance(record, dict) or record.get("name") != symbol_name:
+                if not isinstance(record, dict):
                     continue
+                name = record.get("name")
+                if not isinstance(name, str):
+                    continue
+                matches = index.setdefault(name, [])
                 if not any(record == existing for existing in matches):
                     matches.append(record)
-    return matches
+    return index
 
 
 def _walk_export(
@@ -46,6 +50,7 @@ def _walk_export(
     symbol_name: str,
     provider: str,
     dependency_images: Mapping[str, ThinImage],
+    export_indexes: dict[int, dict[str, list[dict[str, Any]]]],
     visited: set[tuple[int, str]],
     reexport_chain: list[dict[str, str]],
     hops: int,
@@ -57,7 +62,11 @@ def _walk_export(
         return {"status": "reexport_cycle", "provider": provider, "reexport_chain": list(reexport_chain)}
     visited.add(marker)
 
-    candidates = _export_candidates(current_image, symbol_name)
+    export_index = export_indexes.get(id(current_image))
+    if export_index is None:
+        export_index = _build_export_index(current_image)
+        export_indexes[id(current_image)] = export_index
+    candidates = export_index.get(symbol_name, [])
     if not candidates:
         return {"status": "symbol_not_found", "provider": provider, "reexport_chain": list(reexport_chain)}
     if len(candidates) > 1:
@@ -112,7 +121,7 @@ def _walk_export(
     next_symbol_name = imported_name if imported_name else symbol_name
     return _walk_export(
         source_image, target_image, next_symbol_name, dependency_path,
-        dependency_images, visited, next_chain, hops + 1, max_reexport_hops,
+        dependency_images, export_indexes, visited, next_chain, hops + 1, max_reexport_hops,
     )
 
 
@@ -151,6 +160,7 @@ def resolve_chained_import_bindings(
         raise ValueError(f"max_reexport_hops must be between 0 and {MAX_REEXPORT_HOPS}")
 
     results: list[dict[str, Any]] = []
+    export_indexes: dict[int, dict[str, list[dict[str, Any]]]] = {}
     for command_index, command in enumerate(image.commands):
         chained = command.details.get("chained_fixups")
         if not isinstance(chained, dict):
@@ -190,7 +200,7 @@ def resolve_chained_import_bindings(
 
             if ordinal == 0:
                 result["scope"] = "self"
-                lookup = _walk_export(image, image, symbol_name, "self", dependency_images, set(), [], 0, max_reexport_hops)
+                lookup = _walk_export(image, image, symbol_name, "self", dependency_images, export_indexes, set(), [], 0, max_reexport_hops)
             elif ordinal == -1:
                 result["scope"] = "main_executable"
                 if main_executable is None:
@@ -203,7 +213,7 @@ def resolve_chained_import_bindings(
                     continue
                 lookup = _walk_export(
                     image, main_executable, symbol_name, "main_executable",
-                    dependency_images, set(), [], 0, max_reexport_hops,
+                    dependency_images, export_indexes, set(), [], 0, max_reexport_hops,
                 )
             elif ordinal in {-2, -3}:
                 result["scope"] = "flat_lookup" if ordinal == -2 else "weak_lookup"
@@ -231,7 +241,7 @@ def resolve_chained_import_bindings(
                     continue
                 lookup = _walk_export(
                     image, target_image, symbol_name, dependency_path,
-                    dependency_images, set(), [], 0, max_reexport_hops,
+                    dependency_images, export_indexes, set(), [], 0, max_reexport_hops,
                 )
             else:
                 result["status"] = "unsupported_special_ordinal"
