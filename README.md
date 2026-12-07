@@ -169,3 +169,10 @@ No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/
 - Negative fixtures cover an out-of-range `__DATA` rebase offset and a truncated ULEB128 value; both must be rejected before allocation.
 - This is a test-only subset, not general dyld, chained-fixup, binding, dylib, Darwin runtime, framework, or Xcode support. No Apple SDK, Xcode package, Apple framework binary, private header, or third-party source is used. See `docs/architecture/xb9-15-windows-macho-rebase.md`.
 - Verified on the latest code head in Windows workflow [#47609852251](https://github.com/actions/runs/47609852251), job `145956787543`: valid fixture returned `42`, the rebased pointer matched the actual mapped entry address, and both malformed fixtures were rejected before allocation. The workflow emitted `XB9_15_WINDOWS_MACHO_REBASE_OK` and uploaded [artifact #15970578667](https://github.com/actions/runs/47609852251/artifacts/15970578667). The full Python test job in run [#47609852266](https://github.com/actions/runs/47609852266) passed all **138 tests**.
+
+
+## XB9-16: Windows Mach-O multiple in-image pointer rebases
+
+- The next stage is scoped to multiple synthetic in-image pointer fixups, including consecutive and non-consecutive locations, strict stream bounds, pointer-target validation, and rejection before allocation for malformed data.
+- Apple dyld's public source confirms the relevant immediate-count and ULEB-count opcode processing and pointer-size advancement. See `docs/architecture/xb9-16-windows-macho-multi-rebase.md`.
+- This entry records the stage plan only. Implementation and Windows/Python CI validation are pending; no multi-rebase success is claimed.
