@@ -29,11 +29,11 @@ int main(void) {
     size_t selected_index = 99u;
 
     memset(candidates, 0, sizeof(candidates));
-    strcpy(candidates[0].path, "C:/MacRoot/Frameworks/First.dylib");
+    memcpy(candidates[0].path, "C:/MacRoot/Frameworks/First.dylib", sizeof("C:/MacRoot/Frameworks/First.dylib"));
     candidates[0].runpath_index = 0u;
-    strcpy(candidates[1].path, "C:/MacRoot/PlugIns/Second.dylib");
+    memcpy(candidates[1].path, "C:/MacRoot/PlugIns/Second.dylib", sizeof("C:/MacRoot/PlugIns/Second.dylib"));
     candidates[1].runpath_index = 1u;
-    strcpy(candidates[2].path, "C:/MacRoot/System/Third.dylib");
+    memcpy(candidates[2].path, "C:/MacRoot/System/Third.dylib", sizeof("C:/MacRoot/System/Third.dylib"));
     candidates[2].runpath_index = 2u;
 
     memset(&selected, 0xA5, sizeof(selected));
