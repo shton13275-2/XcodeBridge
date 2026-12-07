@@ -43,8 +43,8 @@ def build(*, bad_offset=False, truncated=False, bad_target=False) -> bytes:
     image[:32+len(commands)]=header+commands
     image[ENTRY:ENTRY+6]=bytes.fromhex("B82A000000C3")
     image[ENTRY2:ENTRY2+6]=bytes.fromhex("B82B000000C3")
-    struct.pack_into("<QQQ",image,DATA_OFF,
-        BASE+(0x3000 if bad_target else ENTRY),BASE+ENTRY,BASE+ENTRY2)
+    struct.pack_into("<QQ",image,DATA_OFF,BASE+(0x3000 if bad_target else ENTRY),BASE+ENTRY)
+    struct.pack_into("<Q",image,DATA_OFF+0x18,BASE+ENTRY2)
     image[LINKEDIT_OFF:LINKEDIT_OFF+len(stream)]=stream
     return bytes(image)
 
