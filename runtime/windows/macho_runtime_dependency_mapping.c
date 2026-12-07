@@ -67,12 +67,23 @@ static int xb_mapping_validate_discovery(
             image->dependency_count > XB_DYLIB_METADATA_MAX_DEPENDENCIES ||
             image->runpath_count > XB_DYLIB_METADATA_MAX_RPATHS)
             return 0;
+        for (j = 0u; j < image->runpath_count; ++j) {
+            if (!xb_mapping_valid_name(image->runpaths[j],
+                    sizeof(image->runpaths[j])))
+                return 0;
+        }
 
         for (j = 0u; j < image->dependency_count; ++j) {
             const xb_macho_runtime_discovered_dependency *dependency =
                 &image->dependencies[j];
             if (!xb_mapping_valid_name(dependency->install_name,
                     sizeof(dependency->install_name)))
+                return 0;
+            if (dependency->load_command != XB_MACHO_LC_LOAD_DYLIB &&
+                dependency->load_command != XB_MACHO_LC_LOAD_WEAK_DYLIB &&
+                dependency->load_command != XB_MACHO_LC_REEXPORT_DYLIB &&
+                dependency->load_command != XB_MACHO_LC_LAZY_LOAD_DYLIB &&
+                dependency->load_command != XB_MACHO_LC_LOAD_UPWARD_DYLIB)
                 return 0;
             if (dependency->state == XB_MACHO_RUNTIME_DEPENDENCY_RESOLVED) {
                 if (dependency->resolved_image_index >= discovery->image_count ||
@@ -84,11 +95,16 @@ static int xb_mapping_validate_discovery(
                     return 0;
                 ++resolved_count;
             } else if (dependency->state ==
-                           XB_MACHO_RUNTIME_DEPENDENCY_MISSING_WEAK ||
-                       dependency->state ==
+                           XB_MACHO_RUNTIME_DEPENDENCY_MISSING_WEAK) {
+                if (dependency->load_command != XB_MACHO_LC_LOAD_WEAK_DYLIB ||
+                    dependency->resolved_image_index !=
+                        XB_MACHO_RUNTIME_DISCOVERY_NO_IMAGE)
+                    return 0;
+            } else if (dependency->state ==
                            XB_MACHO_RUNTIME_DEPENDENCY_DEFERRED_LAZY) {
-                if (dependency->resolved_image_index !=
-                    XB_MACHO_RUNTIME_DISCOVERY_NO_IMAGE)
+                if (dependency->load_command != XB_MACHO_LC_LAZY_LOAD_DYLIB ||
+                    dependency->resolved_image_index !=
+                        XB_MACHO_RUNTIME_DISCOVERY_NO_IMAGE)
                     return 0;
             } else {
                 return 0;
