@@ -396,11 +396,6 @@ xb_macho_status xb_macho_load_image(const uint8_t *file_bytes,
     out_image->segment_count = state.segment_count;
     out_image->fixup_count = state.fixup_count;
 
-    if (!VirtualProtect(mapping, span, PAGE_NOACCESS, &old_protection)) {
-        xb_macho_unload_image(out_image);
-        return XB_MACHO_PROTECTION_FAILED;
-    }
-
     for (i = 0; i < state.segment_count; ++i) {
         const xb_segment_command_64 *segment = &state.segments[i];
         size_t destination = (size_t)(segment->vm_address - state.minimum_vm);
@@ -416,6 +411,11 @@ xb_macho_status xb_macho_load_image(const uint8_t *file_bytes,
             (uintptr_t)(fixup->target_vm_address - state.minimum_vm);
         size_t destination = (size_t)(fixup->vm_address - state.minimum_vm);
         memcpy(mapping + destination, &relocated, sizeof(relocated));
+    }
+
+    if (!VirtualProtect(mapping, span, PAGE_NOACCESS, &old_protection)) {
+        xb_macho_unload_image(out_image);
+        return XB_MACHO_PROTECTION_FAILED;
     }
 
     for (i = 0; i < state.segment_count; ++i) {
