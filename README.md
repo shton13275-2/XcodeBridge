@@ -176,3 +176,11 @@ No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/
 - The next stage is scoped to multiple synthetic in-image pointer fixups, including consecutive and non-consecutive locations, strict stream bounds, pointer-target validation, and rejection before allocation for malformed data.
 - Apple dyld's public source confirms the relevant immediate-count and ULEB-count opcode processing and pointer-size advancement. See `docs/architecture/xb9-16-windows-macho-multi-rebase.md`.
 - Implemented and verified a bounded synthetic probe for three in-image pointer fixups. Windows workflow [#47730416737](https://github.com/actions/runs/47730416737) passed on head `5963df22277cbb9b7d83ec145d0cfee6183ccee0`: the two controlled entries returned `42` and `43`, all three rebases were verified, and three malformed fixtures were rejected before allocation. The run emitted `XB9_16_WINDOWS_MACHO_MULTI_REBASE_OK` and uploaded [evidence artifact #16020539094](https://github.com/actions/runs/47730416737/artifacts/16020539094). The repository-wide Python workflow [#47730416827](https://github.com/actions/runs/47730416827) also passed. This remains a synthetic subset, not general Mach-O or Xcode compatibility.
+
+
+## XB9-17: Shared Windows Mach-O loader core
+
+- Introduced a reusable, Windows-only experimental loader module under `runtime/windows/` rather than keeping mapping and rebasing logic only in isolated probes.
+- The bounded subset validates x86_64 `MH_EXECUTE`, page-aligned non-overlapping segments, `LC_MAIN`, and a small classic pointer-rebase opcode set before guest allocation. It applies rebases, sets no-access gaps and segment protections, and exposes image unload/address helpers.
+- The Windows integration probe reuses the XB9-16 synthetic fixtures: the two controlled entries must return `42` and `43`; malformed offset, truncated ULEB, and non-executable target fixtures must be rejected before guest allocation.
+- This remains a test-only experimental foundation. It does not implement symbol binding, dylib loading, Darwin startup/runtime, frameworks, or Xcode. See `docs/architecture/xb9-17-windows-macho-loader-core.md`.
