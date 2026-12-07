@@ -223,7 +223,7 @@ class MachOParserTests(unittest.TestCase):
 
     def test_chained_fixups_header_is_inventoried(self):
         command = struct.pack("<IIII", 0x80000034, 16, 48, 32)
-        payload = struct.pack("<7I", 0, 28, 28, 28, 0, 1, 0) + b"DATA"
+        payload = struct.pack("<7I", 0, 28, 28, 28, 0, 1, 0) + bytes(4)
         parsed = parse_macho(thin64(command, 1) + payload)
         details = parsed.slices[0].image.commands[0].details["chained_fixups"]
         self.assertEqual(details["version"], 0)
@@ -294,9 +294,9 @@ class MachOParserTests(unittest.TestCase):
         payload += struct.pack("<II", 1, segment_relative)
         payload += struct.pack("<IHHQIH", segment_size, 4096, pointer_format, 0, 0, page_count)
         payload += struct.pack("<H", 0xFFFF)
-        payload += b"\\0" * (68 - len(payload))
+        payload += bytes(68 - len(payload))
         command = struct.pack("<IIII", 0x80000034, 16, 80, len(payload))
-        return thin64(command, 1) + b"\\0" * (80 - 48) + payload
+        return thin64(command, 1) + bytes(80 - 48) + payload
 
     def test_chained_fixups_starts_in_image_and_segment_are_inventoried(self):
         parsed = parse_macho(self._chained_fixups_command())
