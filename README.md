@@ -175,4 +175,4 @@ No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/
 
 - The next stage is scoped to multiple synthetic in-image pointer fixups, including consecutive and non-consecutive locations, strict stream bounds, pointer-target validation, and rejection before allocation for malformed data.
 - Apple dyld's public source confirms the relevant immediate-count and ULEB-count opcode processing and pointer-size advancement. See `docs/architecture/xb9-16-windows-macho-multi-rebase.md`.
-- This entry records the stage plan only. Implementation and Windows/Python CI validation are pending; no multi-rebase success is claimed.
+- Implemented a bounded synthetic probe for three in-image pointer fixups. Python tests and Windows CI are running; no success is claimed until the current branch head is verified.
