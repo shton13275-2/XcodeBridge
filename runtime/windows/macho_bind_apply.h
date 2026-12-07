@@ -11,11 +11,18 @@ extern "C" {
 #endif
 
 #define XB_BIND_APPLY_MAX_SEGMENTS 32u
+#define XB_BIND_APPLY_MAX_INTENTS 65536u
 
 typedef struct xb_bind_segment {
     uint64_t image_offset;
     uint64_t size;
 } xb_bind_segment;
+
+typedef struct xb_bind_resolved_intent {
+    uint32_t segment_index;
+    uint64_t segment_offset;
+    int64_t addend;
+} xb_bind_resolved_intent;
 
 typedef enum xb_bind_apply_status {
     XB_BIND_APPLY_OK = 0,
@@ -37,6 +44,31 @@ typedef enum xb_bind_apply_status {
  * or execute code. Callers must supply trusted, already-bounded segment
  * descriptors and resolved addresses.
  */
+/*
+ * Validate a batch of already-resolved chained-bind destinations and values.
+ * This performs no writes. It is called before the caller changes protections.
+ */
+xb_bind_apply_status xb_macho_validate_resolved_bind_batch(
+    size_t image_size,
+    const xb_bind_segment *segments,
+    size_t segment_count,
+    const xb_bind_resolved_intent *intents,
+    const uint64_t *resolved_addresses,
+    size_t intent_count);
+
+/*
+ * Apply an already-resolved batch. Every destination and final address is
+ * staged and checked before the first pointer write.
+ */
+xb_bind_apply_status xb_macho_apply_resolved_bind_batch(
+    uint8_t *image,
+    size_t image_size,
+    const xb_bind_segment *segments,
+    size_t segment_count,
+    const xb_bind_resolved_intent *intents,
+    const uint64_t *resolved_addresses,
+    size_t intent_count);
+
 xb_bind_apply_status xb_macho_apply_bind_batch(
     uint8_t *image,
     size_t image_size,

@@ -9,9 +9,8 @@ extern "C" {
 
 /*
  * Apply validated same-image format-6 chained rebases to one mapped MH_DYLIB.
- * The entire chain is decoded and every target/destination is staged before
- * any memory protection change or pointer write. Chained bind sites are
- * deliberately rejected by this stage.
+ * Bind intents are validated and skipped here; the chained-bind runtime stage
+ * resolves and applies them after rebasing and before classic binding.
  */
 int xb_macho_apply_chained_rebases(
     xb_macho_dylib_runtime_image *runtime_image);

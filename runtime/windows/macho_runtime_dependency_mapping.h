@@ -68,12 +68,11 @@ typedef struct xb_macho_runtime_dependency_mapping_diagnostic {
  * recognized dependency declarations, LC_RPATH, LC_SYMTAB, bounded classic
  * pointer-rebase streams, regular classic-bind streams, and regular export
  * tries. The runtime adapter applies same-image x86_64
- * DYLD_CHAINED_PTR_64_OFFSET rebases after staging all pointer writes and
- * restoring segment protections. Images with chained bind sites are still
- * rejected before BOUND until chained-import resolution is implemented.
- * The classic binder supports positive dependency ordinals and externally
- * visible N_SECT symbols or regular, non-absolute export-trie terminals.
- * Weak/lazy bind, special ordinals, unsupported export terminals, other chained
+ * DYLD_CHAINED_PTR_64_OFFSET rebases and resolves supported chained imports
+ * against the exact dependency selected by each import ordinal. Chained
+ * symbols use the shared classic N_SECT / regular Export Trie resolver and
+ * pointer writes are staged as a batch before protections are changed.
+ * Weak imports, special ordinals, unsupported export terminals, other chained
  * pointer formats, and initializer commands remain unsupported.
  *
  * The total selected-slice memory held during preparation is capped at

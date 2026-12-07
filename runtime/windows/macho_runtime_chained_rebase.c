@@ -26,7 +26,7 @@ int xb_macho_apply_chained_rebases(
     xb_chained_fixup_intent *intents = NULL;
     xb_chained_rebase_write *writes = NULL;
     DWORD old_protections[XB_CHAINED_FIXUPS_MAX_SEGMENTS];
-    size_t segment_count, intent_count = 0u, i;
+    size_t segment_count, intent_count = 0u, write_count = 0u, i;
     size_t protected_count = 0u;
     int restore_ok = 1;
     int result = 0;
@@ -52,10 +52,9 @@ int xb_macho_apply_chained_rebases(
     if (runtime_image->chained_rebases_applied)
         return 1;
 
-    /* This stage cannot resolve bind imports; fail before any write. */
-    if (runtime_image->validated_plan.chained_bind_count != 0u ||
-        runtime_image->validated_plan.chained_rebase_count !=
-            runtime_image->validated_plan.chained_pointer_count)
+    if ((uint64_t)runtime_image->validated_plan.chained_bind_count +
+            runtime_image->validated_plan.chained_rebase_count !=
+        runtime_image->validated_plan.chained_pointer_count)
         return 0;
 
     segment_count = runtime_image->mapped_image.segment_count;
@@ -82,7 +81,7 @@ int xb_macho_apply_chained_rebases(
         layouts[i].file_size = segment->file_size;
     }
 
-    if (runtime_image->validated_plan.chained_pointer_count == 0u) {
+    if (runtime_image->validated_plan.chained_rebase_count == 0u) {
         runtime_image->chained_rebases_applied = 1;
         return 1;
     }
@@ -95,11 +94,11 @@ int xb_macho_apply_chained_rebases(
     intents = (xb_chained_fixup_intent *)HeapAlloc(
         GetProcessHeap(), HEAP_ZERO_MEMORY, allocation_bytes);
     if (intents == NULL) return 0;
-    if ((size_t)runtime_image->validated_plan.chained_pointer_count >
+    if ((size_t)runtime_image->validated_plan.chained_rebase_count >
         SIZE_MAX / sizeof(*writes))
         goto cleanup;
     allocation_bytes =
-        (size_t)runtime_image->validated_plan.chained_pointer_count *
+        (size_t)runtime_image->validated_plan.chained_rebase_count *
         sizeof(*writes);
     writes = (xb_chained_rebase_write *)HeapAlloc(
         GetProcessHeap(), HEAP_ZERO_MEMORY, allocation_bytes);
@@ -118,9 +117,12 @@ int xb_macho_apply_chained_rebases(
         intent_count != runtime_image->validated_plan.chained_pointer_count ||
         summary.pointer_count !=
             runtime_image->validated_plan.chained_pointer_count ||
-        summary.bind_count != 0u ||
+        summary.bind_count !=
+            runtime_image->validated_plan.chained_bind_count ||
         summary.rebase_count !=
-            runtime_image->validated_plan.chained_rebase_count)
+            runtime_image->validated_plan.chained_rebase_count ||
+        (uint64_t)summary.bind_count + summary.rebase_count !=
+            summary.pointer_count)
         goto cleanup;
 
     /* Resolve every rebase target and destination before changing protection. */
@@ -130,8 +132,12 @@ int xb_macho_apply_chained_rebases(
         uint64_t destination_vm, target_vm, file_offset;
         void *destination, *target;
 
+        if (intent->kind == (uint8_t)XB_CHAINED_FIXUP_BIND)
+            continue;
         if (intent->kind != (uint8_t)XB_CHAINED_FIXUP_REBASE ||
-            (size_t)intent->segment_index >= segment_count)
+            (size_t)intent->segment_index >= segment_count ||
+            write_count >=
+                runtime_image->validated_plan.chained_rebase_count)
             goto cleanup;
         segment = &runtime_image->mapped_image.segments[
             intent->segment_index];
@@ -158,9 +164,13 @@ int xb_macho_apply_chained_rebases(
             &runtime_image->mapped_image, target_vm);
         if (destination == NULL || target == NULL)
             goto cleanup;
-        writes[i].destination = (uint8_t *)destination;
-        writes[i].value = (uint64_t)(uintptr_t)target;
+        writes[write_count].destination = (uint8_t *)destination;
+        writes[write_count].value = (uint64_t)(uintptr_t)target;
+        ++write_count;
     }
+    if (write_count !=
+        runtime_image->validated_plan.chained_rebase_count)
+        goto cleanup;
 
     /* Every segment is writable/non-executable before the first pointer write. */
     for (i = 0u; i < segment_count; ++i) {
@@ -206,7 +216,7 @@ int xb_macho_apply_chained_rebases(
         goto cleanup;
     }
 
-    for (i = 0u; i < intent_count; ++i)
+    for (i = 0u; i < write_count; ++i)
         memcpy(writes[i].destination, &writes[i].value,
                sizeof(writes[i].value));
 

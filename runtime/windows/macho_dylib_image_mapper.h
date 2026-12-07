@@ -6,9 +6,11 @@
  *
  * The mapper is for controlled fixtures and compatibility research only.
  * It accepts bounded x86_64 classic rebase/bind data and regular export tries,
- * and preflights a narrow chained-fixup subset for later rebase application.
- * It does not execute mapped code or implement general dyld. Weak/lazy bind, unsupported
- * pointer formats, initializers, and other unsupported forms remain rejected.
+ * and preflights a narrow chained-fixup subset for the runtime adapter.
+ * The adapter applies supported same-image chained rebases and resolves
+ * format-6 imports through exact dependency ordinals. It does not execute
+ * mapped code or implement general dyld. Weak/lazy bind, unsupported pointer
+ * formats, initializers, and other unsupported forms remain rejected.
  */
 #include <stddef.h>
 #include <stdint.h>
@@ -87,8 +89,9 @@ typedef struct xb_macho_mapped_dylib {
  * dependency declarations, LC_RPATH, LC_SYMTAB, LC_DYLD_INFO[_ONLY] with
  * bounded pointer-rebase and regular bind/export streams, LC_DYLD_EXPORTS_TRIE,
  * and LC_DYLD_CHAINED_FIXUPS with a narrow x86_64 format-6 subset. Chained
- * rebases are applied transactionally; chained binds remain unsupported. Weak/lazy bind, unsupported chained formats,
- * initializers, and unknown commands are rejected.
+ * rebases and supported import binds are applied transactionally by the
+ * runtime adapter. Weak/lazy bind, unsupported chained formats, initializers,
+ * and unknown commands are rejected.
  */
 xb_macho_dylib_map_status xb_macho_validate_dylib_image(
     const uint8_t *file_bytes,
