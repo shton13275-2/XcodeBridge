@@ -223,7 +223,7 @@ class MachOParserTests(unittest.TestCase):
 
     def test_chained_fixups_header_is_inventoried(self):
         command = struct.pack("<IIII", 0x80000034, 16, 48, 32)
-        payload = struct.pack("<7I", 0, 28, 28, 28, 0, 1, 0) + b"DATA"
+        payload = struct.pack("<7I", 0, 28, 28, 28, 0, 1, 0) + bytes(4)
         parsed = parse_macho(thin64(command, 1) + payload)
         details = parsed.slices[0].image.commands[0].details["chained_fixups"]
         self.assertEqual(details["version"], 0)
@@ -287,6 +287,40 @@ class MachOParserTests(unittest.TestCase):
         command = struct.pack("<12I", 0x22, 48, 80, len(stream), 0, 0, 0, 0, 0, 0, 0, 0)
         with self.assertRaises(MachOParseError):
             parse_macho(thin64(command, 1) + stream)
+
+
+    def _chained_fixups_command(self, pointer_format=9, segment_relative=8, segment_size=24, page_count=1):
+        payload = bytearray(struct.pack("<7I", 0, 28, 64, 65, 0, 1, 0))
+        payload += struct.pack("<II", 1, segment_relative)
+        payload += struct.pack("<IHHQIH", segment_size, 4096, pointer_format, 0, 0, page_count)
+        payload += struct.pack("<H", 0xFFFF)
+        payload += bytes(68 - len(payload))
+        command = struct.pack("<IIII", 0x80000034, 16, 80, len(payload))
+        return thin64(command, 1) + bytes(80 - 48) + payload
+
+    def test_chained_fixups_starts_in_image_and_segment_are_inventoried(self):
+        parsed = parse_macho(self._chained_fixups_command())
+        details = parsed.slices[0].image.commands[0].details["chained_fixups"]
+        self.assertEqual(len(details["segments"]), 1)
+        segment = details["segments"][0]
+        self.assertEqual(segment["pointer_format_name"], "DYLD_CHAINED_PTR_ARM64E_USERLAND")
+        self.assertTrue(segment["pointer_format_supported"])
+        self.assertEqual(segment["page_size"], 4096)
+        self.assertEqual(segment["page_starts"], [0xFFFF])
+
+    def test_chained_fixups_rejects_segment_offset_outside_payload(self):
+        with self.assertRaises(MachOParseError):
+            parse_macho(self._chained_fixups_command(segment_relative=0xFFFFFFF0))
+
+    def test_chained_fixups_rejects_truncated_page_start_array(self):
+        with self.assertRaises(MachOParseError):
+            parse_macho(self._chained_fixups_command(segment_size=23, page_count=1))
+
+    def test_chained_fixups_preserves_unknown_pointer_format_as_unsupported(self):
+        parsed = parse_macho(self._chained_fixups_command(pointer_format=0x7FFF))
+        segment = parsed.slices[0].image.commands[0].details["chained_fixups"]["segments"][0]
+        self.assertIsNone(segment["pointer_format_name"])
+        self.assertFalse(segment["pointer_format_supported"])
 
 
 if __name__ == "__main__":

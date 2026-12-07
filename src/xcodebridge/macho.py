@@ -301,6 +301,61 @@ def _decode_dyld_stream(data: bytes, stream_name: str) -> list[dict[str, Any]]:
     return operations
 
 
+
+def _parse_chained_starts(payload: bytes, starts_offset: int, endian: str) -> list[dict[str, Any]]:
+    """Inventory starts-in-image/segment tables without following pointer chains."""
+    _need(payload, starts_offset, 4, "chained-fixups starts-in-image segment count")
+    segment_count = struct.unpack_from(endian + "I", payload, starts_offset)[0]
+    offsets_size = segment_count * 4
+    if offsets_size > len(payload) - starts_offset - 4:
+        raise MachOParseError("chained-fixups starts-in-image offsets exceed payload")
+    starts_header_size = 4 + offsets_size
+    segments: list[dict[str, Any]] = []
+    known_formats = {
+        1: "DYLD_CHAINED_PTR_ARM64E", 2: "DYLD_CHAINED_PTR_64",
+        3: "DYLD_CHAINED_PTR_32", 4: "DYLD_CHAINED_PTR_32_CACHE",
+        5: "DYLD_CHAINED_PTR_32_FIRMWARE", 6: "DYLD_CHAINED_PTR_64_OFFSET",
+        7: "DYLD_CHAINED_PTR_ARM64E_KERNEL", 8: "DYLD_CHAINED_PTR_64_KERNEL_CACHE",
+        9: "DYLD_CHAINED_PTR_ARM64E_USERLAND", 10: "DYLD_CHAINED_PTR_ARM64E_FIRMWARE",
+        11: "DYLD_CHAINED_PTR_X86_64_KERNEL_CACHE", 12: "DYLD_CHAINED_PTR_ARM64E_USERLAND24",
+        13: "DYLD_CHAINED_PTR_ARM64E_SHARED_CACHE", 14: "DYLD_CHAINED_PTR_ARM64E_SEGMENTED",
+    }
+    for index in range(segment_count):
+        relative = struct.unpack_from(endian + "I", payload, starts_offset + 4 + index * 4)[0]
+        if relative == 0:
+            segments.append({"segment_index": index, "present": False})
+            continue
+        if relative < starts_header_size or relative > len(payload) - starts_offset:
+            raise MachOParseError("chained-fixups segment-start offset is outside starts table")
+        segment_pos = starts_offset + relative
+        _need(payload, segment_pos, 22, f"chained-fixups segment {index} starts header")
+        size, page_size, pointer_format, segment_offset, max_valid_pointer, page_count = struct.unpack_from(
+            endian + "IHHQIH", payload, segment_pos
+        )
+        if size < 22:
+            raise MachOParseError(f"chained-fixups segment {index} starts size is too small")
+        if size > len(payload) - segment_pos:
+            raise MachOParseError(f"chained-fixups segment {index} starts size exceeds payload")
+        if (size - 22) % 2:
+            raise MachOParseError(f"chained-fixups segment {index} starts structure has a partial page-start entry")
+        page_bytes = page_count * 2
+        if page_bytes > size - 22:
+            raise MachOParseError(f"chained-fixups segment {index} page-start array exceeds structure")
+        page_starts = list(struct.unpack_from(endian + f"{page_count}H", payload, segment_pos + 22)) if page_count else []
+        overflow_count = (size - 22 - page_bytes) // 2
+        overflow_pos = segment_pos + 22 + page_bytes
+        overflow_starts = list(struct.unpack_from(endian + f"{overflow_count}H", payload, overflow_pos)) if overflow_count else []
+        segments.append({
+            "segment_index": index, "present": True, "size": size,
+            "page_size": page_size, "pointer_format": pointer_format,
+            "pointer_format_name": known_formats.get(pointer_format),
+            "pointer_format_supported": pointer_format in known_formats,
+            "segment_offset": segment_offset, "max_valid_pointer": max_valid_pointer,
+            "page_count": page_count, "page_starts": page_starts,
+            "page_start_overflow": overflow_starts,
+        })
+    return segments
+
 def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
     _need(data, 0, 4, "Mach-O magic")
     magic = data[:4]
@@ -414,11 +469,14 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
                 import_bytes = imports_count * import_entry_size
                 if import_bytes > data_size - imports_offset:
                     raise MachOParseError("chained-fixups imports table exceeds its payload")
+                chained_starts = _parse_chained_starts(
+                    data[data_offset:data_offset + data_size], starts_offset, endian
+                )
                 details["chained_fixups"] = {
                     "version": version, "starts_offset": starts_offset,
                     "imports_offset": imports_offset, "symbols_offset": symbols_offset,
                     "imports_count": imports_count, "imports_format": imports_format,
-                    "symbols_format": symbols_format,
+                    "symbols_format": symbols_format, "segments": chained_starts,
                 }
 
         elif cmd == 0x32:
