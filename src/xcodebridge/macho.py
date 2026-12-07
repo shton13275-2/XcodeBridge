@@ -362,7 +362,9 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
                 section_type = section_flags & 0xFF
                 if section_type not in {1, 0xC, 0x12} and section_size:
                     _need_in_segment(data, data_offset, section_size, fileoff, filesize, f"section {sectname} file range")
-                sections.append(Section(sectname, section_segment, address, section_size, data_offset, alignment, section_flags))
+                if relocation_count:
+                    _need(data, relocation_offset, relocation_count * 8, f"section {sectname} relocation table")
+                sections.append(Section(sectname, section_segment, address, section_size, data_offset, alignment, section_flags, relocation_offset, relocation_count))
             segments.append(Segment(segname, vmaddr, vmsize, fileoff, filesize, maxprot, initprot, nsects, sections))
             details.update(segment=segname, section_count=nsects)
 
