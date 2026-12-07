@@ -29,6 +29,9 @@ on:
       - "tests/xb9/windows_macho_dylib_file_resolver_probe.c"
       - "tests/xb9/windows_macho_dylib_path_resolver_probe.c"
       - "runtime/windows/macho_image_lifecycle.h"
+      - "runtime/windows/macho_runtime_transaction.c"
+      - "runtime/windows/macho_runtime_transaction.h"
+      - "tests/xb9/windows_macho_runtime_transaction_probe.c"
       - "tests/xb9/windows_macho_image_lifecycle_probe.c"
       - "tests/xb9/windows_macho_dependency_inventory_probe.c"
       - "runtime/windows/macho_dependency_graph.h"
@@ -168,6 +171,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Mach-O path namespace compilation failed: $LASTEXITCODE" }
           & $exe
           if ($LASTEXITCODE -ne 0) { throw "Mach-O path namespace fixtures failed: $LASTEXITCODE" }
+      - name: Compile and execute dependency-ordered runtime transaction fixtures
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/windows-macho-loader-core"
+          $exe = Join-Path $out "windows_macho_runtime_transaction_probe.exe"
+          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_dependency_graph.c runtime/windows/macho_image_lifecycle.c runtime/windows/macho_runtime_transaction.c tests/xb9/windows_macho_runtime_transaction_probe.c "/Fe:$exe"
+          if ($LASTEXITCODE -ne 0) { throw "Runtime transaction compilation failed: $LASTEXITCODE" }
+          & $exe
+          if ($LASTEXITCODE -ne 0) { throw "Runtime transaction fixtures failed: $LASTEXITCODE" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
