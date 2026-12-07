@@ -1,0 +1,57 @@
+name: XB9-17 Windows Mach-O loader core
+on:
+  pull_request:
+    paths:
+      - "runtime/windows/macho_loader_core.c"
+      - "runtime/windows/macho_loader_core.h"
+      - "tests/xb9/windows_macho_loader_core_probe.c"
+      - "tests/xb9/generate_macho_multi_rebase_fixture.py"
+      - ".github/workflows/xb9-windows-macho-loader-core.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: xb9-windows-macho-loader-core-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows-loader-core:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Generate bounded Mach-O fixtures
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/windows-macho-loader-core"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          python tests/xb9/generate_macho_multi_rebase_fixture.py --output-dir $out
+          if ($LASTEXITCODE -ne 0) { throw "Fixture generation failed: $LASTEXITCODE" }
+      - name: Compile shared loader and probe
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/windows-macho-loader-core"
+          $exe = Join-Path $out "windows_macho_loader_core_probe.exe"
+          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_loader_core.c tests/xb9/windows_macho_loader_core_probe.c "/Fe:$exe"
+          if ($LASTEXITCODE -ne 0) { throw "Loader core compilation failed: $LASTEXITCODE" }
+      - name: Execute valid and malformed images
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/windows-macho-loader-core"
+          & "$out/windows_macho_loader_core_probe.exe" "$out/valid.macho" "$out/bad-offset.macho" "$out/truncated-uleb.macho" "$out/bad-target.macho" 2>&1 |
+            Tee-Object -FilePath (Join-Path $out "observation.txt")
+          if ($LASTEXITCODE -ne 0) { throw "Loader core probe failed: $LASTEXITCODE" }
+          if (-not (Select-String -Path (Join-Path $out "observation.txt") -SimpleMatch "XB9_17_WINDOWS_MACHO_LOADER_CORE_OK" -Quiet)) {
+            throw "XB9-17 success marker missing"
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb9-windows-macho-loader-core-evidence
+          path: build/xb9/windows-macho-loader-core
+          if-no-files-found: error
+          retention-days: 14
