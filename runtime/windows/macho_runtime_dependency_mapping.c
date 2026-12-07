@@ -29,7 +29,7 @@ static void xb_mapping_set_diagnostic(
 }
 
 static int xb_mapping_edge_count_for(
-    const xb_macho_runtime_dependency_discovery_result *discovery,
+    const xb_macho_runtime_discovery_result *discovery,
     uint32_t dependent_index,
     uint32_t dependency_index) {
     size_t i;
@@ -43,7 +43,7 @@ static int xb_mapping_edge_count_for(
 }
 
 static int xb_mapping_validate_discovery(
-    const xb_macho_runtime_dependency_discovery_result *discovery) {
+    const xb_macho_runtime_discovery_result *discovery) {
     size_t i, j;
     size_t resolved_count = 0u;
 
@@ -189,7 +189,7 @@ static void xb_mapping_free_file_buffers(
     xb_macho_runtime_dependency_mapping_result *result) {
     size_t i;
     for (i = 0u; i < result->image_count; ++i) {
-        xb_macho_runtime_image *runtime_image =
+        xb_macho_dylib_runtime_image *runtime_image =
             &result->images[i].runtime_image;
         if (runtime_image->file_bytes != NULL) {
             xb_macho_free_file_slice((uint8_t *)runtime_image->file_bytes);
@@ -214,7 +214,7 @@ static void xb_mapping_copy_result_and_rebase_handles(
 
 xb_macho_runtime_dependency_mapping_status
 xb_macho_map_discovered_dylib_images(
-    const xb_macho_runtime_dependency_discovery_result *discovery,
+    const xb_macho_runtime_discovery_result *discovery,
     xb_macho_runtime_dependency_mapping_result *out_result,
     xb_macho_runtime_dependency_mapping_diagnostic *diagnostic) {
     xb_macho_runtime_dependency_mapping_result *staged;
@@ -463,7 +463,7 @@ int xb_macho_release_discovered_dylib_images(
     for (i = 0u; i < result->image_count; ++i) {
         xb_macho_runtime_dependency_mapping_image *image =
             &result->images[i];
-        xb_macho_runtime_image *runtime_image = &image->runtime_image;
+        xb_macho_dylib_runtime_image *runtime_image = &image->runtime_image;
 
         if (runtime_image->file_bytes != NULL) {
             xb_macho_free_file_slice((uint8_t *)runtime_image->file_bytes);
