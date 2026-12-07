@@ -15,6 +15,8 @@ static int xb_macho_dylib_runtime_plans_equal(
         left->minimum_vm_address != right->minimum_vm_address ||
         left->maximum_vm_address != right->maximum_vm_address ||
         left->allocation_size != right->allocation_size ||
+        left->rebase_stream_offset != right->rebase_stream_offset ||
+        left->rebase_stream_size != right->rebase_stream_size ||
         memcmp(left->install_name, right->install_name,
                sizeof(left->install_name)) != 0)
         return 0;
