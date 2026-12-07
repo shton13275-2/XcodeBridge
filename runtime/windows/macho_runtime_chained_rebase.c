@@ -22,7 +22,7 @@ static void xb_chained_release_buffers(
 int xb_macho_apply_chained_rebases(
     xb_macho_dylib_runtime_image *runtime_image) {
     xb_chained_segment_layout layouts[XB_CHAINED_FIXUPS_MAX_SEGMENTS];
-    xb_chained_fixup_summary summary;
+    xb_chained_fixups_summary summary;
     xb_chained_fixup_intent *intents = NULL;
     xb_chained_rebase_write *writes = NULL;
     DWORD old_protections[XB_CHAINED_FIXUPS_MAX_SEGMENTS];
