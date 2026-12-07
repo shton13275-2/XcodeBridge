@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "macho_dylib_metadata.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -55,6 +56,20 @@ typedef struct xb_macho_path_candidate {
 xb_macho_path_status xb_macho_resolve_dylib_path_candidates(
     const char *install_name,
     const xb_macho_path_context *context,
+    xb_macho_path_candidate *candidates,
+    size_t candidate_capacity,
+    size_t *candidate_count);
+
+/*
+ * Read LC_RPATH commands from the supplied loader image, then generate
+ * ordered candidates for install_name. No filesystem access is performed.
+ */
+xb_macho_path_status xb_macho_resolve_dylib_path_candidates_from_image(
+    const char *install_name,
+    const char *loader_image_path,
+    const char *executable_path,
+    const uint8_t *loader_image_bytes,
+    size_t loader_image_size,
     xb_macho_path_candidate *candidates,
     size_t candidate_capacity,
     size_t *candidate_count);
