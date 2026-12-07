@@ -9,8 +9,13 @@ sys.path.insert(0, str(Path(__file__).parent / "xb9"))
 from generate_macho_chained_bind_dependency_fixtures import (
     IMPORT_INSTALL_NAME,
     EXPORTED_SYMBOL,
+    FACADE_INSTALL_NAME,
+    PROVIDER_INSTALL_NAME,
+    PROVIDER_EXPORTED_SYMBOL,
     build_dependency_fixture,
     build_main_fixture,
+    build_reexport_facade_fixture,
+    build_reexport_provider_fixture,
 )
 
 
@@ -147,6 +152,76 @@ class ExplicitChainedDependencyAnalysisTests(unittest.TestCase):
                 analyze_chained_fixup_file(main_path, dependency_paths={IMPORT_INSTALL_NAME: ""})
             with self.assertRaises(TypeError):
                 analyze_chained_fixup_file(main_path, dependency_paths={IMPORT_INSTALL_NAME: object()})
+
+
+    def test_reexport_dependency_closure_resolves_transitive_provider(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            main_path = root / "main.macho"
+            facade_path = root / "libFacade.dylib"
+            provider_path = root / "libProvider.dylib"
+            main_path.write_bytes(build_main_fixture(install_name=FACADE_INSTALL_NAME))
+            facade_path.write_bytes(build_reexport_facade_fixture())
+            provider_path.write_bytes(build_reexport_provider_fixture())
+
+            report = analyze_chained_fixup_file(
+                main_path,
+                dependency_paths={
+                    FACADE_INSTALL_NAME: facade_path,
+                    PROVIDER_INSTALL_NAME: provider_path,
+                },
+            )
+
+        self.assertEqual(report["summary"]["dependency_files_supplied"], 2)
+        self.assertEqual(report["summary"]["dependency_images_selected_across_slices"], 2)
+        self.assertEqual(report["summary"]["ready_count"], 1)
+        self.assertEqual(report["summary"]["unresolved_count"], 0)
+        selections = {
+            item["install_name"]: item["status"]
+            for item in report["slices"][0]["dependency_selection"]
+        }
+        self.assertEqual(selections[FACADE_INSTALL_NAME], "dependency_image_selected")
+        self.assertEqual(selections[PROVIDER_INSTALL_NAME], "dependency_image_selected")
+
+        entry = report["slices"][0]["analysis"]["entries"][0]
+        resolution = entry["plan_entry"]["symbol_resolution"]
+        self.assertEqual(resolution["status"], "resolved_export_metadata")
+        self.assertEqual(resolution["provider"], PROVIDER_INSTALL_NAME)
+        self.assertEqual(
+            resolution["resolved_symbol_name"],
+            PROVIDER_EXPORTED_SYMBOL.decode("ascii"),
+        )
+        self.assertEqual(len(resolution["reexport_chain"]), 1)
+
+    def test_missing_transitive_provider_is_reported_and_remains_unresolved(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            main_path = root / "main.macho"
+            facade_path = root / "libFacade.dylib"
+            main_path.write_bytes(build_main_fixture(install_name=FACADE_INSTALL_NAME))
+            facade_path.write_bytes(build_reexport_facade_fixture())
+
+            report = analyze_chained_fixup_file(
+                main_path,
+                dependency_paths={FACADE_INSTALL_NAME: facade_path},
+            )
+
+        selections = {
+            item["install_name"]: item["status"]
+            for item in report["slices"][0]["dependency_selection"]
+        }
+        self.assertEqual(selections[FACADE_INSTALL_NAME], "dependency_image_selected")
+        self.assertEqual(
+            selections[PROVIDER_INSTALL_NAME],
+            "dependency_file_not_supplied",
+        )
+        self.assertEqual(report["summary"]["unresolved_count"], 1)
+        entry = report["slices"][0]["analysis"]["entries"][0]
+        self.assertEqual(entry["status"], "symbol_metadata_unavailable")
+        self.assertEqual(
+            entry["plan_entry"]["symbol_resolution"]["status"],
+            "reexport_dependency_image_not_supplied",
+        )
 
 
 if __name__ == "__main__":
