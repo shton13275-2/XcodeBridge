@@ -107,10 +107,14 @@ static size_t add_rpath(
 static size_t add_dyld_info(
     uint8_t *bytes,
     size_t cursor,
+    uint32_t rebase_offset,
+    uint32_t rebase_size,
     uint32_t bind_offset,
     uint32_t bind_size) {
     put32(bytes, cursor, LC_DYLD_INFO_ONLY);
     put32(bytes, cursor + 4u, 48u);
+    put32(bytes, cursor + 8u, rebase_offset);
+    put32(bytes, cursor + 12u, rebase_size);
     put32(bytes, cursor + 16u, bind_offset);
     put32(bytes, cursor + 20u, bind_size);
     return cursor + 48u;
@@ -176,13 +180,18 @@ static size_t build_dylib(
     int add_chained_fixups,
     int change_dependency,
     int add_bind_stream,
+    int add_rebase_stream,
     int add_export_symbol,
     int add_export_trie,
-    int add_export_trie_via_dyld_info) {
+    int add_export_trie_via_dyld_info,
+    int malformed_rebase_target) {
     static const uint8_t bind_stream[] = {
         0x11u, 0x40u,
         '_','c','o','r','e','_','e','n','t','r','y',0x00u,
         0x51u, 0x71u, 0x80u, 0x02u, 0x90u, 0x00u
+    };
+    static const uint8_t rebase_stream[] = {
+        0x11u, 0x21u, 0x80u, 0x04u, 0x51u, 0x00u
     };
     static const char export_strings[] = "\0_core_entry";
     size_t cursor = MACH_HEADER_SIZE;
@@ -209,9 +218,13 @@ static size_t build_dylib(
         cursor = add_rpath(bytes, cursor, "@loader_path/Frameworks");
         ++command_count;
     }
-    if (add_bind_stream) {
-        cursor = add_dyld_info(bytes, cursor, UINT32_C(0x2400),
-                               (uint32_t)sizeof(bind_stream));
+    if (add_bind_stream || add_rebase_stream) {
+        cursor = add_dyld_info(
+            bytes, cursor,
+            add_rebase_stream ? UINT32_C(0x2300) : 0u,
+            add_rebase_stream ? (uint32_t)sizeof(rebase_stream) : 0u,
+            add_bind_stream ? UINT32_C(0x2400) : 0u,
+            add_bind_stream ? (uint32_t)sizeof(bind_stream) : 0u);
         ++command_count;
     }
     if (add_export_symbol) {
@@ -251,6 +264,12 @@ static size_t build_dylib(
     if (add_bind_stream) {
         memcpy(bytes + 0x2400u, bind_stream, sizeof(bind_stream));
     }
+    if (add_rebase_stream) {
+        memcpy(bytes + 0x2300u, rebase_stream, sizeof(rebase_stream));
+        put64(bytes, 0x1200u, malformed_rebase_target
+            ? TEXT_VM + UINT64_C(0x9000)
+            : TEXT_VM + UINT64_C(0x450));
+    }
     if (add_export_symbol) {
         put32(bytes, 0x2500u, 1u);
         bytes[0x2504u] = 0x0Fu; /* N_SECT | N_EXT */
@@ -288,36 +307,49 @@ static int write_widget(
     uint8_t bytes[FIXTURE_FILE_SIZE];
     size_t size = build_dylib(
         bytes, "@rpath/libWidget.dylib",
-        "@loader_path/libCore.dylib", chained, change_dependency, 1, 0, 0, 0);
+        "@loader_path/libCore.dylib", chained, change_dependency,
+        1, 1, 0, 0, 0, 0);
     return write_bytes(path, bytes, size);
 }
 
 
+static int write_widget_with_bad_rebase_target(const char *path) {
+    uint8_t bytes[FIXTURE_FILE_SIZE];
+    size_t size = build_dylib(
+        bytes, "@rpath/libWidget.dylib",
+        "@loader_path/libCore.dylib", 0, 0, 1, 1, 0, 0, 0, 1);
+    return write_bytes(path, bytes, size);
+}
+
 static int write_core_without_export(const char *path) {
     uint8_t bytes[FIXTURE_FILE_SIZE];
     size_t size = build_dylib(
-        bytes, "@rpath/libCore.dylib", NULL, 0, 0, 0, 0, 0, 0);
+        bytes, "@rpath/libCore.dylib", NULL, 0, 0,
+        0, 0, 0, 0, 0, 0);
     return write_bytes(path, bytes, size);
 }
 
 static int write_core(const char *path) {
     uint8_t bytes[FIXTURE_FILE_SIZE];
     size_t size = build_dylib(
-        bytes, "@rpath/libCore.dylib", NULL, 0, 0, 0, 1, 0, 0);
+        bytes, "@rpath/libCore.dylib", NULL, 0, 0,
+        0, 0, 1, 0, 0, 0);
     return write_bytes(path, bytes, size);
 }
 
 static int write_core_with_export_trie(const char *path) {
     uint8_t bytes[FIXTURE_FILE_SIZE];
     size_t size = build_dylib(
-        bytes, "@rpath/libCore.dylib", NULL, 0, 0, 0, 0, 1, 0);
+        bytes, "@rpath/libCore.dylib", NULL, 0, 0,
+        0, 0, 0, 1, 0, 0);
     return write_bytes(path, bytes, size);
 }
 
 static int write_core_with_dyld_info_export_trie(const char *path) {
     uint8_t bytes[FIXTURE_FILE_SIZE];
     size_t size = build_dylib(
-        bytes, "@rpath/libCore.dylib", NULL, 0, 0, 0, 0, 0, 1);
+        bytes, "@rpath/libCore.dylib", NULL, 0, 0,
+        0, 0, 0, 0, 1, 0);
     return write_bytes(path, bytes, size);
 }
 
@@ -367,7 +399,10 @@ static int test_mapping_success(void) {
     const uint8_t *core_data;
     const uint8_t *widget_bind_slot;
     const uint8_t *core_symbol;
+    const uint8_t *widget_rebase_slot;
+    const uint8_t *widget_rebase_target;
     uint64_t bound_pointer = 0u;
+    uint64_t rebased_pointer = 0u;
 
     status = xb_macho_map_discovered_dylib_images(
         &g_discovery, &g_mapping, &diagnostic);
@@ -405,12 +440,21 @@ static int test_mapping_success(void) {
     core_symbol = (const uint8_t *)xb_macho_dylib_vm_address_to_host(
         &g_mapping.images[1].runtime_image.mapped_image,
         TEXT_VM + UINT64_C(0x400));
+    widget_rebase_slot = (const uint8_t *)xb_macho_dylib_vm_address_to_host(
+        &g_mapping.images[0].runtime_image.mapped_image,
+        TEXT_VM + UINT64_C(0x1200));
+    widget_rebase_target = (const uint8_t *)xb_macho_dylib_vm_address_to_host(
+        &g_mapping.images[0].runtime_image.mapped_image,
+        TEXT_VM + UINT64_C(0x450));
     if (widget_text == NULL || core_data == NULL ||
         widget_bind_slot == NULL || core_symbol == NULL ||
+        widget_rebase_slot == NULL || widget_rebase_target == NULL ||
         widget_text[1] != 0xA2u || core_data[0] != 0xB1u)
         return 0;
     memcpy(&bound_pointer, widget_bind_slot, sizeof(bound_pointer));
-    if (bound_pointer != (uint64_t)(uintptr_t)core_symbol)
+    memcpy(&rebased_pointer, widget_rebase_slot, sizeof(rebased_pointer));
+    if (bound_pointer != (uint64_t)(uintptr_t)core_symbol ||
+        rebased_pointer != (uint64_t)(uintptr_t)widget_rebase_target)
         return 0;
 
     if (!xb_macho_release_discovered_dylib_images(&g_mapping) ||
