@@ -58,7 +58,6 @@ static int xb_mapping_validate_discovery(
         const xb_macho_runtime_discovered_image *image =
             &discovery->images[i];
         if ((i != 0u && image->is_root != 0u) ||
-            image->cpu_type != XB_MACHO_CPU_TYPE_X86_64 ||
             !xb_mapping_valid_name(image->macho_path,
                 sizeof(image->macho_path)) ||
             !xb_mapping_valid_name(image->host_path,
@@ -227,6 +226,19 @@ xb_macho_map_discovered_dylib_images(
         return XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_CAPACITY_EXCEEDED;
 
     image_count = discovery->image_count - 1u;
+    if (image_count != 0u) {
+        for (i = 0u; i < discovery->image_count; ++i) {
+            if (discovery->images[i].cpu_type !=
+                XB_MACHO_CPU_TYPE_X86_64) {
+                xb_mapping_set_diagnostic(
+                    diagnostic,
+                    XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_UNSUPPORTED_ARCHITECTURE,
+                    (uint32_t)i,
+                    XB_MACHO_RUNTIME_DISCOVERY_NO_IMAGE);
+                return XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_UNSUPPORTED_ARCHITECTURE;
+            }
+        }
+    }
     staged = (xb_macho_runtime_dependency_mapping_result *)calloc(
         1u, sizeof(*staged));
     if (staged == NULL)
