@@ -383,12 +383,39 @@ def _decode_chained_ptr_arm64e(raw: int, pointer_format: int) -> dict[str, Any]:
         "high8": (raw >> 43) & 0xFF, "next": next_value,
     }
 
+
+def _decode_chained_ptr_arm64e_shared_cache(raw: int) -> dict[str, Any]:
+    """Decode an ARM64E shared-cache rebase word without applying authentication."""
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0 or raw > 0xFFFFFFFFFFFFFFFF:
+        raise MachOParseError("shared-cache chained pointer word is outside the unsigned 64-bit range")
+
+    is_authenticated = bool(raw >> 63)
+    next_value = (raw >> 52) & 0x7FF
+    runtime_offset = raw & ((1 << 34) - 1)
+    if is_authenticated:
+        return {
+            "pointer_format": 13, "kind": "rebase", "authenticated": True,
+            "target": runtime_offset, "target_kind": "shared_cache_offset",
+            "diversity": (raw >> 34) & 0xFFFF,
+            "address_diversity": bool((raw >> 50) & 1),
+            "key_is_data": bool((raw >> 51) & 1),
+            "next": next_value,
+        }
+
+    unused = (raw >> 42) & 0x3FF
+    return {
+        "pointer_format": 13, "kind": "rebase", "authenticated": False,
+        "target": runtime_offset, "target_kind": "shared_cache_offset",
+        "high8": (raw >> 34) & 0xFF,
+        "unused": unused, "unused_is_zero": unused == 0,
+        "next": next_value,
+    }
 def _read_chained_ptr_64_page_starts(
     data: bytes, file_segments: list[Segment], starts_info: dict[str, Any], endian: str,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Read each 64-bit chain start and follow only bounded next links."""
     pointer_format = starts_info["pointer_format"]
-    if pointer_format not in {1, 2, 6, 9, 12}:
+    if pointer_format not in {1, 2, 6, 9, 12, 13}:
         return [], []
     if not any(starts_info["page_start_chains"]):
         return [], []
@@ -401,7 +428,7 @@ def _read_chained_ptr_64_page_starts(
     page_size = starts_info["page_size"]
     if page_size not in {0x1000, 0x4000}:
         raise MachOParseError("chained-fixups page size must be 0x1000 or 0x4000")
-    next_stride = 8 if pointer_format in {1, 9, 12} else 4
+    next_stride = 8 if pointer_format in {1, 9, 12, 13} else 4
 
     first_words: list[dict[str, Any]] = []
     decoded_chains: list[dict[str, Any]] = []
@@ -430,11 +457,12 @@ def _read_chained_ptr_64_page_starts(
                     f"chained-fixups segment {segment_index} page {page_index} pointer word",
                 )
                 raw_word = struct.unpack_from(endian + "Q", data, file_offset)[0]
-                decoded = (
-                    _decode_chained_ptr_arm64e(raw_word, pointer_format)
-                    if pointer_format in {1, 9, 12}
-                    else _decode_chained_ptr_64(raw_word, pointer_format)
-                )
+                if pointer_format == 13:
+                    decoded = _decode_chained_ptr_arm64e_shared_cache(raw_word)
+                elif pointer_format in {1, 9, 12}:
+                    decoded = _decode_chained_ptr_arm64e(raw_word, pointer_format)
+                else:
+                    decoded = _decode_chained_ptr_64(raw_word, pointer_format)
                 word = {
                     "page_index": page_index,
                     "page_offset": current_offset,
@@ -812,7 +840,7 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
         if not chained:
             continue
         for starts_info in chained["segments"]:
-            if not starts_info.get("present") or starts_info.get("pointer_format") not in {1, 2, 6, 9, 12}:
+            if not starts_info.get("present") or starts_info.get("pointer_format") not in {1, 2, 6, 9, 12, 13}:
                 continue
             first_words, decoded_chains = _read_chained_ptr_64_page_starts(
                 data, segments, starts_info, endian
