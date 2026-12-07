@@ -55,11 +55,13 @@ typedef struct xb_macho_dylib_image_plan {
     uint64_t minimum_vm_address;
     uint64_t maximum_vm_address;
     size_t allocation_size;
+    uint32_t rebase_stream_offset;
+    uint32_t rebase_stream_size;
     char install_name[XB_MACHO_DYLIB_NAME_CAPACITY];
     xb_macho_dylib_segment segments[XB_MACHO_DYLIB_MAX_SEGMENTS];
 } xb_macho_dylib_image_plan;
 
-#define XB_MACHO_DYLIB_PLAN_VERSION 1u
+#define XB_MACHO_DYLIB_PLAN_VERSION 2u
 
 typedef struct xb_macho_mapped_dylib {
     void *allocation;
