@@ -20,6 +20,7 @@ static void xb_runtime_capture_images(
     const uint8_t *mapped,
     const uint8_t *bound,
     const uint8_t *rolled_back,
+    const uint8_t *partially_mapped,
     xb_macho_runtime_result *result) {
     size_t i;
     result->mapped_after_return_count = 0u;
@@ -30,6 +31,7 @@ static void xb_runtime_capture_images(
         record->mapped = mapped[i];
         record->bound = bound[i];
         record->rolled_back = rolled_back[i];
+        record->partially_mapped = partially_mapped[i];
         if (mapped[i] != 0u) ++result->mapped_after_return_count;
     }
 }
@@ -44,6 +46,7 @@ static void xb_runtime_rollback(
     uint8_t *mapped,
     uint8_t *bound,
     uint8_t *rolled_back,
+    uint8_t *partially_mapped,
     xb_macho_runtime_result *result) {
     while (mapped_order_count > 0u) {
         uint32_t index = order[--mapped_order_count];
@@ -54,6 +57,7 @@ static void xb_runtime_rollback(
             mapped[index] = 0u;
             bound[index] = 0u;
             rolled_back[index] = 1u;
+            partially_mapped[index] = 0u;
             handles[index] = NULL;
         } else {
             ++result->rollback_failure_count;
@@ -72,6 +76,7 @@ static xb_macho_runtime_status xb_runtime_finish_failure(
     const uint8_t *mapped,
     const uint8_t *bound,
     const uint8_t *rolled_back,
+    const uint8_t *partially_mapped,
     xb_macho_runtime_result *result) {
     result->cause_status = cause;
     result->status = result->rollback_failure_count == 0u
@@ -80,7 +85,7 @@ static xb_macho_runtime_status xb_runtime_finish_failure(
         ? stage : XB_MACHO_RUNTIME_STAGE_ROLLBACK;
     result->failed_image_index = failed_image;
     xb_runtime_capture_images(registry, handles, mapped, bound, rolled_back,
-                              result);
+                              partially_mapped, result);
     return result->status;
 }
 
@@ -100,6 +105,7 @@ xb_macho_runtime_status xb_macho_run_load_transaction(
     uint8_t mapped[XB_MACHO_RUNTIME_MAX_IMAGES];
     uint8_t bound[XB_MACHO_RUNTIME_MAX_IMAGES];
     uint8_t rolled_back[XB_MACHO_RUNTIME_MAX_IMAGES];
+    uint8_t partially_mapped[XB_MACHO_RUNTIME_MAX_IMAGES];
     size_t i;
 
     if (result == NULL) return XB_MACHO_RUNTIME_INVALID_ARGUMENT;
@@ -127,6 +133,7 @@ xb_macho_runtime_status xb_macho_run_load_transaction(
     memset(mapped, 0, sizeof(mapped));
     memset(bound, 0, sizeof(bound));
     memset(rolled_back, 0, sizeof(rolled_back));
+    memset(partially_mapped, 0, sizeof(partially_mapped));
     xb_image_lifecycle_registry_init(&lifecycle);
 
     for (i = 0u; i < image_count; ++i) {
@@ -180,7 +187,7 @@ xb_macho_runtime_status xb_macho_run_load_transaction(
             result->cause_status = XB_MACHO_RUNTIME_VALIDATION_FAILED;
             result->status = result->cause_status;
             xb_runtime_capture_images(&lifecycle,
-                handles, mapped, bound, rolled_back,
+                handles, mapped, bound, rolled_back, partially_mapped,
                 result);
             return result->status;
         }
@@ -192,7 +199,7 @@ xb_macho_runtime_status xb_macho_run_load_transaction(
             result->cause_status = XB_MACHO_RUNTIME_LIFECYCLE_ERROR;
             result->status = result->cause_status;
             xb_runtime_capture_images(&lifecycle,
-                handles, mapped, bound, rolled_back,
+                handles, mapped, bound, rolled_back, partially_mapped,
                 result);
             return result->status;
         }
@@ -203,25 +210,50 @@ xb_macho_runtime_status xb_macho_run_load_transaction(
     for (i = 0u; i < order_count; ++i) {
         uint32_t index = order[i];
         void *handle = NULL;
-        if (ops->map(operation_context, index, &images[index], &handle) == 0) {
-            xb_runtime_rollback(images, ops, operation_context, order, i,
-                handles, mapped, bound, rolled_back, result);
+        int map_outcome = ops->map(
+            operation_context, index, &images[index], &handle);
+
+        if (map_outcome != XB_MACHO_RUNTIME_MAP_COMPLETE ||
+            handle == NULL) {
+            /*
+             * A callback that returns a handle on failure may have acquired
+             * memory before it discovered the mapping error. Conservatively
+             * retain and roll back every such handle, even for an invalid
+             * outcome value, so callback contract violations do not leak it.
+             */
+            if (handle != NULL) {
+                handles[index] = handle;
+                mapped[index] = 1u;
+                partially_mapped[index] = 1u;
+                ++result->partial_map_count;
+                xb_runtime_rollback(
+                    images, ops, operation_context, order, i + 1u,
+                    handles, mapped, bound, rolled_back,
+                    partially_mapped, result);
+            } else {
+                xb_runtime_rollback(
+                    images, ops, operation_context, order, i,
+                    handles, mapped, bound, rolled_back,
+                    partially_mapped, result);
+            }
             return xb_runtime_finish_failure(
                 XB_MACHO_RUNTIME_MAP_FAILED, XB_MACHO_RUNTIME_STAGE_MAP,
-                index, &lifecycle, handles,
-                mapped, bound, rolled_back, result);
+                index, &lifecycle, handles, mapped, bound, rolled_back,
+                partially_mapped, result);
         }
+
         handles[index] = handle;
         mapped[index] = 1u;
         ++result->mapped_count;
         if (xb_image_lifecycle_advance(&lifecycle, index, XB_IMAGE_MAPPED) !=
             XB_IMAGE_LIFECYCLE_OK) {
-            xb_runtime_rollback(images, ops, operation_context, order, i + 1u,
-                handles, mapped, bound, rolled_back, result);
+            xb_runtime_rollback(
+                images, ops, operation_context, order, i + 1u,
+                handles, mapped, bound, rolled_back, partially_mapped, result);
             return xb_runtime_finish_failure(
                 XB_MACHO_RUNTIME_LIFECYCLE_ERROR,
                 XB_MACHO_RUNTIME_STAGE_MAP, index, &lifecycle,
-                handles, mapped, bound, rolled_back,
+                handles, mapped, bound, rolled_back, partially_mapped,
                 result);
         }
     }
@@ -232,7 +264,8 @@ xb_macho_runtime_status xb_macho_run_load_transaction(
         if (ops->bind(operation_context, index, &images[index],
                       handles[index]) == 0) {
             xb_runtime_rollback(images, ops, operation_context, order,
-                order_count, handles, mapped, bound, rolled_back, result);
+                order_count, handles, mapped, bound, rolled_back,
+                partially_mapped, result);
             return xb_runtime_finish_failure(
                 XB_MACHO_RUNTIME_BIND_FAILED, XB_MACHO_RUNTIME_STAGE_BIND,
                 index, &lifecycle, handles,
@@ -256,7 +289,8 @@ xb_macho_runtime_status xb_macho_run_load_transaction(
     result->cause_status = XB_MACHO_RUNTIME_OK;
     result->failure_stage = XB_MACHO_RUNTIME_STAGE_NONE;
     xb_runtime_capture_images(&lifecycle, handles,
-                              mapped, bound, rolled_back, result);
+                              mapped, bound, rolled_back,
+                              partially_mapped, result);
     return result->status;
 }
 
