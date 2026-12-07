@@ -126,23 +126,41 @@ static void emit_macho(const wchar_t *wide_path, xb_scan_state *state) {
 
 static void scan_directory(const wchar_t *directory, unsigned depth,
                            xb_scan_state *state) {
-    wchar_t pattern[XB_SCAN_PATH_CAPACITY];
+    wchar_t *pattern;
+    wchar_t *child;
     WIN32_FIND_DATAW entry;
     HANDLE find;
     size_t length;
     if (state->stopped) return;
     if (depth > XB_SCAN_MAX_DEPTH) { ++state->errors; return; }
+    pattern = (wchar_t *)malloc(XB_SCAN_PATH_CAPACITY * sizeof(wchar_t));
+    child = (wchar_t *)malloc(XB_SCAN_PATH_CAPACITY * sizeof(wchar_t));
+    if (pattern == NULL || child == NULL) {
+        free(pattern);
+        free(child);
+        ++state->errors;
+        return;
+    }
     length = wcslen(directory);
-    if (length + 3u >= XB_SCAN_PATH_CAPACITY) { ++state->errors; return; }
+    if (length + 3u >= XB_SCAN_PATH_CAPACITY) {
+        free(pattern);
+        free(child);
+        ++state->errors;
+        return;
+    }
     wcscpy_s(pattern, XB_SCAN_PATH_CAPACITY, directory);
     if (length != 0u && pattern[length - 1u] != L'\\' &&
         pattern[length - 1u] != L'/')
         wcscat_s(pattern, XB_SCAN_PATH_CAPACITY, L"\\");
     wcscat_s(pattern, XB_SCAN_PATH_CAPACITY, L"*");
     find = FindFirstFileW(pattern, &entry);
-    if (find == INVALID_HANDLE_VALUE) { ++state->errors; return; }
+    if (find == INVALID_HANDLE_VALUE) {
+        free(pattern);
+        free(child);
+        ++state->errors;
+        return;
+    }
     do {
-        wchar_t child[XB_SCAN_PATH_CAPACITY];
         DWORD attrs = entry.dwFileAttributes;
         size_t dir_len;
         if (wcscmp(entry.cFileName, L".") == 0 ||
@@ -174,6 +192,8 @@ static void scan_directory(const wchar_t *directory, unsigned depth,
         }
     } while (!state->stopped && FindNextFileW(find, &entry));
     FindClose(find);
+    free(pattern);
+    free(child);
 }
 
 int wmain(int argc, wchar_t **argv) {
