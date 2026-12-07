@@ -7,6 +7,9 @@
 #define XB_MH_MAGIC_64 UINT32_C(0xFEEDFACF)
 #define XB_MH_DYLIB UINT32_C(6)
 #define XB_CPU_TYPE_X86_64 INT32_C(0x01000007)
+#define XB_LC_SYMTAB UINT32_C(0x02)
+#define XB_LC_DYLD_INFO UINT32_C(0x22)
+#define XB_LC_DYLD_INFO_ONLY UINT32_C(0x80000022)
 #define XB_LC_SEGMENT_64 UINT32_C(0x19)
 #define XB_LC_ID_DYLIB UINT32_C(0x0D)
 #define XB_LC_LOAD_DYLIB UINT32_C(0x0000000C)
@@ -18,6 +21,8 @@
 #define XB_PAGE_SIZE UINT64_C(4096)
 #define XB_MAX_LOAD_COMMANDS 4096u
 #define XB_MACHO_FILE_SIZE_LIMIT (64u * 1024u * 1024u)
+#define XB_MACHO_SYMBOL_TABLE_LIMIT 65536u
+#define XB_MACHO_BIND_STREAM_LIMIT (1024u * 1024u)
 
 #pragma pack(push, 1)
 typedef struct xb_mach_header_64 {
@@ -68,6 +73,8 @@ typedef struct xb_dylib_parse_state {
     uint64_t maximum_vm;
     int has_install_name;
     int has_text;
+    int has_symtab;
+    int has_dyld_info;
 } xb_dylib_parse_state;
 
 static int xb_range(size_t total, uint64_t offset, uint64_t length) {
@@ -145,6 +152,80 @@ static int xb_parse_rpath(
     }
     return cursor < command->command_size && length > 0u &&
            length < XB_MACHO_DYLIB_NAME_CAPACITY;
+}
+
+
+static int xb_parse_symtab_command(
+    const uint8_t *bytes,
+    size_t command_offset,
+    const xb_load_command *command,
+    size_t file_size) {
+    uint32_t symbol_offset, symbol_count, string_offset, string_size;
+    uint64_t symbol_bytes;
+    if (command->command_size != 24u ||
+        !xb_range(file_size, command_offset, command->command_size))
+        return 0;
+    symbol_offset = (uint32_t)bytes[command_offset + 8u] |
+        ((uint32_t)bytes[command_offset + 9u] << 8u) |
+        ((uint32_t)bytes[command_offset + 10u] << 16u) |
+        ((uint32_t)bytes[command_offset + 11u] << 24u);
+    symbol_count = (uint32_t)bytes[command_offset + 12u] |
+        ((uint32_t)bytes[command_offset + 13u] << 8u) |
+        ((uint32_t)bytes[command_offset + 14u] << 16u) |
+        ((uint32_t)bytes[command_offset + 15u] << 24u);
+    string_offset = (uint32_t)bytes[command_offset + 16u] |
+        ((uint32_t)bytes[command_offset + 17u] << 8u) |
+        ((uint32_t)bytes[command_offset + 18u] << 16u) |
+        ((uint32_t)bytes[command_offset + 19u] << 24u);
+    string_size = (uint32_t)bytes[command_offset + 20u] |
+        ((uint32_t)bytes[command_offset + 21u] << 8u) |
+        ((uint32_t)bytes[command_offset + 22u] << 16u) |
+        ((uint32_t)bytes[command_offset + 23u] << 24u);
+    if (symbol_count > XB_MACHO_SYMBOL_TABLE_LIMIT) return 0;
+    symbol_bytes = (uint64_t)symbol_count * UINT64_C(16);
+    return xb_range(file_size, symbol_offset, symbol_bytes) &&
+           xb_range(file_size, string_offset, string_size) &&
+           (symbol_count == 0u || string_size != 0u);
+}
+
+static int xb_parse_dyld_info_command(
+    const uint8_t *bytes,
+    size_t command_offset,
+    const xb_load_command *command,
+    size_t file_size) {
+    uint32_t rebase_size, bind_offset, bind_size;
+    uint32_t weak_bind_size, lazy_bind_size, export_size;
+    if (command->command_size != 48u ||
+        !xb_range(file_size, command_offset, command->command_size))
+        return 0;
+    rebase_size = (uint32_t)bytes[command_offset + 12u] |
+        ((uint32_t)bytes[command_offset + 13u] << 8u) |
+        ((uint32_t)bytes[command_offset + 14u] << 16u) |
+        ((uint32_t)bytes[command_offset + 15u] << 24u);
+    bind_offset = (uint32_t)bytes[command_offset + 16u] |
+        ((uint32_t)bytes[command_offset + 17u] << 8u) |
+        ((uint32_t)bytes[command_offset + 18u] << 16u) |
+        ((uint32_t)bytes[command_offset + 19u] << 24u);
+    bind_size = (uint32_t)bytes[command_offset + 20u] |
+        ((uint32_t)bytes[command_offset + 21u] << 8u) |
+        ((uint32_t)bytes[command_offset + 22u] << 16u) |
+        ((uint32_t)bytes[command_offset + 23u] << 24u);
+    weak_bind_size = (uint32_t)bytes[command_offset + 28u] |
+        ((uint32_t)bytes[command_offset + 29u] << 8u) |
+        ((uint32_t)bytes[command_offset + 30u] << 16u) |
+        ((uint32_t)bytes[command_offset + 31u] << 24u);
+    lazy_bind_size = (uint32_t)bytes[command_offset + 36u] |
+        ((uint32_t)bytes[command_offset + 37u] << 8u) |
+        ((uint32_t)bytes[command_offset + 38u] << 16u) |
+        ((uint32_t)bytes[command_offset + 39u] << 24u);
+    export_size = (uint32_t)bytes[command_offset + 44u] |
+        ((uint32_t)bytes[command_offset + 45u] << 8u) |
+        ((uint32_t)bytes[command_offset + 46u] << 16u) |
+        ((uint32_t)bytes[command_offset + 47u] << 24u);
+    return rebase_size == 0u && weak_bind_size == 0u &&
+           lazy_bind_size == 0u && export_size == 0u &&
+           bind_size <= XB_MACHO_BIND_STREAM_LIMIT &&
+           xb_range(file_size, bind_offset, bind_size);
 }
 
 static int xb_is_dependency_command(uint32_t command) {
@@ -260,8 +341,19 @@ static int xb_parse_dylib(const uint8_t *bytes, size_t size,
                                        dependency_name)) return 0;
         } else if (command.command == XB_LC_RPATH) {
             if (!xb_parse_rpath(bytes, cursor, &command, size)) return 0;
+        } else if (command.command == XB_LC_SYMTAB) {
+            if (state->has_symtab ||
+                !xb_parse_symtab_command(bytes, cursor, &command, size))
+                return 0;
+            state->has_symtab = 1;
+        } else if (command.command == XB_LC_DYLD_INFO ||
+                   command.command == XB_LC_DYLD_INFO_ONLY) {
+            if (state->has_dyld_info ||
+                !xb_parse_dyld_info_command(bytes, cursor, &command, size))
+                return 0;
+            state->has_dyld_info = 1;
         } else {
-            /* Binding, rebase, chained-fixup, initializer and unknown commands remain unsupported. */
+            /* Unsupported metadata and unknown load commands fail closed. */
             return 0;
         }
         cursor += command.command_size;

@@ -6,9 +6,11 @@
  *
  * The mapper is for controlled fixtures and compatibility research only.
  * It does not bind imports, apply rebases/chained fixups, run initializers,
- * or invoke code from the mapped image. Dependency declarations and LC_RPATH
- * are accepted as bounded metadata, but binding, rebasing, chained fixups,
- * and initializers remain unsupported. Do not use it with untrusted files.
+ * or invoke code from the mapped image. It accepts bounded dependency and
+ * LC_RPATH metadata plus LC_SYMTAB and LC_DYLD_INFO[_ONLY] only when the latter
+ * carries the regular classic bind stream alone. Rebase, weak/lazy bind,
+ * export-trie, chained-fixup, and initializer operations remain unsupported.
+ * Do not use it with untrusted files.
  */
 #include <stddef.h>
 #include <stdint.h>

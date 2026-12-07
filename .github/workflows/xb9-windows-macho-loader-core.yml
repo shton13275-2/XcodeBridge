@@ -43,6 +43,8 @@ on:
       - "runtime/windows/macho_runtime_dependency_discovery.h"
       - "runtime/windows/macho_runtime_dependency_mapping.c"
       - "runtime/windows/macho_runtime_dependency_mapping.h"
+      - "runtime/windows/macho_runtime_classic_binding.c"
+      - "runtime/windows/macho_runtime_classic_binding.h"
       - "tests/xb9/windows_macho_dylib_image_mapper_probe.c"
       - "tests/xb9/windows_macho_dylib_runtime_adapter_probe.c"
       - "tests/xb9/windows_macho_runtime_file_inventory_probe.c"
@@ -202,7 +204,7 @@ jobs:
         run: |
           $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/windows-macho-loader-core"
           $exe = Join-Path $out "windows_macho_dylib_runtime_adapter_probe.exe"
-          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_dependency_graph.c runtime/windows/macho_image_lifecycle.c runtime/windows/macho_runtime_transaction.c runtime/windows/macho_dylib_image_mapper.c runtime/windows/macho_dylib_runtime_adapter.c tests/xb9/windows_macho_dylib_runtime_adapter_probe.c "/Fe:$exe"
+          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_dependency_graph.c runtime/windows/macho_image_lifecycle.c runtime/windows/macho_runtime_transaction.c runtime/windows/macho_bind_stream.c runtime/windows/macho_bind_apply.c runtime/windows/macho_runtime_classic_binding.c runtime/windows/macho_dylib_image_mapper.c runtime/windows/macho_dylib_runtime_adapter.c tests/xb9/windows_macho_dylib_runtime_adapter_probe.c "/Fe:$exe"
           if ($LASTEXITCODE -ne 0) { throw "Dylib runtime adapter compilation failed: $LASTEXITCODE" }
           & $exe
           if ($LASTEXITCODE -ne 0) { throw "Dylib runtime adapter fixtures failed: $LASTEXITCODE" }
@@ -235,7 +237,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path (Join-Path $macRoot "Contents/MacOS") | Out-Null
           New-Item -ItemType Directory -Force -Path (Join-Path $macRoot "Contents/Frameworks") | Out-Null
           $exe = Join-Path $out "windows_macho_runtime_dependency_mapping_probe.exe"
-          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_dylib_metadata.c runtime/windows/macho_file_reader.c runtime/windows/macho_dylib_path_resolver.c runtime/windows/macho_dylib_file_resolver.c runtime/windows/macho_path_namespace.c runtime/windows/macho_dependency_graph.c runtime/windows/macho_image_lifecycle.c runtime/windows/macho_runtime_transaction.c runtime/windows/macho_dylib_image_mapper.c runtime/windows/macho_dylib_runtime_adapter.c runtime/windows/macho_runtime_dependency_discovery.c runtime/windows/macho_runtime_dependency_mapping.c tests/xb9/windows_macho_runtime_dependency_mapping_probe.c "/Fe:$exe"
+          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_bind_stream.c runtime/windows/macho_bind_apply.c runtime/windows/macho_runtime_classic_binding.c runtime/windows/macho_dylib_metadata.c runtime/windows/macho_file_reader.c runtime/windows/macho_dylib_path_resolver.c runtime/windows/macho_dylib_file_resolver.c runtime/windows/macho_path_namespace.c runtime/windows/macho_dependency_graph.c runtime/windows/macho_image_lifecycle.c runtime/windows/macho_runtime_transaction.c runtime/windows/macho_dylib_image_mapper.c runtime/windows/macho_dylib_runtime_adapter.c runtime/windows/macho_runtime_dependency_discovery.c runtime/windows/macho_runtime_dependency_mapping.c tests/xb9/windows_macho_runtime_dependency_mapping_probe.c "/Fe:$exe"
           if ($LASTEXITCODE -ne 0) { throw "Dependency mapping transaction compilation failed: $LASTEXITCODE" }
           & $exe $macRoot
           if ($LASTEXITCODE -ne 0) { throw "Dependency mapping transaction fixtures failed: $LASTEXITCODE" }

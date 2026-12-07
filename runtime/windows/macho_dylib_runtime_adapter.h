@@ -2,9 +2,10 @@
 #define XCODEBRIDGE_MACHO_DYLIB_RUNTIME_ADAPTER_H
 
 /*
- * Bridge the bounded no-dependency MH_DYLIB mapper into the generic runtime
- * transaction. This is not a general dyld adapter: the mapper currently
- * rejects dependency commands and every relocation/binding command.
+ * Bridge the bounded MH_DYLIB mapper into the generic runtime transaction.
+ * Dependency declarations are retained as metadata. The runtime adapter
+ * supports only the narrow LC_DYLD_INFO classic-bind subset documented by
+ * macho_runtime_classic_binding.h; it is not a general dyld implementation.
  */
 #include <stddef.h>
 #include <stdint.h>

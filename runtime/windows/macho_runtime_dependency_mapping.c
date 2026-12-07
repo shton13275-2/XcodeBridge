@@ -1,4 +1,5 @@
 #include "macho_runtime_dependency_mapping.h"
+#include "macho_runtime_classic_binding.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -220,6 +221,9 @@ xb_macho_map_discovered_dylib_images(
     xb_macho_runtime_dependency_mapping_result *staged;
     xb_macho_runtime_image_spec specs
         [XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_MAX_IMAGES];
+    xb_macho_classic_binding_image binding_images
+        [XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_MAX_IMAGES];
+    xb_macho_classic_binding_context binding_context;
     xb_dyld_graph_edge edges[XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_MAX_IMAGES *
                              XB_MACHO_RUNTIME_DISCOVERY_MAX_IMAGES];
     size_t image_count;
@@ -407,13 +411,23 @@ xb_macho_map_discovered_dylib_images(
     }
     staged->edge_count = edge_count;
 
+    for (i = 0u; i < image_count; ++i) {
+        size_t discovery_index = i + 1u;
+        binding_images[i].discovery_image_index = (uint32_t)discovery_index;
+        binding_images[i].discovery_image = &discovery->images[discovery_index];
+        binding_images[i].runtime_image =
+            &staged->images[i].runtime_image;
+    }
+    binding_context.images = binding_images;
+    binding_context.image_count = image_count;
+
     {
         const xb_macho_runtime_ops *ops =
             xb_macho_dylib_runtime_adapter_ops();
         xb_macho_runtime_status transaction_status =
             xb_macho_run_load_transaction(
                 specs, image_count, edges, edge_count,
-                ops, NULL, &staged->transaction);
+                ops, &binding_context, &staged->transaction);
         xb_mapping_free_file_buffers(staged);
 
         if (transaction_status != XB_MACHO_RUNTIME_OK) {

@@ -65,10 +65,11 @@ typedef struct xb_macho_runtime_dependency_mapping_diagnostic {
  * An edge from a dylib back to the root is rejected by this dylib-only API.
  *
  * This mapper supports only x86_64, bounded sectionless segments, LC_ID_DYLIB,
- * recognized dylib dependency declarations, and LC_RPATH. Binding, rebase,
- * chained-fixup, exports, symbols, and initializer commands remain rejected.
- * The adapter's bind callback is a checked no-op only for this allowlisted
- * no-fixup subset; it is not general symbol resolution.
+ * recognized dependency declarations, LC_RPATH, LC_SYMTAB, and a narrow
+ * LC_DYLD_INFO[_ONLY] regular classic-bind stream. The runtime binder supports
+ * only positive dependency ordinals and externally visible N_SECT symbols.
+ * Rebase, weak/lazy bind, special ordinals, export tries, chained fixups, and
+ * initializer commands remain unsupported.
  *
  * The total selected-slice memory held during preparation is capped at
  * XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_MAX_TOTAL_BYTES. The output must be
