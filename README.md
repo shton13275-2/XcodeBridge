@@ -185,3 +185,10 @@ No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/
 - The Windows integration probe reuses the XB9-16 synthetic fixtures: the two controlled entries must return `42` and `43`; malformed offset, truncated ULEB, and non-executable target fixtures must be rejected before guest allocation.
 - This remains a test-only experimental foundation. It does not implement symbol binding, dylib loading, Darwin startup/runtime, frameworks, or Xcode. See `docs/architecture/xb9-17-windows-macho-loader-core.md`.
 - Windows CI passed on commit `83089a44201752541ecdfdac4ea7fbd51f63a178` in run [#47736100055](https://github.com/actions/runs/47736100055): MSVC `/W4 /WX` compilation succeeded, the valid image returned **42** and **43**, and all three malformed fixtures were rejected before guest allocation. The workflow emitted `XB9_17_WINDOWS_MACHO_LOADER_CORE_OK` and uploaded [evidence artifact #16024085524](https://github.com/actions/runs/47736100055/artifacts/16024085524).
+
+## XB9-57: Bounded Windows MH_DYLIB image mapping
+
+- Added a separate Windows mapping API for a strict x86_64 MH_DYLIB subset: one LC_ID_DYLIB, sectionless LC_SEGMENT_64 commands, non-overlapping page-aligned VM/file ranges, a readable executable __TEXT segment, no writable-executable mappings, and a 64 MiB bound.
+- The mapper copies file-backed segments into a zero-initialized reservation, leaves VM gaps PAGE_NOACCESS, applies per-segment initial protections, and translates preferred VM addresses only when they land inside a mapped segment.
+- The allowlist deliberately rejects dependency commands, classic or chained fixup metadata, export/symbol tables, initializers, and all other unsupported load commands before allocation. This is a mapping primitive only; it does not bind or execute a dylib. See docs/architecture/xb9-57-bounded-dylib-image-mapping.md.
+
