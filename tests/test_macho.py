@@ -502,6 +502,43 @@ class MachOParserTests(unittest.TestCase):
         self.assertEqual(bind["diversity"], 0xBEEF)
         self.assertEqual(bind["key"], 3)
 
+    def test_arm64e_userland24_unauthenticated_bind_decodes_24_bit_ordinal(self):
+        raw = (1 << 62) | 0xABCDE1 | (0x7F << 24) | (((1 << 19) - 5) << 32) | (7 << 51)
+        decoded = _decode_chained_ptr_arm64e(raw, 12)
+        self.assertEqual(decoded["kind"], "bind")
+        self.assertEqual(decoded["ordinal"], 0xABCDE1)
+        self.assertEqual(decoded["zero"], 0x7F)
+        self.assertEqual(decoded["addend"], -5)
+        self.assertEqual(decoded["next"], 7)
+
+    def test_arm64e_userland24_authenticated_bind_decodes_24_bit_ordinal(self):
+        raw = (1 << 63) | (1 << 62) | 0xFEDCBA | (0xA5 << 24) | (0xBEEF << 32) | (1 << 48) | (2 << 49)
+        decoded = _decode_chained_ptr_arm64e(raw, 12)
+        self.assertEqual(decoded["kind"], "bind")
+        self.assertTrue(decoded["authenticated"])
+        self.assertEqual(decoded["ordinal"], 0xFEDCBA)
+        self.assertEqual(decoded["zero"], 0xA5)
+        self.assertEqual(decoded["diversity"], 0xBEEF)
+        self.assertTrue(decoded["address_diversity"])
+        self.assertEqual(decoded["key"], 2)
+
+    def test_arm64e_userland24_rebase_uses_vm_offset_semantics(self):
+        raw = 0x12345678 | (0x456 << 51)
+        decoded = _decode_chained_ptr_arm64e(raw, 12)
+        self.assertEqual(decoded["kind"], "rebase")
+        self.assertEqual(decoded["target_kind"], "vm_offset")
+
+    def test_arm64e_userland24_chain_uses_eight_byte_next_stride(self):
+        first = (1 << 62) | 0xABCDE1 | (1 << 51)
+        second = 0x12345678
+        data = self._chained_ptr_64_page_fixture(
+            raw_word=first, pointer_format=12, additional_words=[(24, second)]
+        )
+        parsed = parse_macho(data)
+        segment = parsed.slices[0].image.commands[1].details["chained_fixups"]["segments"][0]
+        chains = segment["page_start_chains_decoded"]
+        self.assertEqual(chains[0]["next_stride_bytes"], 8)
+        self.assertEqual([word["page_offset"] for word in chains[0]["words"]], [16, 24])
     def test_arm64e_rejects_unknown_format_and_out_of_range_word(self):
         with self.assertRaises(MachOParseError):
             _decode_chained_ptr_arm64e(0, 12)
