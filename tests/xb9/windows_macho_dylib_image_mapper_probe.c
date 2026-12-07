@@ -1,0 +1,236 @@
+#include "macho_dylib_image_mapper.h"
+
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#define FIXTURE_FILE_SIZE 0x3000u
+#define FIXTURE_TEXT_VM UINT64_C(0x100000000)
+#define FIXTURE_DATA_VM (FIXTURE_TEXT_VM + UINT64_C(0x2000))
+#define FIXTURE_LINKEDIT_VM (FIXTURE_TEXT_VM + UINT64_C(0x3000))
+#define LC_SEGMENT_64 UINT32_C(0x19)
+#define LC_ID_DYLIB UINT32_C(0x0D)
+#define LC_DYLD_CHAINED_FIXUPS UINT32_C(0x80000034)
+
+typedef enum fixture_variant {
+    FIXTURE_VALID = 0,
+    FIXTURE_WRONG_FILETYPE,
+    FIXTURE_WRONG_CPU,
+    FIXTURE_WITH_CHAINED_FIXUPS,
+    FIXTURE_DUPLICATE_ID,
+    FIXTURE_MISSING_ID,
+    FIXTURE_OVERLAPPING_VM,
+    FIXTURE_WRITABLE_EXECUTABLE_TEXT,
+    FIXTURE_BAD_FILE_RANGE
+} fixture_variant;
+
+static void put32(uint8_t *bytes, size_t offset, uint32_t value) {
+    bytes[offset] = (uint8_t)value;
+    bytes[offset + 1u] = (uint8_t)(value >> 8u);
+    bytes[offset + 2u] = (uint8_t)(value >> 16u);
+    bytes[offset + 3u] = (uint8_t)(value >> 24u);
+}
+
+static void put64(uint8_t *bytes, size_t offset, uint64_t value) {
+    put32(bytes, offset, (uint32_t)value);
+    put32(bytes, offset + 4u, (uint32_t)(value >> 32u));
+}
+
+static size_t add_segment(uint8_t *bytes, size_t cursor, const char *name,
+                          uint64_t vm_address, uint64_t vm_size,
+                          uint64_t file_offset, uint64_t file_size,
+                          int32_t max_protection,
+                          int32_t initial_protection) {
+    size_t i;
+    put32(bytes, cursor, LC_SEGMENT_64);
+    put32(bytes, cursor + 4u, 72u);
+    for (i = 0u; i < strlen(name) && i < 16u; ++i)
+        bytes[cursor + 8u + i] = (uint8_t)name[i];
+    put64(bytes, cursor + 24u, vm_address);
+    put64(bytes, cursor + 32u, vm_size);
+    put64(bytes, cursor + 40u, file_offset);
+    put64(bytes, cursor + 48u, file_size);
+    put32(bytes, cursor + 56u, (uint32_t)max_protection);
+    put32(bytes, cursor + 60u, (uint32_t)initial_protection);
+    put32(bytes, cursor + 64u, 0u);
+    put32(bytes, cursor + 68u, 0u);
+    return cursor + 72u;
+}
+
+static size_t add_install_name(uint8_t *bytes, size_t cursor) {
+    static const char install_name[] = "@rpath/libFixture.dylib";
+    const size_t command_size = 24u + sizeof(install_name);
+    put32(bytes, cursor, LC_ID_DYLIB);
+    put32(bytes, cursor + 4u, (uint32_t)((command_size + 3u) & ~(size_t)3u));
+    put32(bytes, cursor + 8u, 24u);
+    put32(bytes, cursor + 12u, 1u);
+    put32(bytes, cursor + 16u, UINT32_C(0x10000));
+    put32(bytes, cursor + 20u, UINT32_C(0x10000));
+    memcpy(bytes + cursor + 24u, install_name, sizeof(install_name));
+    return cursor + ((command_size + 3u) & ~(size_t)3u);
+}
+
+static size_t build_fixture(uint8_t *bytes, fixture_variant variant) {
+    size_t cursor = 32u;
+    uint32_t command_count = 3u;
+    uint32_t file_type = variant == FIXTURE_WRONG_FILETYPE ? 2u : 6u;
+    uint32_t cpu_type = variant == FIXTURE_WRONG_CPU
+        ? UINT32_C(0x0100000C) : UINT32_C(0x01000007);
+
+    memset(bytes, 0, FIXTURE_FILE_SIZE);
+    put32(bytes, 0u, UINT32_C(0xFEEDFACF));
+    put32(bytes, 4u, cpu_type);
+    put32(bytes, 8u, 3u);
+    put32(bytes, 12u, file_type);
+
+    cursor = add_segment(bytes, cursor, "__TEXT", FIXTURE_TEXT_VM,
+        UINT64_C(0x1000), 0u, UINT64_C(0x1000),
+        variant == FIXTURE_WRITABLE_EXECUTABLE_TEXT ? 7 : 5,
+        variant == FIXTURE_WRITABLE_EXECUTABLE_TEXT ? 7 : 5);
+
+    cursor = add_segment(bytes, cursor, "__DATA",
+        variant == FIXTURE_OVERLAPPING_VM
+            ? FIXTURE_TEXT_VM + UINT64_C(0x800) : FIXTURE_DATA_VM,
+        UINT64_C(0x1000), UINT64_C(0x1000),
+        variant == FIXTURE_BAD_FILE_RANGE ? UINT64_C(0x2000) : UINT64_C(0x300),
+        3, 3);
+
+    cursor = add_segment(bytes, cursor, "__LINKEDIT", FIXTURE_LINKEDIT_VM,
+        UINT64_C(0x1000), UINT64_C(0x2000), UINT64_C(0x200),
+        1, 1);
+
+    if (variant != FIXTURE_MISSING_ID) {
+        cursor = add_install_name(bytes, cursor);
+        ++command_count;
+    }
+    if (variant == FIXTURE_DUPLICATE_ID) {
+        cursor = add_install_name(bytes, cursor);
+        ++command_count;
+    }
+    if (variant == FIXTURE_WITH_CHAINED_FIXUPS) {
+        put32(bytes, cursor, LC_DYLD_CHAINED_FIXUPS);
+        put32(bytes, cursor + 4u, 16u);
+        put32(bytes, cursor + 8u, UINT32_C(0x2800));
+        put32(bytes, cursor + 12u, 4u);
+        cursor += 16u;
+        ++command_count;
+    }
+
+    put32(bytes, 16u, command_count);
+    put32(bytes, 20u, (uint32_t)(cursor - 32u));
+
+    bytes[0x400u] = 0xA1u;
+    bytes[0x401u] = 0xA2u;
+    bytes[0x1100u] = 0xB1u;
+    bytes[0x1101u] = 0xB2u;
+    bytes[0x2020u] = 0xC1u;
+    bytes[0x2021u] = 0xC2u;
+    return FIXTURE_FILE_SIZE;
+}
+
+static int expect_rejected(fixture_variant variant,
+                           xb_macho_dylib_map_status expected) {
+    uint8_t bytes[FIXTURE_FILE_SIZE];
+    xb_macho_mapped_dylib image;
+    size_t size = build_fixture(bytes, variant);
+    xb_macho_dylib_map_status status =
+        xb_macho_map_dylib_image(bytes, size, &image);
+    if (status != expected || image.allocation != NULL ||
+        image.allocation_attempted != 0)
+        return 0;
+    return 1;
+}
+
+static int expect_protection(const void *address, DWORD expected) {
+    MEMORY_BASIC_INFORMATION information;
+    SIZE_T size = VirtualQuery(address, &information, sizeof(information));
+    return size == sizeof(information) &&
+           information.State == MEM_COMMIT &&
+           information.Protect == expected;
+}
+
+int main(void) {
+    uint8_t bytes[FIXTURE_FILE_SIZE];
+    xb_macho_mapped_dylib image;
+    xb_macho_dylib_map_status status;
+    size_t size;
+    uint8_t *text_address, *data_address, *linkedit_address;
+    uint64_t gap_vm = FIXTURE_TEXT_VM + UINT64_C(0x1000);
+
+    size = build_fixture(bytes, FIXTURE_VALID);
+    status = xb_macho_map_dylib_image(bytes, size, &image);
+    if (status != XB_MACHO_DYLIB_MAP_OK ||
+        image.allocation == NULL ||
+        image.allocation_size != 0x4000u ||
+        image.preferred_base != FIXTURE_TEXT_VM ||
+        image.minimum_vm_address != FIXTURE_TEXT_VM ||
+        image.segment_count != 3u ||
+        strcmp(image.install_name, "@rpath/libFixture.dylib") != 0)
+        return 1;
+
+    text_address = (uint8_t *)xb_macho_dylib_vm_address_to_host(
+        &image, FIXTURE_TEXT_VM + UINT64_C(0x400));
+    data_address = (uint8_t *)xb_macho_dylib_vm_address_to_host(
+        &image, FIXTURE_DATA_VM + UINT64_C(0x100));
+    linkedit_address = (uint8_t *)xb_macho_dylib_vm_address_to_host(
+        &image, FIXTURE_LINKEDIT_VM + UINT64_C(0x20));
+    if (text_address == NULL || data_address == NULL ||
+        linkedit_address == NULL ||
+        text_address[0] != 0xA1u || text_address[1] != 0xA2u ||
+        data_address[0] != 0xB1u || data_address[1] != 0xB2u ||
+        data_address[0x200u] != 0u ||
+        linkedit_address[0] != 0xC1u || linkedit_address[1] != 0xC2u)
+        return 2;
+
+    if (xb_macho_dylib_vm_address_to_host(&image, gap_vm) != NULL ||
+        xb_macho_dylib_vm_address_to_host(
+            &image, FIXTURE_LINKEDIT_VM + UINT64_C(0x1000)) != NULL)
+        return 3;
+    if (!expect_protection(text_address, PAGE_EXECUTE_READ) ||
+        !expect_protection(data_address, PAGE_READWRITE) ||
+        !expect_protection(linkedit_address, PAGE_READONLY) ||
+        !expect_protection((uint8_t *)image.allocation + 0x1000u,
+                           PAGE_NOACCESS))
+        return 4;
+
+    xb_macho_unmap_dylib_image(&image);
+    if (image.allocation != NULL || image.allocation_size != 0u ||
+        image.segment_count != 0u || image.install_name[0] != '\0')
+        return 5;
+
+    if (!expect_rejected(FIXTURE_WRONG_FILETYPE,
+                         XB_MACHO_DYLIB_MAP_UNSUPPORTED_IMAGE))
+        return 6;
+    if (!expect_rejected(FIXTURE_WRONG_CPU,
+                         XB_MACHO_DYLIB_MAP_UNSUPPORTED_IMAGE))
+        return 7;
+    if (!expect_rejected(FIXTURE_WITH_CHAINED_FIXUPS,
+                         XB_MACHO_DYLIB_MAP_MALFORMED))
+        return 8;
+    if (!expect_rejected(FIXTURE_DUPLICATE_ID,
+                         XB_MACHO_DYLIB_MAP_MALFORMED))
+        return 9;
+    if (!expect_rejected(FIXTURE_MISSING_ID,
+                         XB_MACHO_DYLIB_MAP_MALFORMED))
+        return 10;
+    if (!expect_rejected(FIXTURE_OVERLAPPING_VM,
+                         XB_MACHO_DYLIB_MAP_MALFORMED))
+        return 11;
+    if (!expect_rejected(FIXTURE_WRITABLE_EXECUTABLE_TEXT,
+                         XB_MACHO_DYLIB_MAP_MALFORMED))
+        return 12;
+    if (!expect_rejected(FIXTURE_BAD_FILE_RANGE,
+                         XB_MACHO_DYLIB_MAP_MALFORMED))
+        return 13;
+
+    if (xb_macho_map_dylib_image(NULL, size, &image) !=
+            XB_MACHO_DYLIB_MAP_INVALID_ARGUMENT ||
+        xb_macho_map_dylib_image(bytes, 0u, &image) !=
+            XB_MACHO_DYLIB_MAP_INVALID_ARGUMENT ||
+        xb_macho_map_dylib_image(bytes, size, NULL) !=
+            XB_MACHO_DYLIB_MAP_INVALID_ARGUMENT)
+        return 14;
+
+    puts("XB9_57_DYLIB_IMAGE_MAPPING_OK");
+    return 0;
+}
