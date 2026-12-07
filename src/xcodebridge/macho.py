@@ -334,7 +334,7 @@ def _decode_chained_ptr_arm64e(raw: int, pointer_format: int) -> dict[str, Any]:
     """Decode ARM64E pointer metadata without authenticating or applying it."""
     if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0 or raw > 0xFFFFFFFFFFFFFFFF:
         raise MachOParseError("ARM64E chained pointer word is outside the unsigned 64-bit range")
-    if pointer_format not in {1, 9}:
+    if pointer_format not in {1, 9, 12}:
         raise MachOParseError(f"unsupported ARM64E chained pointer format ({pointer_format})")
 
     is_bind = bool((raw >> 62) & 1)
@@ -350,9 +350,11 @@ def _decode_chained_ptr_arm64e(raw: int, pointer_format: int) -> dict[str, Any]:
             "key": key, "next": next_value,
         }
         if is_bind:
-            zero = (raw >> 16) & 0xFFFF
+            ordinal_bits = 24 if pointer_format == 12 else 16
+            zero_bits = 8 if pointer_format == 12 else 16
+            zero = (raw >> ordinal_bits) & ((1 << zero_bits) - 1)
             return {
-                **common, "kind": "bind", "ordinal": raw & 0xFFFF,
+                **common, "kind": "bind", "ordinal": raw & ((1 << ordinal_bits) - 1),
                 "zero": zero, "zero_is_zero": zero == 0,
             }
         return {
@@ -361,12 +363,14 @@ def _decode_chained_ptr_arm64e(raw: int, pointer_format: int) -> dict[str, Any]:
         }
 
     if is_bind:
-        zero = (raw >> 16) & 0xFFFF
+        ordinal_bits = 24 if pointer_format == 12 else 16
+        zero_bits = 8 if pointer_format == 12 else 16
+        zero = (raw >> ordinal_bits) & ((1 << zero_bits) - 1)
         addend_bits = (raw >> 32) & 0x7FFFF
         addend = addend_bits - (1 << 19) if addend_bits & (1 << 18) else addend_bits
         return {
             "pointer_format": pointer_format, "kind": "bind",
-            "authenticated": False, "ordinal": raw & 0xFFFF,
+            "authenticated": False, "ordinal": raw & ((1 << ordinal_bits) - 1),
             "zero": zero, "zero_is_zero": zero == 0,
             "addend": addend, "next": next_value,
         }
@@ -384,7 +388,7 @@ def _read_chained_ptr_64_page_starts(
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Read each 64-bit chain start and follow only bounded next links."""
     pointer_format = starts_info["pointer_format"]
-    if pointer_format not in {1, 2, 6, 9}:
+    if pointer_format not in {1, 2, 6, 9, 12}:
         return [], []
     if not any(starts_info["page_start_chains"]):
         return [], []
@@ -397,7 +401,7 @@ def _read_chained_ptr_64_page_starts(
     page_size = starts_info["page_size"]
     if page_size not in {0x1000, 0x4000}:
         raise MachOParseError("chained-fixups page size must be 0x1000 or 0x4000")
-    next_stride = 8 if pointer_format in {1, 9} else 4
+    next_stride = 8 if pointer_format in {1, 9, 12} else 4
 
     first_words: list[dict[str, Any]] = []
     decoded_chains: list[dict[str, Any]] = []
@@ -406,7 +410,7 @@ def _read_chained_ptr_64_page_starts(
         for start_offset in page_starts:
             current_offset = start_offset
             chain_words: list[dict[str, Any]] = []
-            for _ in range(page_size // 4):
+            for _ in range(page_size // next_stride):
                 if current_offset < 0 or current_offset + 8 > page_size:
                     raise MachOParseError(
                         f"chained-fixups page {page_index} chain link does not fit an 8-byte pointer in its page"
@@ -428,7 +432,7 @@ def _read_chained_ptr_64_page_starts(
                 raw_word = struct.unpack_from(endian + "Q", data, file_offset)[0]
                 decoded = (
                     _decode_chained_ptr_arm64e(raw_word, pointer_format)
-                    if pointer_format in {1, 9}
+                    if pointer_format in {1, 9, 12}
                     else _decode_chained_ptr_64(raw_word, pointer_format)
                 )
                 word = {
@@ -808,7 +812,7 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
         if not chained:
             continue
         for starts_info in chained["segments"]:
-            if not starts_info.get("present") or starts_info.get("pointer_format") not in {1, 2, 6, 9}:
+            if not starts_info.get("present") or starts_info.get("pointer_format") not in {1, 2, 6, 9, 12}:
                 continue
             first_words, decoded_chains = _read_chained_ptr_64_page_starts(
                 data, segments, starts_info, endian
