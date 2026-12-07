@@ -17,6 +17,34 @@ static int xb_lifecycle_copy_name(char destination[XB_IMAGE_LIFECYCLE_NAME_CAPAC
     return 1;
 }
 
+static int xb_lifecycle_would_cycle(
+    const xb_image_lifecycle_registry *registry,
+    uint32_t dependent,
+    uint32_t dependency) {
+    uint8_t visited[XB_IMAGE_LIFECYCLE_MAX_IMAGES];
+    uint32_t queue[XB_IMAGE_LIFECYCLE_MAX_IMAGES];
+    size_t read_index = 0u, write_index = 0u, i;
+
+    memset(visited, 0, sizeof(visited));
+    queue[write_index++] = dependency;
+    visited[dependency] = 1u;
+
+    while (read_index < write_index) {
+        uint32_t current = queue[read_index++];
+        if (current == dependent) return 1;
+        for (i = 0u; i < registry->edge_count; ++i) {
+            uint32_t next;
+            if (registry->edges[i].dependent_index != current) continue;
+            next = registry->edges[i].dependency_index;
+            if (visited[next] == 0u) {
+                visited[next] = 1u;
+                queue[write_index++] = next;
+            }
+        }
+    }
+    return 0;
+}
+
 void xb_image_lifecycle_registry_init(xb_image_lifecycle_registry *registry) {
     if (registry != NULL) memset(registry, 0, sizeof(*registry));
 }
@@ -65,7 +93,7 @@ xb_image_lifecycle_status xb_image_lifecycle_add_dependency(
         (size_t)dependency_index >= registry->image_count)
         return XB_IMAGE_LIFECYCLE_MALFORMED;
     if (dependent_index == dependency_index)
-        return XB_IMAGE_LIFECYCLE_BAD_TRANSITION;
+        return XB_IMAGE_LIFECYCLE_DEPENDENCY_CYCLE;
     if (registry->images[dependent_index].state != XB_IMAGE_DISCOVERED ||
         registry->images[dependency_index].state != XB_IMAGE_DISCOVERED)
         return XB_IMAGE_LIFECYCLE_BAD_TRANSITION;
@@ -77,6 +105,8 @@ xb_image_lifecycle_status xb_image_lifecycle_add_dependency(
             registry->edges[i].dependency_index == dependency_index)
             return XB_IMAGE_LIFECYCLE_DUPLICATE_DEPENDENCY;
     }
+    if (xb_lifecycle_would_cycle(registry, dependent_index, dependency_index))
+        return XB_IMAGE_LIFECYCLE_DEPENDENCY_CYCLE;
 
     registry->edges[registry->edge_count].dependent_index = dependent_index;
     registry->edges[registry->edge_count].dependency_index = dependency_index;
@@ -127,6 +157,7 @@ const char *xb_image_lifecycle_status_name(xb_image_lifecycle_status status) {
     case XB_IMAGE_LIFECYCLE_MALFORMED: return "malformed";
     case XB_IMAGE_LIFECYCLE_DUPLICATE_IMAGE: return "duplicate_image";
     case XB_IMAGE_LIFECYCLE_DUPLICATE_DEPENDENCY: return "duplicate_dependency";
+    case XB_IMAGE_LIFECYCLE_DEPENDENCY_CYCLE: return "dependency_cycle";
     case XB_IMAGE_LIFECYCLE_BAD_TRANSITION: return "bad_transition";
     case XB_IMAGE_LIFECYCLE_DEPENDENCY_NOT_READY: return "dependency_not_ready";
     case XB_IMAGE_LIFECYCLE_CAPACITY_EXCEEDED: return "capacity_exceeded";
