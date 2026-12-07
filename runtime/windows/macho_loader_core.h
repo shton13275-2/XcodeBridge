@@ -10,6 +10,7 @@
  */
 #include <stddef.h>
 #include <stdint.h>
+#include "macho_bind_stream.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -23,6 +24,15 @@ extern "C" {
 
 #define XB_MACHO_MAX_SEGMENTS 16u
 #define XB_MACHO_MAX_FIXUPS 256u
+#define XB_MACHO_MAX_DEPENDENCIES 32u
+
+typedef struct xb_macho_loaded_segment {
+    uint64_t vm_address;
+    uint64_t vm_size;
+    uint64_t file_offset;
+    uint64_t file_size;
+    int32_t initial_protection;
+} xb_macho_loaded_segment;
 
 typedef enum xb_macho_status {
     XB_MACHO_OK = 0,
@@ -42,7 +52,11 @@ typedef struct xb_macho_loaded_image {
     uintptr_t entry_address;
     size_t segment_count;
     size_t fixup_count;
+    size_t dependency_count;
+    size_t bind_count;
     int allocation_attempted;
+    xb_macho_loaded_segment segments[XB_MACHO_MAX_SEGMENTS];
+    xb_bind_intent bind_intents[XB_BIND_MAX_INTENTS];
 } xb_macho_loaded_image;
 
 /*
