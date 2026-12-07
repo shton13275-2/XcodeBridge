@@ -1,0 +1,56 @@
+name: XB9-16 Windows Mach-O multiple rebases
+on:
+  pull_request:
+    paths:
+      - "tests/xb9/generate_macho_multi_rebase_fixture.py"
+      - "tests/xb9/windows_macho_multi_rebase_probe.c"
+      - "tests/test_generate_macho_multi_rebase_fixture.py"
+      - "docs/architecture/xb9-16-windows-macho-multi-rebase.md"
+      - "README.md"
+      - ".github/workflows/xb9-windows-macho-multi-rebase.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  multi-rebase:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Generate fixtures
+        shell: pwsh
+        run: |
+          $out = "$env:GITHUB_WORKSPACE/build/xb9/multi-rebase"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          python tests/xb9/generate_macho_multi_rebase_fixture.py --output-dir $out
+          if ($LASTEXITCODE -ne 0) { throw "fixture generation failed" }
+      - name: Run focused Python tests
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -p test_generate_macho_multi_rebase_fixture.py -v
+          if ($LASTEXITCODE -ne 0) { throw "Python tests failed" }
+      - name: Compile Windows probe
+        shell: pwsh
+        run: |
+          $out = "$env:GITHUB_WORKSPACE/build/xb9/multi-rebase"
+          cl /nologo /W4 /WX /std:c11 /TC tests/xb9/windows_macho_multi_rebase_probe.c "/Fe:$out/windows_macho_multi_rebase_probe.exe"
+          if ($LASTEXITCODE -ne 0) { throw "MSVC compile failed" }
+      - name: Execute controlled fixtures
+        shell: pwsh
+        run: |
+          $out = "$env:GITHUB_WORKSPACE/build/xb9/multi-rebase"
+          & "$out/windows_macho_multi_rebase_probe.exe" "$out/valid.macho" "$out/bad-offset.macho" "$out/truncated-uleb.macho" "$out/bad-target.macho" 2>&1 | Tee-Object "$out/observation.txt"
+          if ($LASTEXITCODE -ne 0) { throw "probe failed" }
+          if (-not (Select-String -Path "$out/observation.txt" -SimpleMatch "XB9_16_WINDOWS_MACHO_MULTI_REBASE_OK" -Quiet)) { throw "success marker missing" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb9-windows-macho-multi-rebase-evidence
+          path: build/xb9/multi-rebase
+          if-no-files-found: error
+          retention-days: 14
