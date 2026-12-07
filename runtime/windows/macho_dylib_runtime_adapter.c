@@ -1,5 +1,6 @@
 #include "macho_dylib_runtime_adapter.h"
 #include "macho_runtime_classic_binding.h"
+#include "macho_runtime_chained_rebase.h"
 
 #include <string.h>
 
@@ -19,6 +20,11 @@ static int xb_macho_dylib_runtime_plans_equal(
         left->rebase_stream_size != right->rebase_stream_size ||
         left->chained_fixups_offset != right->chained_fixups_offset ||
         left->chained_fixups_size != right->chained_fixups_size ||
+        left->chained_pointer_count != right->chained_pointer_count ||
+        left->chained_bind_count != right->chained_bind_count ||
+        left->chained_rebase_count != right->chained_rebase_count ||
+        left->dependency_count != right->dependency_count ||
+        left->chained_text_vm_address != right->chained_text_vm_address ||
         memcmp(left->install_name, right->install_name,
                sizeof(left->install_name)) != 0)
         return 0;
@@ -138,10 +144,10 @@ static int xb_macho_dylib_runtime_bind(
             image->validated_plan.segment_count)
         return 0;
 
-    /* Preflight alone must never promote an image with pending chained fixups
-       to BOUND. A later stage will apply them through a dedicated callback. */
-    if (image->validated_plan.chained_fixups_size != 0u)
+    /* Chained binds still require dependency-backed symbol resolution. */
+    if (image->validated_plan.chained_bind_count != 0u)
         return 0;
+    if (!xb_macho_apply_chained_rebases(image)) return 0;
 
     return xb_macho_bind_classic_runtime_image(
         operation_context, image_index, spec, image_handle);

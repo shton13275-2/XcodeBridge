@@ -6,8 +6,8 @@
  *
  * The mapper is for controlled fixtures and compatibility research only.
  * It accepts bounded x86_64 classic rebase/bind data and regular export tries,
- * and preflights a narrow chained-fixup subset without applying it. It does not
- * execute mapped code or implement general dyld. Weak/lazy bind, unsupported
+ * and preflights a narrow chained-fixup subset for later rebase application.
+ * It does not execute mapped code or implement general dyld. Weak/lazy bind, unsupported
  * pointer formats, initializers, and other unsupported forms remain rejected.
  */
 #include <stddef.h>
@@ -57,11 +57,16 @@ typedef struct xb_macho_dylib_image_plan {
     uint32_t rebase_stream_size;
     uint32_t chained_fixups_offset;
     uint32_t chained_fixups_size;
+    uint32_t chained_pointer_count;
+    uint32_t chained_bind_count;
+    uint32_t chained_rebase_count;
+    uint32_t dependency_count;
+    uint64_t chained_text_vm_address;
     char install_name[XB_MACHO_DYLIB_NAME_CAPACITY];
     xb_macho_dylib_segment segments[XB_MACHO_DYLIB_MAX_SEGMENTS];
 } xb_macho_dylib_image_plan;
 
-#define XB_MACHO_DYLIB_PLAN_VERSION 3u
+#define XB_MACHO_DYLIB_PLAN_VERSION 4u
 
 typedef struct xb_macho_mapped_dylib {
     void *allocation;
@@ -81,8 +86,8 @@ typedef struct xb_macho_mapped_dylib {
  * LC_SEGMENT_64 (without sections), one LC_ID_DYLIB, recognized dylib
  * dependency declarations, LC_RPATH, LC_SYMTAB, LC_DYLD_INFO[_ONLY] with
  * bounded pointer-rebase and regular bind/export streams, LC_DYLD_EXPORTS_TRIE,
- * and LC_DYLD_CHAINED_FIXUPS with a narrow read-only x86_64 format-6 preflight.
- * Chained fixups are not applied. Weak/lazy bind, unsupported chained formats,
+ * and LC_DYLD_CHAINED_FIXUPS with a narrow x86_64 format-6 subset. Chained
+ * rebases are applied transactionally; chained binds remain unsupported. Weak/lazy bind, unsupported chained formats,
  * initializers, and unknown commands are rejected.
  */
 xb_macho_dylib_map_status xb_macho_validate_dylib_image(

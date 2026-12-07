@@ -271,3 +271,11 @@ required zero high8 field in the narrow x86_64 rebase subset.
 - The strict MH_DYLIB mapper now accepts one bounded LC_DYLD_CHAINED_FIXUPS payload only when it is inside __LINKEDIT and does not overlap other linkedit metadata. The payload offset and size are retained in mapping-plan version 3 and revalidated before allocation.
 - Windows MSVC /W4 /WX fixtures cover format-6 bind/rebase metadata, all three import-record layouts, two-word chain traversal, malformed targets and ordinals, unsupported pointer formats/high8 values, truncated data, plan tampering, and pre-allocation rejection.
 - **Boundary:** chained pointers are not applied and chained imports are not resolved to live addresses. The runtime adapter refuses to mark images with pending chained fixups as BOUND, and mixed classic/chained fixup streams are rejected. No memory writes, ASLR slide, pointer authentication, initializer execution, or authentic Apple framework compatibility is claimed. See docs/architecture/xb9-67-chained-fixups-preflight.md.
+
+## XB9-68: Apply same-image chained rebases
+
+- Added a chain-intent collector that returns validated pointer sites, rebase target offsets, bind import indices, and inline bind addends without changing the file or mapped image.
+- The Windows runtime adapter now applies same-image format-6 chained rebases: it stages all destinations and actual Windows target addresses, changes all mapped segments to writable/non-executable only after staging succeeds, writes the full batch, restores original segment protections, and flushes the instruction cache.
+- Mapping plan version 4 carries the validated chained pointer/bind/rebase counts, dependency count, and __TEXT preferred VM address. The applier checks these against a fresh chain collection before applying.
+- Images containing chained bind sites still fail before BOUND; chained import symbol resolution is the next stage. Mixed classic/chained streams and unsupported formats remain rejected.
+- **Boundary:** this is a narrow synthetic x86_64 format-6 rebase application test, not authentic Apple framework compatibility. See docs/architecture/xb9-68-chained-rebase-application.md.

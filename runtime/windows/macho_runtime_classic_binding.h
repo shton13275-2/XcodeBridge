@@ -32,8 +32,10 @@ typedef struct xb_macho_classic_binding_context {
  * from a bounded export trie when no matching symbol-table entry exists.
  * Only regular non-absolute export terminals are accepted. This callback
  * applies classic pointer rebases before processing its regular bind stream.
- * Weak/lazy bind, re-export/absolute/weak/stub-resolver terminals, chained,
- * special-ordinal, threaded, and non-pointer binding modes are unsupported.
+ * The higher-level dylib runtime adapter applies supported same-image format-6
+ * chained rebases before calling this callback. Chained bind sites, weak/lazy
+ * bind, special ordinals, threaded, and non-pointer binding modes remain
+ * unsupported here.
  *
  * operation_context is an xb_macho_classic_binding_context supplied by the
  * dependency-mapping transaction. An image with no regular bind stream may

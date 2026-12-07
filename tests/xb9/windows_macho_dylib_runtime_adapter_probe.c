@@ -80,6 +80,127 @@ static size_t build_fixture(uint8_t *bytes, uint64_t base,
     return FIXTURE_FILE_SIZE;
 }
 
+static size_t build_chained_rebase_fixture(
+    uint8_t *bytes, uint64_t base, const char *install_name) {
+    const size_t payload = 0x2080u;
+    size_t cursor = FIXTURE_COMMAND_OFFSET;
+
+    memset(bytes, 0, FIXTURE_FILE_SIZE);
+    put32(bytes, 0u, UINT32_C(0xFEEDFACF));
+    put32(bytes, 4u, UINT32_C(0x01000007));
+    put32(bytes, 8u, 3u);
+    put32(bytes, 12u, 6u);
+
+    cursor = add_segment(bytes, cursor, "__TEXT", base, 0u, 5);
+    cursor = add_segment(bytes, cursor, "__DATA",
+                         base + UINT64_C(0x1000), UINT64_C(0x1000), 3);
+    cursor = add_segment(bytes, cursor, "__LINKEDIT",
+                         base + UINT64_C(0x2000), UINT64_C(0x2000), 1);
+    cursor = add_install_name(bytes, cursor, install_name);
+    put32(bytes, cursor, LC_DYLD_CHAINED_FIXUPS);
+    put32(bytes, cursor + 4u, 16u);
+    put32(bytes, cursor + 8u, (uint32_t)payload);
+    put32(bytes, cursor + 12u, 68u);
+    cursor += 16u;
+
+    put32(bytes, 16u, 5u);
+    put32(bytes, 20u, (uint32_t)(cursor - FIXTURE_COMMAND_OFFSET));
+
+    /* version 0 chained fixups; three segment slots, DATA has one chain. */
+    put32(bytes, payload, 0u);
+    put32(bytes, payload + 4u, 28u);
+    put32(bytes, payload + 8u, 0u);
+    put32(bytes, payload + 12u, 0u);
+    put32(bytes, payload + 16u, 0u);
+    put32(bytes, payload + 20u, 1u);
+    put32(bytes, payload + 24u, 0u);
+    put32(bytes, payload + 28u, 3u);
+    put32(bytes, payload + 32u, 0u);
+    put32(bytes, payload + 36u, 16u);
+    put32(bytes, payload + 40u, 0u);
+    put32(bytes, payload + 44u, 24u);
+    put16(bytes, payload + 48u, 4096u);
+    put16(bytes, payload + 50u, 6u);
+    put64(bytes, payload + 52u, UINT64_C(0x1000));
+    put32(bytes, payload + 60u, 0u);
+    put16(bytes, payload + 64u, 1u);
+    put16(bytes, payload + 66u, 0x20u);
+
+    /* DATA+0x20 rebases to __TEXT+0x400. */
+    put64(bytes, 0x1020u, UINT64_C(0x400));
+    bytes[0x400u] = 0xC7u;
+    return FIXTURE_FILE_SIZE;
+}
+
+static int expect_protection(const void *address, DWORD expected) {
+    MEMORY_BASIC_INFORMATION information;
+    SIZE_T queried = VirtualQuery(address, &information, sizeof(information));
+    return queried == sizeof(information) &&
+           information.State == MEM_COMMIT &&
+           information.Protect == expected;
+}
+
+static int test_chained_rebase_apply(
+    const xb_macho_runtime_ops *ops) {
+    uint8_t bytes[FIXTURE_FILE_SIZE];
+    xb_macho_dylib_runtime_image image;
+    xb_macho_runtime_image_spec spec;
+    xb_macho_runtime_result result;
+    xb_macho_runtime_status status;
+    uint64_t actual_value = 0u;
+    void *destination;
+    void *expected_target;
+    uint64_t base = UINT64_C(0x300000000);
+
+    (void)build_chained_rebase_fixture(
+        bytes, base, "@rpath/libChainedRebase.dylib");
+    if (xb_macho_dylib_runtime_image_prepare(
+            &image, bytes, sizeof(bytes)) != XB_MACHO_DYLIB_MAP_OK ||
+        image.validated_plan.chained_pointer_count != 1u ||
+        image.validated_plan.chained_bind_count != 0u ||
+        image.validated_plan.chained_rebase_count != 1u ||
+        image.validated_plan.chained_text_vm_address != base)
+        return 0;
+
+    spec.install_name = "@rpath/libChainedRebase.dylib";
+    spec.user_context = &image;
+    status = xb_macho_run_load_transaction(
+        &spec, 1u, NULL, 0u, ops, NULL, &result);
+    if (status != XB_MACHO_RUNTIME_OK ||
+        result.validated_count != 1u ||
+        result.mapped_count != 1u ||
+        result.bound_count != 1u ||
+        result.mapped_after_return_count != 1u ||
+        result.images[0].last_lifecycle_state != XB_IMAGE_BOUND ||
+        image.mapped_image.allocation == NULL ||
+        image.chained_rebases_applied == 0)
+        return 0;
+
+    destination = xb_macho_dylib_vm_address_to_host(
+        &image.mapped_image, base + UINT64_C(0x1020));
+    expected_target = xb_macho_dylib_vm_address_to_host(
+        &image.mapped_image, base + UINT64_C(0x400));
+    if (destination == NULL || expected_target == NULL)
+        return 0;
+    memcpy(&actual_value, destination, sizeof(actual_value));
+    if (actual_value != (uint64_t)(uintptr_t)expected_target ||
+        !expect_protection(
+            xb_macho_dylib_vm_address_to_host(
+                &image.mapped_image, base + UINT64_C(0x400)),
+            PAGE_EXECUTE_READ) ||
+        !expect_protection(
+            xb_macho_dylib_vm_address_to_host(
+                &image.mapped_image, base + UINT64_C(0x1020)),
+            PAGE_READWRITE) ||
+        !expect_protection(
+            xb_macho_dylib_vm_address_to_host(
+                &image.mapped_image, base + UINT64_C(0x2020)),
+            PAGE_READONLY))
+        return 0;
+
+    return xb_macho_dylib_runtime_image_release(&image);
+}
+
 static void add_unsupported_chained_fixups(uint8_t *bytes) {
     size_t command_end = FIXTURE_COMMAND_OFFSET +
         (size_t)(bytes[20u] | ((uint32_t)bytes[21u] << 8u) |
@@ -104,6 +225,8 @@ int main(void) {
     const xb_macho_runtime_ops *ops =
         xb_macho_dylib_runtime_adapter_ops();
 
+    if (!test_chained_rebase_apply(ops)) return 9;
+
     /* A mapped image with pending chained fixups must never reach BOUND. */
     {
         xb_macho_dylib_runtime_image pending_image;
@@ -111,6 +234,7 @@ int main(void) {
         memset(&pending_image, 0, sizeof(pending_image));
         pending_image.validated_plan.segment_count = 1u;
         pending_image.validated_plan.chained_fixups_size = 68u;
+        pending_image.validated_plan.chained_bind_count = 1u;
         pending_image.mapped_image.allocation = &pending_image;
         pending_image.mapped_image.segment_count = 1u;
         pending_spec.install_name = "@rpath/pending.dylib";
