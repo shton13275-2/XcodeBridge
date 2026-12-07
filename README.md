@@ -200,3 +200,11 @@ No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/
 - Changed dylib unmapping to report whether VirtualFree actually released the reservation. When release fails, the mapped-image structure is preserved; if cleanup fails during mapping setup, the API returns CLEANUP_FAILED and leaves the outstanding allocation visible to the caller.
 - Windows fixtures cover plan metadata, malformed-input rejection with cleared plan output, tampered-plan rejection before allocation, map-from-plan behavior, and idempotent release of an already-cleared image. No OS-level VirtualFree failure is artificially claimed or simulated.
 - The accepted image subset is unchanged: no dependency loading, rebasing, symbol resolution, binding, initializers, or code execution. See docs/architecture/xb9-58-dylib-validation-plan.md.
+
+## XB9-59: Partial mapping ownership and transaction rollback
+
+- Extended the runtime map callback contract with explicit COMPLETE, NO_RESOURCE, and PARTIAL outcomes. A failed callback that returns a non-null resource handle is conservatively treated as a partial mapping and included in rollback.
+- The transaction now releases the failed image's partial resource first, then earlier dependency mappings in reverse acquisition order. Rollback continues after an individual release failure.
+- Added per-image partial-mapping state and a partial-map count. If release fails, the outstanding handle remains in the result with its partial ownership state, so a caller can diagnose and retry cleanup.
+- Windows transaction fixtures exercise both successful cleanup of a partially acquired mapping and a rollback failure that retains the failed image's handle. The existing no-resource map failure and ordinary bind rollback cases remain covered.
+- This stage changes the transaction ownership contract but does not yet connect the `MH_DYLIB` mapper adapter. It does not add dependency mapping, dyld fixups, symbol resolution, import binding, initializers, or real-Xcode loading. See docs/architecture/xb9-59-partial-map-rollback.md.
