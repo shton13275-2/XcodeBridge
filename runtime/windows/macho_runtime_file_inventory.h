@@ -12,7 +12,7 @@
 extern "C" {
 #endif
 
-#define XB_MACHO_RUNTIME_FILE_MAX_IMAGES XB_MACHO_RUNTIME_MAX_IMAGES
+#define XB_MACHO_RUNTIME_FILE_MAX_IMAGES XB_DYLD_GRAPH_MAX_IMAGES
 #define XB_MACHO_RUNTIME_FILE_PATH_CAPACITY 512u
 
 typedef enum xb_macho_runtime_file_inventory_status {
