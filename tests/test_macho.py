@@ -262,7 +262,7 @@ class MachOParserTests(unittest.TestCase):
         self.assertEqual(ops[2]["value"], 2)
 
     def test_bind_stream_decodes_symbol_and_addend(self):
-        stream = bytes([0x40]) + b"_example_symbol\\0" + bytes([0x60, 0x7F, 0x90, 0x00])
+        stream = bytes([0x40]) + b"_example_symbol\0" + bytes([0x60, 0x7F, 0x90, 0x00])
         command = struct.pack("<12I", 0x22, 48, 80 + len(stream), 0, 80, len(stream), 0, 0, 0, 0, 0, 0)
         parsed = parse_macho(thin64(command, 1) + stream)
         ops = parsed.slices[0].image.commands[0].details["streams"]["bind"]["operations"]
