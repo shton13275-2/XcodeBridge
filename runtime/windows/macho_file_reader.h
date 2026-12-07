@@ -22,6 +22,15 @@ typedef enum xb_macho_file_reader_status {
  * dependency loading, symbol resolution, or code execution occurs.
  * LC_ID_DYLIB and LC_LOAD_DYLIB command values are preserved in each record.
  * Outputs are committed only after complete validation. */
+/*
+ * Read and select a thin/FAT Mach-O architecture slice into a caller-owned
+ * buffer. The returned slice is allocated by this module and must be released
+ * with xb_macho_free_file_slice. Outputs are cleared on failure.
+ */
+xb_macho_file_reader_status xb_macho_read_file_slice_for_arch(
+ uint32_t requested_cpu_type, const char *utf8_path,
+ uint8_t **out_slice_bytes, size_t *out_slice_size);
+void xb_macho_free_file_slice(uint8_t *slice_bytes);
 xb_macho_file_reader_status xb_macho_read_file_metadata_for_arch(
  uint32_t requested_cpu_type,
  const char *utf8_path, xb_dylib_dependency *dependencies,
