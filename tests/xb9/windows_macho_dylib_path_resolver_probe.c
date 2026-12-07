@@ -83,6 +83,17 @@ int main(void) {
         candidates[2].runpath_index != 2u)
         return 3;
 
+    loader_image_size = make_image_with_rpath(loader_image);
+    if (xb_macho_resolve_dylib_path_candidates_from_image(
+            "@rpath/Kit.framework/Kit", context.loader_image_path,
+            context.executable_path, loader_image, loader_image_size,
+            candidates, XB_MACHO_PATH_MAX_CANDIDATES, &count) !=
+            XB_MACHO_PATH_OK || count != 1u ||
+        strcmp(candidates[0].path,
+            "/Applications/Demo.app/Contents/Frameworks/Widget.framework/../Frameworks/Kit.framework/Kit") != 0 ||
+        candidates[0].runpath_index != 0u)
+        return 11;
+
     if (xb_macho_resolve_dylib_path_candidates(
             "/System/Library/Frameworks/Foundation.framework/Foundation",
             &context, candidates, XB_MACHO_PATH_MAX_CANDIDATES, &count) !=
