@@ -79,20 +79,28 @@ int wmain(int argc, wchar_t **argv) {
     int bad_offset;
     int truncated;
     int bad_target;
-    if (argc != 5) return 2;
+    int bad_protection;
+    int oversized_span;
+    if (argc != 7) return 2;
     valid = run_valid(argv[1]);
     bad_offset = run_rejected(argv[2]);
     truncated = run_rejected(argv[3]);
     bad_target = run_rejected(argv[4]);
+    bad_protection = run_rejected(argv[5]);
+    oversized_span = run_rejected(argv[6]);
     wprintf(L"{\"entry_42\":%d,\"entry_43\":%d,"
             L"\"bad_offset_rejected\":%ls,"
             L"\"truncated_rejected\":%ls,"
-            L"\"bad_target_rejected\":%ls}\n",
+            L"\"bad_target_rejected\":%ls,"
+            L"\"bad_protection_rejected\":%ls,\"oversized_span_rejected\":%ls}\n",
             valid.first, valid.second, bad_offset ? L"true" : L"false",
             truncated ? L"true" : L"false",
-            bad_target ? L"true" : L"false");
+            bad_target ? L"true" : L"false",
+            bad_protection ? L"true" : L"false",
+            oversized_span ? L"true" : L"false");
     if (valid.first != 42 || valid.second != 43 ||
-        !bad_offset || !truncated || !bad_target) return 1;
+        !bad_offset || !truncated || !bad_target ||
+        !bad_protection || !oversized_span) return 1;
     wprintf(L"XB9_17_WINDOWS_MACHO_LOADER_CORE_OK\n");
     return 0;
 }
