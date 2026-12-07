@@ -1,0 +1,60 @@
+name: XB9-77 Windows and SysV variadic ABI boundary
+
+on:
+  pull_request:
+    paths:
+      - "tests/xb9/windows_sysv_variadic_abi_probe.c"
+      - "tests/xb9/sysv_variadic_va_start_probe.c"
+      - "docs/architecture/xb9-77-variadic-abi.md"
+      - ".github/workflows/xb9-windows-variadic-abi.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-variadic-abi:
+    name: Verify Windows va_list and SysV variadic call-site rules
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile native Windows variadic callback and guest call sites
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/variadic-abi"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $clang = (Get-Command clang.exe -ErrorAction Stop).Source
+          & $clang --version
+          & $clang -target x86_64-pc-windows-msvc -std=c11 -O2 -Wall -Wextra -Werror tests/xb9/windows_sysv_variadic_abi_probe.c -o (Join-Path $out "variadic_abi_probe.exe")
+          if ($LASTEXITCODE -ne 0) { throw "Variadic ABI executable compilation failed: $LASTEXITCODE" }
+          & $clang -target x86_64-pc-windows-msvc -std=c11 -O0 -S tests/xb9/windows_sysv_variadic_abi_probe.c -o (Join-Path $out "variadic_abi_probe.s")
+          if ($LASTEXITCODE -ne 0) { throw "Variadic ABI assembly generation failed: $LASTEXITCODE" }
+      - name: Record the current SysV va_start compiler limitation
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/variadic-abi"
+          $clang = (Get-Command clang.exe -ErrorAction Stop).Source
+          $diagnostic = & $clang -target x86_64-pc-windows-msvc -std=c11 -fsyntax-only tests/xb9/sysv_variadic_va_start_probe.c 2>&1
+          $exitCode = $LASTEXITCODE
+          $diagnostic | Tee-Object -FilePath (Join-Path $out "sysv-va-start-diagnostic.txt")
+          if ($exitCode -eq 0) { throw "The expected current SysV va_start limitation disappeared; review and update this capability probe." }
+          if (($diagnostic -join "`n") -notmatch "va_start.*System V ABI") { throw "Unexpected compiler diagnostic; update the documented limitation." }
+      - name: Execute variadic call-site fixtures
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:GITHUB_WORKSPACE "build/xb9/variadic-abi/variadic_abi_probe.exe"
+          $output = & $exe
+          $exitCode = $LASTEXITCODE
+          $output | Tee-Object -FilePath (Join-Path (Split-Path $exe) "execution.txt")
+          if ($exitCode -ne 0) { throw "Variadic ABI execution failed: $exitCode" }
+          if (-not ($output -match "XB9_77_VARIADIC_ABI_OK")) { throw "Expected success marker was not emitted" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb9-variadic-abi
+          path: build/xb9/variadic-abi
+          if-no-files-found: warn
+          retention-days: 14
