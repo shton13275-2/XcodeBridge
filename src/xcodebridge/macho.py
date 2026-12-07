@@ -329,6 +329,55 @@ def _decode_chained_ptr_64(raw: int, pointer_format: int) -> dict[str, Any]:
         "next": next_value,
     }
 
+
+def _read_chained_ptr_64_page_starts(
+    data: bytes, file_segments: list[Segment], starts_info: dict[str, Any], endian: str,
+) -> list[dict[str, Any]]:
+    """Read and decode only declared 64-bit chain-start words; never follows next."""
+    pointer_format = starts_info["pointer_format"]
+    if pointer_format not in {2, 6}:
+        return []
+    segment_index = starts_info["segment_index"]
+    if segment_index >= len(file_segments):
+        raise MachOParseError(
+            f"chained-fixups segment index {segment_index} has no matching Mach-O segment"
+        )
+    segment = file_segments[segment_index]
+    page_size = starts_info["page_size"]
+    if page_size <= 0 or page_size & (page_size - 1):
+        raise MachOParseError("64-bit chained-fixups page size must be a positive power of two")
+
+    words: list[dict[str, Any]] = []
+    for page_index, page_starts in enumerate(starts_info["page_start_chains"]):
+        page_base = page_index * page_size
+        for start_offset in page_starts:
+            if start_offset < 0 or start_offset + 8 > page_size:
+                raise MachOParseError(
+                    f"chained-fixups page {page_index} start does not fit an 8-byte pointer in its page"
+                )
+            if page_base > segment.file_size or start_offset > segment.file_size - page_base:
+                raise MachOParseError(
+                    f"chained-fixups page {page_index} start is outside its segment file data"
+                )
+            relative_offset = page_base + start_offset
+            if 8 > segment.file_size - relative_offset:
+                raise MachOParseError(
+                    f"chained-fixups page {page_index} pointer word exceeds its segment file data"
+                )
+            file_offset = segment.file_offset + relative_offset
+            _need_in_segment(
+                data, file_offset, 8, segment.file_offset, segment.file_size,
+                f"chained-fixups segment {segment_index} page {page_index} pointer word",
+            )
+            raw_word = struct.unpack_from(endian + "Q", data, file_offset)[0]
+            words.append({
+                "page_index": page_index,
+                "page_offset": start_offset,
+                "file_offset": file_offset,
+                "raw_word": raw_word,
+                "decoded": _decode_chained_ptr_64(raw_word, pointer_format),
+            })
+    return words
 def _decode_page_start_chains(
     page_starts: list[int], overflow_starts: list[int],
 ) -> list[list[int]]:
@@ -674,6 +723,19 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
 
     if cursor != command_end:
         raise MachOParseError("load-command sizes do not match sizeofcmds")
+
+    # Resolve starts-in-image segment indices only after every segment command is known.
+    for command in commands:
+        chained = command.details.get("chained_fixups")
+        if not chained:
+            continue
+        for starts_info in chained["segments"]:
+            if not starts_info.get("present") or starts_info.get("pointer_format") not in {2, 6}:
+                continue
+            starts_info["page_start_words"] = _read_chained_ptr_64_page_starts(
+                data, segments, starts_info, endian
+            )
+            starts_info["page_start_words_supported"] = True
 
     symbols: list[Symbol] = []
     if symtab is not None:

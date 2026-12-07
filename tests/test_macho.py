@@ -432,6 +432,71 @@ class MachOParserTests(unittest.TestCase):
 
 
 
+    def _chained_ptr_64_page_fixture(
+        self, raw_word=0x8000000000000005, pointer_format=2, page_start=16,
+        page_size=4096, segment_file_size=4096, write_word=True,
+    ):
+        segment_file_offset = 256
+        payload = bytearray(struct.pack("<7I", 0, 28, 28, 28, 0, 1, 0))
+        payload += struct.pack("<II", 1, 8)
+        segment_info_size = 22 + 2
+        payload += struct.pack(
+            "<IHHQIH", segment_info_size, page_size, pointer_format, 0, 0, 1
+        )
+        payload += struct.pack("<H", page_start)
+        payload_file_offset = segment_file_offset + 4096
+        segment_command = struct.pack(
+            "<II16sQQQQIIII", 0x19, 72, b"__DATA", 0x100000000,
+            4096, segment_file_offset, segment_file_size, 7, 3, 0, 0
+        )
+        fixups_command = struct.pack(
+            "<IIII", 0x80000034, 16, payload_file_offset, len(payload)
+        )
+        data = bytearray(thin64(segment_command + fixups_command, 2))
+        if len(data) < payload_file_offset:
+            data.extend(bytes(payload_file_offset - len(data)))
+        if (
+            write_word and page_start >= 0 and page_start + 8 <= page_size
+            and page_start + 8 <= segment_file_size
+        ):
+            struct.pack_into("<Q", data, segment_file_offset + page_start, raw_word)
+        data.extend(payload)
+        return bytes(data)
+
+    def test_chained_ptr_64_page_start_reads_word_from_matching_segment(self):
+        raw = (1 << 63) | 0x123456 | (0x2A << 24) | (0x17 << 51)
+        parsed = parse_macho(self._chained_ptr_64_page_fixture(raw_word=raw))
+        segment = parsed.slices[0].image.commands[1].details["chained_fixups"]["segments"][0]
+        self.assertTrue(segment["page_start_words_supported"])
+        self.assertEqual(len(segment["page_start_words"]), 1)
+        word = segment["page_start_words"][0]
+        self.assertEqual(word["file_offset"], 272)
+        self.assertEqual(word["raw_word"], raw)
+        self.assertEqual(word["decoded"]["kind"], "bind")
+        self.assertEqual(word["decoded"]["ordinal"], 0x123456)
+        self.assertEqual(word["decoded"]["next"], 0x17)
+
+    def test_chained_ptr_64_offset_page_start_reads_word(self):
+        raw = 0x12345 | (0x67 << 36) | (0x12 << 44) | (0x20 << 51)
+        parsed = parse_macho(self._chained_ptr_64_page_fixture(
+            raw_word=raw, pointer_format=6
+        ))
+        segment = parsed.slices[0].image.commands[1].details["chained_fixups"]["segments"][0]
+        decoded = segment["page_start_words"][0]["decoded"]
+        self.assertEqual(decoded["kind"], "rebase")
+        self.assertEqual(decoded["target_kind"], "vm_offset")
+        self.assertEqual(decoded["target"], 0x12345)
+        self.assertEqual(decoded["next"], 0x20)
+
+    def test_chained_ptr_64_page_start_must_fit_inside_page(self):
+        data = self._chained_ptr_64_page_fixture(page_start=4090, write_word=False)
+        with self.assertRaises(MachOParseError):
+            parse_macho(data)
+
+    def test_chained_ptr_64_page_start_must_fit_inside_segment_file_data(self):
+        data = self._chained_ptr_64_page_fixture(segment_file_size=20, write_word=False)
+        with self.assertRaises(MachOParseError):
+            parse_macho(data)
     def test_chained_ptr_64_bind_word_fields_are_decoded(self):
         raw = (1 << 63) | 0xABCDEF | (0x5A << 24) | (0x12345 << 32) | (0x321 << 51)
         decoded = _decode_chained_ptr_64(raw, 2)
