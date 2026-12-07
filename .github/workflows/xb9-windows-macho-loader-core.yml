@@ -42,7 +42,7 @@ jobs:
         shell: pwsh
         run: |
           $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/windows-macho-loader-core"
-          & "$out/windows_macho_loader_core_probe.exe" "$out/valid.macho" "$out/bad-offset.macho" "$out/truncated-uleb.macho" "$out/bad-target.macho" 2>&1 |
+          & "$out/windows_macho_loader_core_probe.exe" "$out/valid.macho" "$out/bad-offset.macho" "$out/truncated-uleb.macho" "$out/bad-target.macho" "$out/bad-protection.macho" "$out/oversized-span.macho" 2>&1 |
             Tee-Object -FilePath (Join-Path $out "observation.txt")
           if ($LASTEXITCODE -ne 0) { throw "Loader core probe failed: $LASTEXITCODE" }
           if (-not (Select-String -Path (Join-Path $out "observation.txt") -SimpleMatch "XB9_17_WINDOWS_MACHO_LOADER_CORE_OK" -Quiet)) {
