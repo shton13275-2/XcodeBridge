@@ -62,7 +62,7 @@ static int is_macho_candidate(const wchar_t *path) {
     return yes;
 }
 
-static void emit_macho(const wchar_t *wide_path, xb_scan_state *state) {
+static void emit_macho(const wchar_t *wide_path, xb_scan_state *state, uint32_t cpu_type) {
     char path[XB_SCAN_PATH_CAPACITY];
     xb_dylib_dependency deps[XB_DYLIB_METADATA_MAX_DEPENDENCIES];
     char rpaths[XB_DYLIB_METADATA_MAX_RPATHS][XB_DYLIB_METADATA_NAME_CAPACITY];
@@ -78,7 +78,7 @@ static void emit_macho(const wchar_t *wide_path, xb_scan_state *state) {
         return;
     }
     ++state->macho_seen;
-    status = xb_macho_read_file_metadata(path, deps,
+    status = xb_macho_read_file_metadata_for_arch(cpu_type, path, deps,
         XB_DYLIB_METADATA_MAX_DEPENDENCIES, &dep_count,
         rpaths, XB_DYLIB_METADATA_MAX_RPATHS, &rpath_count,
         &slice_offset, &slice_size);
@@ -89,9 +89,10 @@ static void emit_macho(const wchar_t *wide_path, xb_scan_state *state) {
     fputs(",\"status\":", stdout);
     json_string(xb_macho_file_reader_status_name(status));
     if (status == XB_MACHO_FILE_READER_OK) {
-        printf(",\"architecture\":\"x86_64\",\"slice_offset\":%llu,"
+        printf(",\"architecture\":\"%s\",\"slice_offset\":%llu,"
                "\"slice_size\":%llu,\"dependency_count\":%llu,"
                "\"runpath_count\":%llu,\"dependencies\":[",
+               cpu_type == XB_MACHO_CPU_TYPE_ARM64 ? "arm64" : "x86_64",
                (unsigned long long)slice_offset,
                (unsigned long long)slice_size,
                (unsigned long long)dep_count,
@@ -125,7 +126,7 @@ static void emit_macho(const wchar_t *wide_path, xb_scan_state *state) {
 }
 
 static void scan_directory(const wchar_t *directory, unsigned depth,
-                           xb_scan_state *state) {
+                           xb_scan_state *state, uint32_t cpu_type) {
     wchar_t *pattern;
     wchar_t *child;
     WIN32_FIND_DATAW entry;
@@ -177,14 +178,14 @@ static void scan_directory(const wchar_t *directory, unsigned depth,
             wcscat_s(child, XB_SCAN_PATH_CAPACITY, L"\\");
         wcscat_s(child, XB_SCAN_PATH_CAPACITY, entry.cFileName);
         if ((attrs & FILE_ATTRIBUTE_DIRECTORY) != 0u) {
-            scan_directory(child, depth + 1u, state);
+            scan_directory(child, depth + 1u, state, cpu_type);
         } else {
             ++state->files_seen;
             if (state->files_seen > XB_SCAN_MAX_FILES) {
                 state->stopped = 1;
                 break;
             }
-            if (is_macho_candidate(child)) emit_macho(child, state);
+            if (is_macho_candidate(child)) emit_macho(child, state, cpu_type);
             if (state->macho_seen >= XB_SCAN_MAX_MACHO) {
                 state->stopped = 1;
                 break;
@@ -200,11 +201,17 @@ int wmain(int argc, wchar_t **argv) {
     DWORD attrs;
     xb_scan_state state;
     char root[XB_SCAN_PATH_CAPACITY];
-    if (argc != 2) {
-        fputs("Usage: macho_bundle_scan.exe <Xcode.app directory>\n", stderr);
+    uint32_t cpu_type = XB_MACHO_CPU_TYPE_X86_64;
+    int root_index = 1;
+    if (argc == 4 && wcscmp(argv[1], L"--arch") == 0) {
+        if (wcscmp(argv[2], L"arm64") == 0) cpu_type = XB_MACHO_CPU_TYPE_ARM64;
+        else if (wcscmp(argv[2], L"x86_64") != 0) { fputs("Unsupported architecture\n", stderr); return 64; }
+        root_index = 3;
+    } else if (argc != 2) {
+        fputs("Usage: macho_bundle_scan.exe [--arch x86_64|arm64] <Xcode.app directory>\n", stderr);
         return 64;
     }
-    attrs = GetFileAttributesW(argv[1]);
+    attrs = GetFileAttributesW(argv[root_index]);
     if (attrs == INVALID_FILE_ATTRIBUTES ||
         (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0u ||
         (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0u) {
@@ -213,16 +220,16 @@ int wmain(int argc, wchar_t **argv) {
     }
     memset(&state, 0, sizeof(state));
     state.first_item = 1;
-    if (!wide_to_utf8(argv[1], root, (int)sizeof(root))) return 65;
+    if (!wide_to_utf8(argv[root_index], root, (int)sizeof(root))) return 65;
     fputs("{\"schema_version\":1,\"status\":\"ok\",\"root\":", stdout);
     json_string(root);
-    fputs(",\"architecture_scope\":\"x86_64\",\"images\":[", stdout);
-    scan_directory(argv[1], 0u, &state);
-    printf("],\"files_scanned\":%llu,\"macho_candidates\":%llu,"
-           "\"inspection_errors\":%llu,\"truncated\":%s}\n",
+    printf(",\"architecture_scope\":\"%s\",\"images\":[",
+           cpu_type == XB_MACHO_CPU_TYPE_ARM64 ? "arm64" : "x86_64");
+    scan_directory(argv[root_index], 0u, &state, cpu_type);
+    printf("],\"files_scanned\":%llu,\"macho_candidates\":%llu,",
            (unsigned long long)state.files_seen,
-           (unsigned long long)state.macho_seen,
-           (unsigned long long)state.errors,
-           state.stopped ? "true" : "false");
+           (unsigned long long)state.macho_seen);
+    printf("\"inspection_errors\":%llu,\"truncated\":%s}\n",
+           (unsigned long long)state.errors, state.stopped ? "true" : "false");
     return state.errors == 0u && !state.stopped ? 0 : 1;
 }

@@ -4,6 +4,7 @@
 
 #define XB_MH_MAGIC_64 UINT32_C(0xFEEDFACF)
 #define XB_CPU_TYPE_X86_64 INT32_C(0x01000007)
+#define XB_CPU_TYPE_ARM64 INT32_C(0x0100000C)
 #define XB_HEADER_SIZE 32u
 #define XB_LOAD_COMMAND_SIZE 8u
 #define XB_DYLIB_COMMAND_SIZE 24u
@@ -41,7 +42,8 @@ xb_dylib_metadata_status xb_macho_inspect_dylib_metadata(
     command_count = xb_read_u32(file_bytes + 16u);
     command_bytes = xb_read_u32(file_bytes + 20u);
     if (magic != XB_MH_MAGIC_64 ||
-        (int32_t)cpu_type != XB_CPU_TYPE_X86_64 ||
+        ((int32_t)cpu_type != XB_CPU_TYPE_X86_64 &&
+         (int32_t)cpu_type != XB_CPU_TYPE_ARM64) ||
         command_count > XB_MAX_COMMANDS ||
         !xb_range(file_size, XB_HEADER_SIZE, command_bytes))
         return XB_DYLIB_METADATA_MALFORMED;
@@ -124,7 +126,8 @@ xb_dylib_metadata_status xb_macho_inspect_rpaths(
         (runpath_capacity != 0u && runpaths == NULL))
         return XB_DYLIB_METADATA_INVALID_ARGUMENT;
     if (xb_read_u32(file_bytes) != XB_MH_MAGIC_64 ||
-        (int32_t)xb_read_u32(file_bytes + 4u) != XB_CPU_TYPE_X86_64)
+        ((int32_t)xb_read_u32(file_bytes + 4u) != XB_CPU_TYPE_X86_64 &&
+         (int32_t)xb_read_u32(file_bytes + 4u) != XB_CPU_TYPE_ARM64))
         return XB_DYLIB_METADATA_MALFORMED;
 
     command_count = xb_read_u32(file_bytes + 16u);
