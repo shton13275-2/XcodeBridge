@@ -77,8 +77,9 @@ typedef struct xb_macho_mapped_dylib {
  *
  * This function never reserves guest memory. Supported load commands are
  * LC_SEGMENT_64 (without sections), one LC_ID_DYLIB, recognized dylib
- * dependency declarations, and LC_RPATH. Dyld fixups, exports, symbols,
- * initializers, and unknown commands are rejected.
+ * dependency declarations, LC_RPATH, LC_SYMTAB, LC_DYLD_INFO[_ONLY] with
+ * only regular bind/export streams, and LC_DYLD_EXPORTS_TRIE. Rebase, weak/
+ * lazy bind, chained fixups, initializers, and unknown commands are rejected.
  */
 xb_macho_dylib_map_status xb_macho_validate_dylib_image(
     const uint8_t *file_bytes,
