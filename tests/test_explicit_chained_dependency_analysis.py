@@ -132,9 +132,17 @@ class ExplicitChainedDependencyAnalysisTests(unittest.TestCase):
                 dependency_paths={"@rpath/not-the-imported-library.dylib": dependency_path},
             )
 
+        selections = {
+            item["install_name"]: item["status"]
+            for item in report["slices"][0]["dependency_selection"]
+        }
         self.assertEqual(
-            report["slices"][0]["dependency_selection"][0]["status"],
+            selections["@rpath/not-the-imported-library.dylib"],
             "dependency_install_name_not_referenced",
+        )
+        self.assertEqual(
+            selections[IMPORT_INSTALL_NAME],
+            "dependency_file_not_supplied",
         )
         self.assertEqual(report["slices"][0]["dependency_images_supplied"], 0)
         self.assertEqual(report["summary"]["unresolved_count"], 1)
