@@ -231,3 +231,12 @@ No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/
 - Required load/re-export/upward dependencies must resolve. Missing weak dependencies are recorded as optional; lazy-load dependencies are retained as deferred. The graph planner validates image identities, cycles, and dependency-first order.
 - Windows MSVC /W4 /WX fixtures exercise a three-image transitive closure, @executable_path and @loader_path expansion, weak/lazy handling, missing required dependency rejection, cycle rejection, and path traversal rejection.
 - These remain synthetic on-disk load-command fixtures. This stage discovers files but does not map dependency-bearing framework images, apply dyld fixups, resolve symbols, initialize Apple runtimes, or establish Xcode-on-Windows compatibility. See docs/architecture/xb9-62-recursive-macho-dependency-discovery.md.
+
+## XB9-63: Dependency-aware MH_DYLIB mapping transaction
+
+- Extended the strict Windows MH_DYLIB mapper to validate bounded LC_LOAD_DYLIB, weak-load, re-export, lazy-load, upward-load, and LC_RPATH declarations. Binding, rebase, chained-fixup, export, symbol, initializer, and unknown commands remain rejected.
+- Added an architecture-selecting file-slice reader with explicit ownership/release semantics.
+- Added a discovery-to-mapping bridge that excludes the root executable, verifies each on-disk dependency's ID/dependency-command sequence/RPATH/slice size against the discovery snapshot, prepares every mapper plan before allocating, and remaps dependency edges into the dylib-only transaction.
+- The existing runtime transaction maps dependencies before dependents, invokes only the checked no-op bind callback for the strict no-fixup subset, and retains unreleased handles when rollback cannot finish. Total slice memory is capped at 256 MiB; each image retains the mapper's 64 MiB limits.
+- Windows MSVC /W4 /WX fixtures cover a three-image executable/Widget/Core layout, dependency-first mapping, mapped segment contents, stale dependency metadata rejection, and chained-fixup rejection before any mapping.
+- These are synthetic Mach-O files. The root executable is not mapped here, and the implementation does not resolve symbols, apply fixups, run initializers, initialize Apple runtimes, or establish Xcode-on-Windows compatibility. See docs/architecture/xb9-63-dependency-aware-dylib-mapping.md.

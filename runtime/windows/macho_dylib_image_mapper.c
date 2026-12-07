@@ -9,6 +9,12 @@
 #define XB_CPU_TYPE_X86_64 INT32_C(0x01000007)
 #define XB_LC_SEGMENT_64 UINT32_C(0x19)
 #define XB_LC_ID_DYLIB UINT32_C(0x0D)
+#define XB_LC_LOAD_DYLIB UINT32_C(0x0000000C)
+#define XB_LC_LOAD_WEAK_DYLIB UINT32_C(0x80000018)
+#define XB_LC_REEXPORT_DYLIB UINT32_C(0x8000001F)
+#define XB_LC_LAZY_LOAD_DYLIB UINT32_C(0x00000020)
+#define XB_LC_LOAD_UPWARD_DYLIB UINT32_C(0x80000023)
+#define XB_LC_RPATH UINT32_C(0x8000001C)
 #define XB_PAGE_SIZE UINT64_C(4096)
 #define XB_MAX_LOAD_COMMANDS 4096u
 #define XB_MACHO_FILE_SIZE_LIMIT (64u * 1024u * 1024u)
@@ -115,6 +121,40 @@ static int xb_parse_install_name(
     return 1;
 }
 
+static int xb_parse_rpath(
+    const uint8_t *bytes,
+    size_t command_offset,
+    const xb_load_command *command,
+    size_t file_size) {
+    uint32_t path_offset;
+    size_t cursor, length = 0u;
+    if (command->command_size < 12u ||
+        !xb_range(file_size, command_offset, command->command_size))
+        return 0;
+    path_offset = (uint32_t)bytes[command_offset + 8u] |
+        ((uint32_t)bytes[command_offset + 9u] << 8u) |
+        ((uint32_t)bytes[command_offset + 10u] << 16u) |
+        ((uint32_t)bytes[command_offset + 11u] << 24u);
+    if (path_offset < 12u || path_offset >= command->command_size)
+        return 0;
+    cursor = path_offset;
+    while (cursor < command->command_size &&
+           bytes[command_offset + cursor] != 0u) {
+        ++cursor;
+        ++length;
+    }
+    return cursor < command->command_size && length > 0u &&
+           length < XB_MACHO_DYLIB_NAME_CAPACITY;
+}
+
+static int xb_is_dependency_command(uint32_t command) {
+    return command == XB_LC_LOAD_DYLIB ||
+           command == XB_LC_LOAD_WEAK_DYLIB ||
+           command == XB_LC_REEXPORT_DYLIB ||
+           command == XB_LC_LAZY_LOAD_DYLIB ||
+           command == XB_LC_LOAD_UPWARD_DYLIB;
+}
+
 static int xb_parse_dylib(const uint8_t *bytes, size_t size,
                           xb_dylib_parse_state *state) {
     xb_mach_header_64 header;
@@ -211,8 +251,17 @@ static int xb_parse_dylib(const uint8_t *bytes, size_t size,
                                        state->install_name))
                 return 0;
             state->has_install_name = 1;
+        } else if (xb_is_dependency_command(command.command)) {
+            xb_dylib_command dependency;
+            char dependency_name[XB_MACHO_DYLIB_NAME_CAPACITY];
+            if (command.command_size < sizeof(dependency)) return 0;
+            memcpy(&dependency, bytes + cursor, sizeof(dependency));
+            if (!xb_parse_install_name(bytes, cursor, &dependency, size,
+                                       dependency_name)) return 0;
+        } else if (command.command == XB_LC_RPATH) {
+            if (!xb_parse_rpath(bytes, cursor, &command, size)) return 0;
         } else {
-            /* Dependencies and all dyld fixup/initializer commands are unsupported. */
+            /* Binding, rebase, chained-fixup, initializer and unknown commands remain unsupported. */
             return 0;
         }
         cursor += command.command_size;

@@ -11,6 +11,8 @@
 #define LC_SEGMENT_64 UINT32_C(0x19)
 #define LC_ID_DYLIB UINT32_C(0x0D)
 #define LC_DYLD_CHAINED_FIXUPS UINT32_C(0x80000034)
+#define LC_LOAD_DYLIB UINT32_C(0x0000000C)
+#define LC_RPATH UINT32_C(0x8000001C)
 
 typedef enum fixture_variant {
     FIXTURE_VALID = 0,
@@ -21,7 +23,8 @@ typedef enum fixture_variant {
     FIXTURE_MISSING_ID,
     FIXTURE_OVERLAPPING_VM,
     FIXTURE_WRITABLE_EXECUTABLE_TEXT,
-    FIXTURE_BAD_FILE_RANGE
+    FIXTURE_BAD_FILE_RANGE,
+    FIXTURE_WITH_DEPENDENCIES
 } fixture_variant;
 
 static void put32(uint8_t *bytes, size_t offset, uint32_t value) {
@@ -70,6 +73,31 @@ static size_t add_install_name(uint8_t *bytes, size_t cursor) {
     return cursor + ((command_size + 3u) & ~(size_t)3u);
 }
 
+static size_t add_dependency(uint8_t *bytes, size_t cursor) {
+    static const char dependency[] = "@rpath/libDependency.dylib";
+    size_t raw_size = 24u + sizeof(dependency);
+    size_t command_size = (raw_size + 3u) & ~(size_t)3u;
+    put32(bytes, cursor, LC_LOAD_DYLIB);
+    put32(bytes, cursor + 4u, (uint32_t)command_size);
+    put32(bytes, cursor + 8u, 24u);
+    put32(bytes, cursor + 12u, 1u);
+    put32(bytes, cursor + 16u, UINT32_C(0x10000));
+    put32(bytes, cursor + 20u, UINT32_C(0x10000));
+    memcpy(bytes + cursor + 24u, dependency, sizeof(dependency));
+    return cursor + command_size;
+}
+
+static size_t add_rpath(uint8_t *bytes, size_t cursor) {
+    static const char runpath[] = "@loader_path/Frameworks";
+    size_t raw_size = 12u + sizeof(runpath);
+    size_t command_size = (raw_size + 3u) & ~(size_t)3u;
+    put32(bytes, cursor, LC_RPATH);
+    put32(bytes, cursor + 4u, (uint32_t)command_size);
+    put32(bytes, cursor + 8u, 12u);
+    memcpy(bytes + cursor + 12u, runpath, sizeof(runpath));
+    return cursor + command_size;
+}
+
 static size_t build_fixture(uint8_t *bytes, fixture_variant variant) {
     size_t cursor = 32u;
     uint32_t command_count = 3u;
@@ -108,6 +136,12 @@ static size_t build_fixture(uint8_t *bytes, fixture_variant variant) {
         cursor = add_install_name(bytes, cursor);
         ++command_count;
     }
+    if (variant == FIXTURE_WITH_DEPENDENCIES) {
+        cursor = add_dependency(bytes, cursor);
+        ++command_count;
+        cursor = add_rpath(bytes, cursor);
+        ++command_count;
+    }
     if (variant == FIXTURE_WITH_CHAINED_FIXUPS) {
         put32(bytes, cursor, LC_DYLD_CHAINED_FIXUPS);
         put32(bytes, cursor + 4u, 16u);
@@ -127,6 +161,22 @@ static size_t build_fixture(uint8_t *bytes, fixture_variant variant) {
     bytes[0x2020u] = 0xC1u;
     bytes[0x2021u] = 0xC2u;
     return FIXTURE_FILE_SIZE;
+}
+
+static int test_dependency_metadata_mapping(void) {
+    uint8_t bytes[FIXTURE_FILE_SIZE];
+    xb_macho_dylib_image_plan plan;
+    xb_macho_mapped_dylib image;
+    size_t size = build_fixture(bytes, FIXTURE_WITH_DEPENDENCIES);
+    if (xb_macho_validate_dylib_image(bytes, size, &plan) !=
+            XB_MACHO_DYLIB_MAP_OK ||
+        strcmp(plan.install_name, "@rpath/libFixture.dylib") != 0)
+        return 0;
+    if (xb_macho_map_validated_dylib_image(
+            bytes, size, &plan, &image) != XB_MACHO_DYLIB_MAP_OK ||
+        image.allocation == NULL)
+        return 0;
+    return xb_macho_unmap_dylib_image(&image);
 }
 
 static int expect_rejected(fixture_variant variant,
@@ -298,6 +348,8 @@ int main(void) {
             XB_MACHO_DYLIB_MAP_INVALID_ARGUMENT)
         return 14;
 
+    if (!test_dependency_metadata_mapping()) return 101;
+    puts("XB9_63_DYLIB_DEPENDENCY_METADATA_MAPPER_OK");
     puts("XB9_58_DYLIB_VALIDATION_PLAN_OK");
     return 0;
 }

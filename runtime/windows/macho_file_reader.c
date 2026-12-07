@@ -111,6 +111,38 @@ static xb_macho_file_reader_status xb_select_slice(const uint8_t *b,size_t n,
  if(chosen_off<XB_FAT_HEADER_SIZE+table) return XB_MACHO_FILE_READER_MALFORMED_CONTAINER;
  *off=chosen_off; *len=chosen_len; return XB_MACHO_FILE_READER_OK;
 }
+xb_macho_file_reader_status xb_macho_read_file_slice_for_arch(
+ uint32_t requested_cpu_type,const char *path,
+ uint8_t **out_slice_bytes,size_t *out_slice_size) {
+ uint8_t *file_bytes=NULL,*slice_bytes=NULL;
+ size_t file_size=0u,offset=0u,length=0u;
+ xb_macho_file_reader_status status;
+ if(out_slice_bytes==NULL||out_slice_size==NULL)
+  return XB_MACHO_FILE_READER_INVALID_ARGUMENT;
+ *out_slice_bytes=NULL; *out_slice_size=0u;
+ if((requested_cpu_type!=XB_MACHO_CPU_TYPE_X86_64&&
+     requested_cpu_type!=XB_MACHO_CPU_TYPE_ARM64)||
+    path==NULL||path[0]=='\0')
+  return XB_MACHO_FILE_READER_INVALID_ARGUMENT;
+ status=xb_read_all(path,&file_bytes,&file_size);
+ if(status!=XB_MACHO_FILE_READER_OK) return status;
+ status=xb_select_slice(file_bytes,file_size,requested_cpu_type,&offset,&length);
+ if(status!=XB_MACHO_FILE_READER_OK) {
+  free(file_bytes); return status;
+ }
+ slice_bytes=(uint8_t *)malloc(length);
+ if(slice_bytes==NULL) {
+  free(file_bytes); return XB_MACHO_FILE_READER_READ_FAILED;
+ }
+ memcpy(slice_bytes,file_bytes+offset,length);
+ free(file_bytes);
+ *out_slice_bytes=slice_bytes;
+ *out_slice_size=length;
+ return XB_MACHO_FILE_READER_OK;
+}
+void xb_macho_free_file_slice(uint8_t *slice_bytes) {
+ free(slice_bytes);
+}
 xb_macho_file_reader_status xb_macho_read_file_metadata_for_arch(
  uint32_t requested_cpu_type,const char *path,xb_dylib_dependency *deps,size_t dep_cap,size_t *dep_count,
  char (*rpaths)[XB_DYLIB_METADATA_NAME_CAPACITY],size_t rpath_cap,size_t *rpath_count,

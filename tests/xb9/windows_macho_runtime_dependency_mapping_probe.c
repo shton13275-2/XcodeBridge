@@ -1,0 +1,356 @@
+#include "macho_runtime_dependency_mapping.h"
+
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#define FIXTURE_FILE_SIZE 0x3000u
+#define MACH_HEADER_SIZE 32u
+#define LC_SEGMENT_64 UINT32_C(0x19)
+#define LC_LOAD_DYLIB UINT32_C(0x0000000C)
+#define LC_ID_DYLIB UINT32_C(0x0000000D)
+#define LC_RPATH UINT32_C(0x8000001C)
+#define LC_DYLD_CHAINED_FIXUPS UINT32_C(0x80000034)
+#define MH_EXECUTE UINT32_C(2)
+#define MH_DYLIB UINT32_C(6)
+#define TEXT_VM UINT64_C(0x100000000)
+
+static xb_macho_runtime_discovery_result g_discovery;
+static xb_macho_runtime_dependency_mapping_result g_mapping;
+static xb_macho_runtime_dependency_mapping_result g_unchanged;
+
+static void put32(uint8_t *bytes, size_t offset, uint32_t value) {
+    bytes[offset] = (uint8_t)value;
+    bytes[offset + 1u] = (uint8_t)(value >> 8u);
+    bytes[offset + 2u] = (uint8_t)(value >> 16u);
+    bytes[offset + 3u] = (uint8_t)(value >> 24u);
+}
+
+static void put64(uint8_t *bytes, size_t offset, uint64_t value) {
+    put32(bytes, offset, (uint32_t)value);
+    put32(bytes, offset + 4u, (uint32_t)(value >> 32u));
+}
+
+static int append_host_path(
+    char *output,
+    size_t capacity,
+    const char *root,
+    const char *suffix) {
+    if (strcpy_s(output, capacity, root) != 0 ||
+        strcat_s(output, capacity, "\\") != 0 ||
+        strcat_s(output, capacity, suffix) != 0)
+        return 0;
+    return 1;
+}
+
+static size_t add_segment(
+    uint8_t *bytes,
+    size_t cursor,
+    const char *name,
+    uint64_t vm_address,
+    uint64_t file_offset,
+    int32_t protection) {
+    size_t i;
+    put32(bytes, cursor, LC_SEGMENT_64);
+    put32(bytes, cursor + 4u, 72u);
+    for (i = 0u; i < strlen(name) && i < 16u; ++i)
+        bytes[cursor + 8u + i] = (uint8_t)name[i];
+    put64(bytes, cursor + 24u, vm_address);
+    put64(bytes, cursor + 32u, UINT64_C(0x1000));
+    put64(bytes, cursor + 40u, file_offset);
+    put64(bytes, cursor + 48u, UINT64_C(0x1000));
+    put32(bytes, cursor + 56u, (uint32_t)protection);
+    put32(bytes, cursor + 60u, (uint32_t)protection);
+    put32(bytes, cursor + 64u, 0u);
+    put32(bytes, cursor + 68u, 0u);
+    return cursor + 72u;
+}
+
+static size_t add_dylib_command(
+    uint8_t *bytes,
+    size_t cursor,
+    uint32_t command,
+    const char *name) {
+    size_t name_size = strlen(name) + 1u;
+    size_t raw_size = 24u + name_size;
+    size_t command_size = (raw_size + 3u) & ~(size_t)3u;
+
+    put32(bytes, cursor, command);
+    put32(bytes, cursor + 4u, (uint32_t)command_size);
+    put32(bytes, cursor + 8u, 24u);
+    put32(bytes, cursor + 12u, 1u);
+    put32(bytes, cursor + 16u, UINT32_C(0x00010000));
+    put32(bytes, cursor + 20u, UINT32_C(0x00010000));
+    memcpy(bytes + cursor + 24u, name, name_size);
+    return cursor + command_size;
+}
+
+static size_t add_rpath(
+    uint8_t *bytes,
+    size_t cursor,
+    const char *runpath) {
+    size_t path_size = strlen(runpath) + 1u;
+    size_t raw_size = 12u + path_size;
+    size_t command_size = (raw_size + 3u) & ~(size_t)3u;
+
+    put32(bytes, cursor, LC_RPATH);
+    put32(bytes, cursor + 4u, (uint32_t)command_size);
+    put32(bytes, cursor + 8u, 12u);
+    memcpy(bytes + cursor + 12u, runpath, path_size);
+    return cursor + command_size;
+}
+
+static size_t build_root(uint8_t *bytes) {
+    size_t cursor = MACH_HEADER_SIZE;
+    uint32_t command_count = 2u;
+
+    memset(bytes, 0, 0x1000u);
+    cursor = add_dylib_command(
+        bytes, cursor, LC_LOAD_DYLIB, "@rpath/libWidget.dylib");
+    cursor = add_rpath(
+        bytes, cursor, "@executable_path/../Frameworks");
+
+    put32(bytes, 0u, UINT32_C(0xFEEDFACF));
+    put32(bytes, 4u, XB_MACHO_CPU_TYPE_X86_64);
+    put32(bytes, 8u, 3u);
+    put32(bytes, 12u, MH_EXECUTE);
+    put32(bytes, 16u, command_count);
+    put32(bytes, 20u, (uint32_t)(cursor - MACH_HEADER_SIZE));
+    return 0x1000u;
+}
+
+static size_t build_dylib(
+    uint8_t *bytes,
+    const char *install_name,
+    const char *dependency_name,
+    int add_chained_fixups,
+    int change_dependency) {
+    size_t cursor = MACH_HEADER_SIZE;
+    uint32_t command_count = 3u;
+
+    memset(bytes, 0, FIXTURE_FILE_SIZE);
+    cursor = add_segment(bytes, cursor, "__TEXT", TEXT_VM, 0u, 5);
+    cursor = add_segment(bytes, cursor, "__DATA",
+        TEXT_VM + UINT64_C(0x1000), UINT64_C(0x1000), 3);
+    cursor = add_segment(bytes, cursor, "__LINKEDIT",
+        TEXT_VM + UINT64_C(0x2000), UINT64_C(0x2000), 1);
+
+    cursor = add_dylib_command(
+        bytes, cursor, LC_ID_DYLIB, install_name);
+    ++command_count;
+    if (dependency_name != NULL) {
+        cursor = add_dylib_command(
+            bytes, cursor, LC_LOAD_DYLIB,
+            change_dependency ? "@loader_path/libDifferent.dylib"
+                              : dependency_name);
+        ++command_count;
+    }
+    if (strcmp(install_name, "@rpath/libWidget.dylib") == 0) {
+        cursor = add_rpath(bytes, cursor, "@loader_path/Frameworks");
+        ++command_count;
+    }
+    if (add_chained_fixups) {
+        put32(bytes, cursor, LC_DYLD_CHAINED_FIXUPS);
+        put32(bytes, cursor + 4u, 16u);
+        put32(bytes, cursor + 8u, UINT32_C(0x2800));
+        put32(bytes, cursor + 12u, 4u);
+        cursor += 16u;
+        ++command_count;
+    }
+
+    put32(bytes, 0u, UINT32_C(0xFEEDFACF));
+    put32(bytes, 4u, XB_MACHO_CPU_TYPE_X86_64);
+    put32(bytes, 8u, 3u);
+    put32(bytes, 12u, MH_DYLIB);
+    put32(bytes, 16u, command_count);
+    put32(bytes, 20u, (uint32_t)(cursor - MACH_HEADER_SIZE));
+
+    bytes[0x400u] = (uint8_t)install_name[10];
+    bytes[0x401u] = 0xA2u;
+    bytes[0x1200u] = 0xB1u;
+    bytes[0x1201u] = 0xB2u;
+    bytes[0x2200u] = 0xC1u;
+    bytes[0x2201u] = 0xC2u;
+    return FIXTURE_FILE_SIZE;
+}
+
+static int write_bytes(
+    const char *path,
+    const uint8_t *bytes,
+    size_t size) {
+    FILE *file = NULL;
+    if (fopen_s(&file, path, "wb") != 0 || file == NULL) return 0;
+    if (fwrite(bytes, 1u, size, file) != size) {
+        (void)fclose(file);
+        return 0;
+    }
+    return fclose(file) == 0;
+}
+
+static int write_root(const char *path) {
+    uint8_t bytes[0x1000u];
+    return write_bytes(path, bytes, build_root(bytes));
+}
+
+static int write_widget(
+    const char *path,
+    int chained,
+    int change_dependency) {
+    uint8_t bytes[FIXTURE_FILE_SIZE];
+    size_t size = build_dylib(
+        bytes, "@rpath/libWidget.dylib",
+        "@loader_path/libCore.dylib", chained, change_dependency);
+    return write_bytes(path, bytes, size);
+}
+
+static int write_core(const char *path) {
+    uint8_t bytes[FIXTURE_FILE_SIZE];
+    size_t size = build_dylib(
+        bytes, "@rpath/libCore.dylib", NULL, 0, 0);
+    return write_bytes(path, bytes, size);
+}
+
+static void initialize_options(
+    xb_macho_runtime_discovery_options *options,
+    xb_macho_path_mapping *mapping,
+    const char *root_host_path,
+    const char *host_root) {
+    mapping->macho_prefix = "/MacRoot";
+    mapping->host_prefix = host_root;
+    memset(options, 0, sizeof(*options));
+    options->root_macho_path = "/MacRoot/Contents/MacOS/App";
+    options->root_host_path = root_host_path;
+    options->executable_macho_path = options->root_macho_path;
+    options->requested_cpu_type = XB_MACHO_CPU_TYPE_X86_64;
+    options->path_mappings = mapping;
+    options->path_mapping_count = 1u;
+}
+
+static int build_discovery(
+    const char *root_path,
+    const char *widget_path,
+    const char *core_path,
+    const char *host_root) {
+    xb_macho_runtime_discovery_options options;
+    xb_macho_path_mapping mapping;
+    xb_macho_runtime_discovery_diagnostic diagnostic;
+
+    if (!write_root(root_path) ||
+        !write_widget(widget_path, 0, 0) ||
+        !write_core(core_path))
+        return 0;
+
+    initialize_options(&options, &mapping, root_path, host_root);
+    return xb_macho_discover_runtime_dependencies(
+        &options, &g_discovery, &diagnostic) ==
+            XB_MACHO_RUNTIME_DISCOVERY_OK &&
+        g_discovery.image_count == 3u &&
+        g_discovery.edge_count == 2u &&
+        g_discovery.order_count == 3u;
+}
+
+static int test_mapping_success(void) {
+    xb_macho_runtime_dependency_mapping_diagnostic diagnostic;
+    xb_macho_runtime_dependency_mapping_status status;
+    const uint8_t *widget_text;
+    const uint8_t *core_data;
+
+    status = xb_macho_map_discovered_dylib_images(
+        &g_discovery, &g_mapping, &diagnostic);
+    if (status != XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_OK ||
+        diagnostic.status != XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_OK ||
+        g_mapping.image_count != 2u ||
+        g_mapping.edge_count != 1u ||
+        g_mapping.discovery_image_indices[0] != 1u ||
+        g_mapping.discovery_image_indices[1] != 2u ||
+        g_mapping.transaction.status != XB_MACHO_RUNTIME_OK ||
+        g_mapping.transaction.mapped_count != 2u ||
+        g_mapping.transaction.bound_count != 2u ||
+        g_mapping.transaction.order_count != 2u ||
+        g_mapping.transaction.dependency_order[0] != 1u ||
+        g_mapping.transaction.dependency_order[1] != 0u)
+        return 0;
+
+    if (g_mapping.images[0].runtime_image.mapped_image.allocation == NULL ||
+        g_mapping.images[1].runtime_image.mapped_image.allocation == NULL ||
+        strcmp(g_mapping.images[0].runtime_image.mapped_image.install_name,
+               "@rpath/libWidget.dylib") != 0 ||
+        strcmp(g_mapping.images[1].runtime_image.mapped_image.install_name,
+               "@rpath/libCore.dylib") != 0)
+        return 0;
+
+    widget_text = (const uint8_t *)xb_macho_dylib_vm_address_to_host(
+        &g_mapping.images[0].runtime_image.mapped_image,
+        TEXT_VM + UINT64_C(0x400));
+    core_data = (const uint8_t *)xb_macho_dylib_vm_address_to_host(
+        &g_mapping.images[1].runtime_image.mapped_image,
+        TEXT_VM + UINT64_C(0x1000) + UINT64_C(0x200));
+    if (widget_text == NULL || core_data == NULL ||
+        widget_text[1] != 0xA2u || core_data[0] != 0xB1u)
+        return 0;
+
+    if (!xb_macho_release_discovered_dylib_images(&g_mapping) ||
+        g_mapping.image_count != 0u)
+        return 0;
+    return 1;
+}
+
+static int test_stale_dependency_metadata(
+    const char *widget_path,
+    const char *core_path) {
+    xb_macho_runtime_dependency_mapping_result untouched;
+    xb_macho_runtime_dependency_mapping_diagnostic diagnostic;
+    xb_macho_runtime_dependency_mapping_status status;
+
+    memset(&untouched, 0, sizeof(untouched));
+    g_unchanged = untouched;
+    if (!write_widget(widget_path, 0, 1) || !write_core(core_path))
+        return 0;
+    status = xb_macho_map_discovered_dylib_images(
+        &g_discovery, &untouched, &diagnostic);
+    return status ==
+            XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_METADATA_MISMATCH &&
+        memcmp(&untouched, &g_unchanged, sizeof(untouched)) == 0;
+}
+
+static int test_mapper_rejects_unhandled_fixups(
+    const char *widget_path,
+    const char *core_path) {
+    xb_macho_runtime_dependency_mapping_result untouched;
+    xb_macho_runtime_dependency_mapping_diagnostic diagnostic;
+    xb_macho_runtime_dependency_mapping_status status;
+
+    memset(&untouched, 0, sizeof(untouched));
+    g_unchanged = untouched;
+    if (!write_widget(widget_path, 1, 0) || !write_core(core_path))
+        return 0;
+    status = xb_macho_map_discovered_dylib_images(
+        &g_discovery, &untouched, &diagnostic);
+    return status == XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_MAPPER_REJECTED &&
+        diagnostic.mapper_status == XB_MACHO_DYLIB_MAP_MALFORMED &&
+        memcmp(&untouched, &g_unchanged, sizeof(untouched)) == 0;
+}
+
+int main(int argc, char **argv) {
+    char root_path[XB_MACHO_RUNTIME_DISCOVERY_PATH_CAPACITY];
+    char widget_path[XB_MACHO_RUNTIME_DISCOVERY_PATH_CAPACITY];
+    char core_path[XB_MACHO_RUNTIME_DISCOVERY_PATH_CAPACITY];
+
+    if (argc != 2) return 10;
+    if (!append_host_path(root_path, sizeof(root_path), argv[1],
+            "Contents\\MacOS\\App") ||
+        !append_host_path(widget_path, sizeof(widget_path), argv[1],
+            "Contents\\Frameworks\\libWidget.dylib") ||
+        !append_host_path(core_path, sizeof(core_path), argv[1],
+            "Contents\\Frameworks\\libCore.dylib"))
+        return 11;
+
+    if (!build_discovery(root_path, widget_path, core_path, argv[1]))
+        return 12;
+    if (!test_mapping_success()) return 1;
+    if (!test_stale_dependency_metadata(widget_path, core_path)) return 2;
+    if (!test_mapper_rejects_unhandled_fixups(widget_path, core_path)) return 3;
+
+    puts("XB9_63_DEPENDENCY_ORDERED_DYLIB_MAPPING_OK");
+    return 0;
+}
