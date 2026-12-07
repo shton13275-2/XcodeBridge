@@ -1,0 +1,462 @@
+#define WIN32_LEAN_AND_MEAN
+#include "macho_loader_core.h"
+
+#include <limits.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define XB_MH_MAGIC_64 0xFEEDFACFu
+#define XB_MH_EXECUTE 2u
+#define XB_CPU_TYPE_X86_64 0x01000007
+#define XB_LC_SEGMENT_64 0x19u
+#define XB_LC_MAIN 0x80000028u
+#define XB_LC_DYLD_INFO_ONLY 0x80000022u
+#define XB_REBASE_DONE 0x00u
+#define XB_REBASE_SET_TYPE 0x10u
+#define XB_REBASE_SET_SEGMENT_OFFSET 0x20u
+#define XB_REBASE_DO_IMM_TIMES 0x50u
+#define XB_REBASE_DO_ULEB_TIMES 0x60u
+#define XB_REBASE_TYPE_POINTER 1u
+#define XB_PAGE_SIZE 4096u
+
+#pragma pack(push, 1)
+typedef struct xb_mach_header_64 {
+    uint32_t magic;
+    int32_t cpu_type;
+    int32_t cpu_subtype;
+    uint32_t file_type;
+    uint32_t command_count;
+    uint32_t command_bytes;
+    uint32_t flags;
+    uint32_t reserved;
+} xb_mach_header_64;
+
+typedef struct xb_load_command {
+    uint32_t command;
+    uint32_t command_size;
+} xb_load_command;
+
+typedef struct xb_segment_command_64 {
+    uint32_t command;
+    uint32_t command_size;
+    char name[16];
+    uint64_t vm_address;
+    uint64_t vm_size;
+    uint64_t file_offset;
+    uint64_t file_size;
+    int32_t max_protection;
+    int32_t initial_protection;
+    uint32_t section_count;
+    uint32_t flags;
+} xb_segment_command_64;
+
+typedef struct xb_entry_point_command {
+    uint32_t command;
+    uint32_t command_size;
+    uint64_t entry_offset;
+    uint64_t stack_size;
+} xb_entry_point_command;
+
+typedef struct xb_dyld_info_command {
+    uint32_t command;
+    uint32_t command_size;
+    uint32_t rebase_offset;
+    uint32_t rebase_size;
+    uint32_t bind_offset;
+    uint32_t bind_size;
+    uint32_t weak_bind_offset;
+    uint32_t weak_bind_size;
+    uint32_t lazy_bind_offset;
+    uint32_t lazy_bind_size;
+    uint32_t export_offset;
+    uint32_t export_size;
+} xb_dyld_info_command;
+#pragma pack(pop)
+
+typedef struct xb_fixup {
+    uint64_t vm_address;
+    uint64_t target_vm_address;
+} xb_fixup;
+
+typedef struct xb_parse_state {
+    xb_segment_command_64 segments[XB_MACHO_MAX_SEGMENTS];
+    size_t segment_count;
+    xb_entry_point_command entry;
+    xb_dyld_info_command dyld;
+    int has_entry;
+    int has_dyld;
+    uint64_t minimum_vm;
+    uint64_t maximum_vm;
+    uint64_t entry_vm;
+    xb_fixup fixups[XB_MACHO_MAX_FIXUPS];
+    size_t fixup_count;
+} xb_parse_state;
+
+static int xb_range(size_t total, uint64_t offset, uint64_t length) {
+    return offset <= (uint64_t)total && length <= (uint64_t)total - offset;
+}
+
+static int xb_vm_contains(const xb_segment_command_64 *segment,
+                          uint64_t address, uint64_t length) {
+    return address >= segment->vm_address &&
+           address - segment->vm_address <= segment->vm_size &&
+           length <= segment->vm_size - (address - segment->vm_address);
+}
+
+static int xb_find_vm_segment(const xb_parse_state *state, uint64_t address,
+                              uint64_t length, size_t *index) {
+    size_t i;
+    for (i = 0; i < state->segment_count; ++i) {
+        if (xb_vm_contains(&state->segments[i], address, length)) {
+            if (index != NULL) *index = i;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int xb_read_uleb(const uint8_t *bytes, size_t length, size_t *cursor,
+                        uint64_t *value) {
+    uint64_t result = 0;
+    unsigned shift = 0;
+    while (*cursor < length && shift < 64u) {
+        uint8_t byte = bytes[(*cursor)++];
+        uint64_t part = (uint64_t)(byte & 0x7fu);
+        if (shift == 63u && part > 1u) return 0;
+        result |= part << shift;
+        if ((byte & 0x80u) == 0u) {
+            *value = result;
+            return 1;
+        }
+        shift += 7u;
+    }
+    return 0;
+}
+
+static int xb_add_fixup(const uint8_t *file_bytes, size_t file_size,
+                        const xb_parse_state *state, size_t segment_index,
+                        uint64_t segment_offset) {
+    const xb_segment_command_64 *segment = &state->segments[segment_index];
+    uint64_t file_offset;
+    uint64_t vm_address;
+    uint64_t target;
+    size_t i;
+
+    if (state->fixup_count >= XB_MACHO_MAX_FIXUPS ||
+        segment_offset > segment->file_size ||
+        sizeof(uint64_t) > segment->file_size - segment_offset ||
+        segment_offset > UINT64_MAX - segment->file_offset ||
+        segment_offset > UINT64_MAX - segment->vm_address) return 0;
+
+    file_offset = segment->file_offset + segment_offset;
+    vm_address = segment->vm_address + segment_offset;
+    if (!xb_range(file_size, file_offset, sizeof(uint64_t)) ||
+        !xb_find_vm_segment(state, vm_address, sizeof(uint64_t), NULL)) return 0;
+
+    for (i = 0; i < state->fixup_count; ++i) {
+        if (state->fixups[i].vm_address == vm_address) return 0;
+    }
+
+    memcpy(&target, file_bytes + (size_t)file_offset, sizeof(target));
+    if (!xb_find_vm_segment(state, target, 1u, NULL)) return 0;
+    state->fixups[state->fixup_count].vm_address = vm_address;
+    state->fixups[state->fixup_count].target_vm_address = target;
+    ((xb_parse_state *)state)->fixup_count++;
+    return 1;
+}
+
+static int xb_parse_rebases(const uint8_t *file_bytes, size_t file_size,
+                            xb_parse_state *state) {
+    const uint8_t *stream;
+    size_t cursor = 0;
+    uint64_t segment_offset = 0;
+    size_t segment_index = 0;
+    int has_type = 0;
+    int has_segment = 0;
+    int done = 0;
+
+    if (!state->has_dyld) return 1;
+    if (state->dyld.bind_offset || state->dyld.bind_size ||
+        state->dyld.weak_bind_offset || state->dyld.weak_bind_size ||
+        state->dyld.lazy_bind_offset || state->dyld.lazy_bind_size ||
+        state->dyld.export_offset || state->dyld.export_size ||
+        state->dyld.rebase_size == 0u ||
+        !xb_range(file_size, state->dyld.rebase_offset,
+                  state->dyld.rebase_size)) return 0;
+
+    stream = file_bytes + state->dyld.rebase_offset;
+    while (cursor < state->dyld.rebase_size && !done) {
+        uint8_t byte = stream[cursor++];
+        uint8_t opcode = byte & 0xf0u;
+        uint8_t immediate = byte & 0x0fu;
+        uint64_t count;
+        uint64_t i;
+
+        switch (opcode) {
+        case XB_REBASE_SET_TYPE:
+            if (immediate != XB_REBASE_TYPE_POINTER || has_type) return 0;
+            has_type = 1;
+            break;
+        case XB_REBASE_SET_SEGMENT_OFFSET:
+            if (!has_type || immediate >= state->segment_count ||
+                !xb_read_uleb(stream, state->dyld.rebase_size, &cursor,
+                              &segment_offset)) return 0;
+            segment_index = immediate;
+            has_segment = 1;
+            break;
+        case XB_REBASE_DO_IMM_TIMES:
+            if (!has_type || !has_segment || immediate == 0u) return 0;
+            count = immediate;
+            for (i = 0; i < count; ++i) {
+                if (!xb_add_fixup(file_bytes, file_size, state, segment_index,
+                                  segment_offset) ||
+                    segment_offset > UINT64_MAX - sizeof(uint64_t)) return 0;
+                segment_offset += sizeof(uint64_t);
+            }
+            break;
+        case XB_REBASE_DO_ULEB_TIMES:
+            if (!has_type || !has_segment ||
+                !xb_read_uleb(stream, state->dyld.rebase_size, &cursor,
+                              &count) || count == 0u ||
+                count > XB_MACHO_MAX_FIXUPS) return 0;
+            for (i = 0; i < count; ++i) {
+                if (!xb_add_fixup(file_bytes, file_size, state, segment_index,
+                                  segment_offset) ||
+                    segment_offset > UINT64_MAX - sizeof(uint64_t)) return 0;
+                segment_offset += sizeof(uint64_t);
+            }
+            break;
+        case XB_REBASE_DONE:
+            if (immediate != 0u || cursor != state->dyld.rebase_size) return 0;
+            done = 1;
+            break;
+        default:
+            return 0;
+        }
+    }
+    return done;
+}
+
+static int xb_parse_image(const uint8_t *bytes, size_t size,
+                          xb_parse_state *state) {
+    xb_mach_header_64 header;
+    size_t cursor;
+    size_t command_end;
+    uint32_t i;
+    int saw_text = 0;
+
+    if (size < sizeof(header)) return 0;
+    memcpy(&header, bytes, sizeof(header));
+    if (header.magic != XB_MH_MAGIC_64 || header.cpu_type != XB_CPU_TYPE_X86_64 ||
+        header.file_type != XB_MH_EXECUTE || header.command_count == 0u ||
+        header.command_count > 4096u || header.flags != 0u ||
+        header.reserved != 0u ||
+        !xb_range(size, sizeof(header), header.command_bytes)) return 0;
+
+    cursor = sizeof(header);
+    command_end = cursor + header.command_bytes;
+    for (i = 0; i < header.command_count; ++i) {
+        xb_load_command command;
+        if (cursor > command_end || command_end - cursor < sizeof(command))
+            return 0;
+        memcpy(&command, bytes + cursor, sizeof(command));
+        if (command.command_size < sizeof(command) ||
+            command.command_size % 4u != 0u ||
+            command.command_size > command_end - cursor) return 0;
+
+        if (command.command == XB_LC_SEGMENT_64) {
+            xb_segment_command_64 segment;
+            size_t j;
+            if (command.command_size != sizeof(segment) ||
+                state->segment_count >= XB_MACHO_MAX_SEGMENTS) return 0;
+            memcpy(&segment, bytes + cursor, sizeof(segment));
+            if (segment.section_count != 0u || segment.vm_size == 0u ||
+                segment.file_size > segment.vm_size ||
+                segment.vm_address % XB_PAGE_SIZE != 0u ||
+                segment.vm_size % XB_PAGE_SIZE != 0u ||
+                segment.file_offset % XB_PAGE_SIZE != 0u ||
+                !xb_range(size, segment.file_offset, segment.file_size) ||
+                segment.vm_address > UINT64_MAX - segment.vm_size ||
+                segment.initial_protection < 0 ||
+                segment.max_protection < 0 ||
+                (segment.initial_protection & ~7) != 0 ||
+                (segment.max_protection & ~7) != 0 ||
+                (segment.initial_protection & ~segment.max_protection) != 0)
+                return 0;
+            for (j = 0; j < state->segment_count; ++j) {
+                const xb_segment_command_64 *prior = &state->segments[j];
+                uint64_t prior_end = prior->vm_address + prior->vm_size;
+                uint64_t segment_end = segment.vm_address + segment.vm_size;
+                if (segment.vm_address < prior_end &&
+                    prior->vm_address < segment_end) return 0;
+            }
+            if (memcmp(segment.name, "__TEXT", 6u) == 0) {
+                if (saw_text || (segment.initial_protection & 4) == 0)
+                    return 0;
+                saw_text = 1;
+            }
+            state->segments[state->segment_count++] = segment;
+        } else if (command.command == XB_LC_MAIN) {
+            if (state->has_entry ||
+                command.command_size != sizeof(state->entry)) return 0;
+            memcpy(&state->entry, bytes + cursor, sizeof(state->entry));
+            if (state->entry.stack_size != 0u) return 0;
+            state->has_entry = 1;
+        } else if (command.command == XB_LC_DYLD_INFO_ONLY) {
+            if (state->has_dyld ||
+                command.command_size != sizeof(state->dyld)) return 0;
+            memcpy(&state->dyld, bytes + cursor, sizeof(state->dyld));
+            state->has_dyld = 1;
+        } else {
+            return 0;
+        }
+        cursor += command.command_size;
+    }
+
+    if (cursor != command_end || state->segment_count == 0u ||
+        !state->has_entry || !saw_text) return 0;
+
+    state->minimum_vm = UINT64_MAX;
+    state->maximum_vm = 0u;
+    for (i = 0; i < state->segment_count; ++i) {
+        const xb_segment_command_64 *segment = &state->segments[i];
+        uint64_t end = segment->vm_address + segment->vm_size;
+        if (segment->vm_address < state->minimum_vm)
+            state->minimum_vm = segment->vm_address;
+        if (end > state->maximum_vm) state->maximum_vm = end;
+    }
+    if (state->maximum_vm <= state->minimum_vm ||
+        state->maximum_vm - state->minimum_vm > (uint64_t)SIZE_MAX)
+        return 0;
+
+    {
+        int found = 0;
+        for (i = 0; i < state->segment_count; ++i) {
+            const xb_segment_command_64 *segment = &state->segments[i];
+            if (state->entry.entry_offset >= segment->file_offset &&
+                state->entry.entry_offset - segment->file_offset <
+                    segment->file_size) {
+                uint64_t delta = state->entry.entry_offset - segment->file_offset;
+                if ((segment->initial_protection & 4) == 0 ||
+                    delta >= segment->vm_size ||
+                    segment->vm_address > UINT64_MAX - delta) return 0;
+                state->entry_vm = segment->vm_address + delta;
+                found = 1;
+                break;
+            }
+        }
+        if (!found) return 0;
+    }
+
+    if (!xb_parse_rebases(bytes, size, state)) return 0;
+    return 1;
+}
+
+static DWORD xb_page_protection(int32_t protection) {
+    int read = (protection & 1) != 0;
+    int write = (protection & 2) != 0;
+    int execute = (protection & 4) != 0;
+    if (execute) return read ? PAGE_EXECUTE_READ : PAGE_EXECUTE;
+    if (write) return PAGE_READWRITE;
+    if (read) return PAGE_READONLY;
+    return PAGE_NOACCESS;
+}
+
+xb_macho_status xb_macho_load_image(const uint8_t *file_bytes,
+                                    size_t file_size,
+                                    xb_macho_loaded_image *out_image) {
+    xb_parse_state state;
+    size_t span;
+    size_t i;
+    uint8_t *mapping;
+    DWORD old_protection;
+
+    if (out_image == NULL) return XB_MACHO_INVALID_ARGUMENT;
+    memset(out_image, 0, sizeof(*out_image));
+    memset(&state, 0, sizeof(state));
+    if (file_bytes == NULL || file_size == 0u)
+        return XB_MACHO_INVALID_ARGUMENT;
+    if (file_size > 64u * 1024u * 1024u)
+        return XB_MACHO_UNSUPPORTED_IMAGE;
+    if (!xb_parse_image(file_bytes, file_size, &state))
+        return XB_MACHO_UNSUPPORTED_IMAGE;
+
+    span = (size_t)(state.maximum_vm - state.minimum_vm);
+    out_image->allocation_attempted = 1;
+    mapping = (uint8_t *)VirtualAlloc(NULL, span, MEM_RESERVE | MEM_COMMIT,
+                                      PAGE_READWRITE);
+    if (mapping == NULL) return XB_MACHO_ALLOCATION_FAILED;
+
+    out_image->allocation = mapping;
+    out_image->allocation_size = span;
+    out_image->preferred_base = state.minimum_vm;
+    out_image->minimum_vm_address = state.minimum_vm;
+    out_image->segment_count = state.segment_count;
+    out_image->fixup_count = state.fixup_count;
+
+    for (i = 0; i < state.segment_count; ++i) {
+        const xb_segment_command_64 *segment = &state.segments[i];
+        size_t destination = (size_t)(segment->vm_address - state.minimum_vm);
+        if (segment->file_size != 0u) {
+            memcpy(mapping + destination, file_bytes + (size_t)segment->file_offset,
+                   (size_t)segment->file_size);
+        }
+    }
+
+    for (i = 0; i < state.fixup_count; ++i) {
+        const xb_fixup *fixup = &state.fixups[i];
+        uintptr_t relocated = (uintptr_t)mapping +
+            (uintptr_t)(fixup->target_vm_address - state.minimum_vm);
+        size_t destination = (size_t)(fixup->vm_address - state.minimum_vm);
+        memcpy(mapping + destination, &relocated, sizeof(relocated));
+    }
+
+    for (i = 0; i < state.segment_count; ++i) {
+        const xb_segment_command_64 *segment = &state.segments[i];
+        size_t destination = (size_t)(segment->vm_address - state.minimum_vm);
+        if (!VirtualProtect(mapping + destination, (SIZE_T)segment->vm_size,
+                            xb_page_protection(segment->initial_protection),
+                            &old_protection)) {
+            xb_macho_unload_image(out_image);
+            return XB_MACHO_PROTECTION_FAILED;
+        }
+    }
+    if (!FlushInstructionCache(GetCurrentProcess(), mapping, span)) {
+        xb_macho_unload_image(out_image);
+        return XB_MACHO_PROTECTION_FAILED;
+    }
+
+    out_image->entry_address = (uintptr_t)mapping +
+        (uintptr_t)(state.entry_vm - state.minimum_vm);
+    return XB_MACHO_OK;
+}
+
+void xb_macho_unload_image(xb_macho_loaded_image *image) {
+    if (image == NULL) return;
+    if (image->allocation != NULL)
+        VirtualFree(image->allocation, 0, MEM_RELEASE);
+    memset(image, 0, sizeof(*image));
+}
+
+void *xb_macho_vm_address_to_host(const xb_macho_loaded_image *image,
+                                 uint64_t guest_vm_address) {
+    uint64_t offset;
+    if (image == NULL || image->allocation == NULL ||
+        guest_vm_address < image->minimum_vm_address) return NULL;
+    offset = guest_vm_address - image->minimum_vm_address;
+    if (offset >= image->allocation_size) return NULL;
+    return (uint8_t *)image->allocation + (size_t)offset;
+}
+
+const char *xb_macho_status_name(xb_macho_status status) {
+    switch (status) {
+    case XB_MACHO_OK: return "ok";
+    case XB_MACHO_INVALID_ARGUMENT: return "invalid_argument";
+    case XB_MACHO_IO_OR_FORMAT_ERROR: return "io_or_format_error";
+    case XB_MACHO_UNSUPPORTED_IMAGE: return "unsupported_image";
+    case XB_MACHO_INVALID_REBASE: return "invalid_rebase";
+    case XB_MACHO_ALLOCATION_FAILED: return "allocation_failed";
+    case XB_MACHO_PROTECTION_FAILED: return "protection_failed";
+    default: return "unknown";
+    }
+}
