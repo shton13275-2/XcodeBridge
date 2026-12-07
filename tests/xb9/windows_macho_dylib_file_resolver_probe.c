@@ -106,8 +106,8 @@ int main(void) {
             return 7;
         }
         memset(candidates, 0, sizeof(candidates));
-        strcpy_s(candidates[0].path, sizeof(candidates[0].path),
-            "Z:\\\\XB9_MISSING\\\\not-present.dylib");
+        strcpy_s(candidates[0].path, sizeof(candidates[0].path), utf8_file);
+        strcat_s(candidates[0].path, sizeof(candidates[0].path), ".not-found");
         strcpy_s(candidates[1].path, sizeof(candidates[1].path), utf8_file);
         fixture.calls = 0u;
         if (xb_macho_select_existing_dylib_candidate(
