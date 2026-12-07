@@ -163,7 +163,19 @@ static int xb_bind_parse_file_metadata(
         }
         cursor += command.command_size;
     }
-    return cursor == command_end;
+    if (cursor != command_end) return 0;
+    if (metadata->has_symtab &&
+        ((metadata->symtab.symbol_count != 0u &&
+          metadata->symtab.symbol_offset < command_end) ||
+         (metadata->symtab.string_size != 0u &&
+          metadata->symtab.string_offset < command_end)))
+        return 0;
+    if (metadata->has_dyld_info &&
+        metadata->dyld_info.bind_size != 0u &&
+        (metadata->dyld_info.bind_offset < command_end ||
+         metadata->dyld_info.bind_offset == 0u))
+        return 0;
+    return 1;
 }
 
 static int xb_bind_find_context_image(
