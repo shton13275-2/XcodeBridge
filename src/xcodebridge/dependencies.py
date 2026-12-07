@@ -162,6 +162,23 @@ def analyze_files(paths: list[str | Path]) -> dict[str, Any]:
                 elif match == "architecture_mismatch": edge.update(resolution="architecture_mismatch", note="The expanded loader path matches a supplied image with a different architecture.")
                 else: edge.update(resolution="requires_dyld_context", note="The expanded loader path does not identify an image among supplied inputs.")
             elif dependency.startswith("@rpath/"):
+                exact_candidates = install_name_index.get(dependency, [])
+                exact_compatible = [item for item in exact_candidates
+                                    if item["cpu_type"] == image["cpu_type"]
+                                    and item["cpu_subtype"] == image["cpu_subtype"]]
+                if len(exact_compatible) == 1:
+                    edge.update(target=exact_compatible[0]["id"], resolution="resolved_exact",
+                                note="Exact LC_ID_DYLIB install-name and CPU type/subtype match among supplied images.")
+                    edges.append(edge)
+                    continue
+                if len(exact_compatible) > 1:
+                    edge.update(resolution="ambiguous", note="Multiple supplied images have the exact install name and matching architecture.")
+                    edges.append(edge)
+                    continue
+                if exact_candidates:
+                    edge.update(resolution="architecture_mismatch", note="An exact install-name match exists, but no supplied image has the same architecture.")
+                    edges.append(edge)
+                    continue
                 suffix = dependency[len("@rpath/"):]; resolved = False; needs_context = False
                 for runpath in image["rpaths"]:
                     expanded_runpath = _expand_loader_relative(runpath, image)
