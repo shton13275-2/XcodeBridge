@@ -92,7 +92,7 @@ static size_t build_fixture(uint8_t *bytes, fixture_variant variant) {
         variant == FIXTURE_OVERLAPPING_VM
             ? FIXTURE_TEXT_VM + UINT64_C(0x800) : FIXTURE_DATA_VM,
         UINT64_C(0x1000), UINT64_C(0x1000),
-        variant == FIXTURE_BAD_FILE_RANGE ? UINT64_C(0x2000) : UINT64_C(0x300),
+        variant == FIXTURE_BAD_FILE_RANGE ? UINT64_C(0x3000) : UINT64_C(0x300),
         3, 3);
 
     cursor = add_segment(bytes, cursor, "__LINKEDIT", FIXTURE_LINKEDIT_VM,
