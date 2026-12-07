@@ -1,5 +1,6 @@
 #include "macho_runtime_dependency_discovery.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 static int xb_discovery_copy(
