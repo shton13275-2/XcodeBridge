@@ -390,6 +390,47 @@ class MachOParserTests(unittest.TestCase):
             parse_macho(thin64(command, 1) + payload)
 
 
+    def _chained_fixups_multi_starts_command(self, page_starts, overflow_starts):
+        segment_size = 22 + 2 * (len(page_starts) + len(overflow_starts))
+        payload = bytearray(struct.pack("<7I", 0, 28, 64, 65, 0, 1, 0))
+        payload += struct.pack("<II", 1, 8)
+        payload += struct.pack("<IHHQIH", segment_size, 4096, 9, 0, 0, len(page_starts))
+        if page_starts:
+            payload += struct.pack("<" + "H" * len(page_starts), *page_starts)
+        if overflow_starts:
+            payload += struct.pack("<" + "H" * len(overflow_starts), *overflow_starts)
+        payload += bytes(max(0, 68 - len(payload)))
+        command = struct.pack("<IIII", 0x80000034, 16, 80, len(payload))
+        return thin64(command, 1) + bytes(80 - 48) + payload
+
+    def test_chained_fixups_decodes_multi_page_start_overflow_entries(self):
+        parsed = parse_macho(self._chained_fixups_multi_starts_command(
+            [0x8001], [0x0004, 0x8008]
+        ))
+        segment = parsed.slices[0].image.commands[0].details["chained_fixups"]["segments"][0]
+        self.assertEqual(segment["page_start_chains"], [[4, 8]])
+
+    def test_chained_fixups_decodes_none_and_single_page_starts(self):
+        parsed = parse_macho(self._chained_fixups_multi_starts_command(
+            [0xFFFF, 0x0010], []
+        ))
+        segment = parsed.slices[0].image.commands[0].details["chained_fixups"]["segments"][0]
+        self.assertEqual(segment["page_start_chains"], [[], [0x0010]])
+
+    def test_chained_fixups_rejects_multi_overflow_index_outside_array(self):
+        with self.assertRaises(MachOParseError):
+            parse_macho(self._chained_fixups_multi_starts_command(
+                [0x8003], [0x0004, 0x8008]
+            ))
+
+    def test_chained_fixups_rejects_multi_overflow_without_last_marker(self):
+        with self.assertRaises(MachOParseError):
+            parse_macho(self._chained_fixups_multi_starts_command(
+                [0x8001], [0x0004, 0x0008]
+            ))
+
+
+
 
 if __name__ == "__main__":
     unittest.main()
