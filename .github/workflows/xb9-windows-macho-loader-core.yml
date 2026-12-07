@@ -9,6 +9,9 @@ on:
       - "runtime/windows/macho_bind_stream.c"
       - "runtime/windows/macho_bind_stream.h"
       - "tests/xb9/windows_macho_bind_stream_probe.c"
+      - "runtime/windows/macho_fixture_symbol_resolver.c"
+      - "runtime/windows/macho_fixture_symbol_resolver.h"
+      - "tests/xb9/windows_macho_fixture_symbol_resolver_probe.c"
       - "tests/xb9/windows_macho_dylib_metadata_probe.c"
       - "tests/xb9/windows_macho_loader_core_probe.c"
       - "tests/xb9/generate_macho_multi_rebase_fixture.py"
@@ -72,6 +75,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Classic bind-stream parser compilation failed: $LASTEXITCODE" }
           & $exe
           if ($LASTEXITCODE -ne 0) { throw "Classic bind-stream parser fixtures failed: $LASTEXITCODE" }
+      - name: Compile and execute fixture symbol resolver tests
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/windows-macho-loader-core"
+          $exe = Join-Path $out "windows_macho_fixture_symbol_resolver_probe.exe"
+          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_fixture_symbol_resolver.c tests/xb9/windows_macho_fixture_symbol_resolver_probe.c "/Fe:$exe"
+          if ($LASTEXITCODE -ne 0) { throw "Fixture symbol resolver compilation failed: $LASTEXITCODE" }
+          & $exe
+          if ($LASTEXITCODE -ne 0) { throw "Fixture symbol resolver tests failed: $LASTEXITCODE" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
