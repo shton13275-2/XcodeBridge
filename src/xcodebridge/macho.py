@@ -266,7 +266,7 @@ def _decode_dyld_stream(data: bytes, stream_name: str) -> list[dict[str, Any]]:
             raise MachOParseError(f"unsupported {stream_name} opcode 0x{byte:02x}")
         item: dict[str, Any] = {"opcode": names[opcode], "immediate": immediate}
         if opcode in {0x20, 0x30, 0x60, 0x70, 0x80} and stream_name == "rebase":
-            if opcode in {0x20, 0x30, 0x60, 0x80}:
+            if opcode in {0x20, 0x30, 0x60, 0x70, 0x80}:
                 value, cursor = _read_uleb(data, cursor, stream_name)
                 item["value"] = value
             if opcode == 0x80:
