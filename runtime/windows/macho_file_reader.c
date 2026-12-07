@@ -8,13 +8,15 @@
 #endif
 #include <windows.h>
 #endif
-#define XB_CPU_TYPE_X86_64 UINT32_C(0x01000007)
 #define XB_MH_CIGAM_64 UINT32_C(0xCFFAEDFE)
 #define XB_FAT_MAGIC UINT32_C(0xCAFEBABE)
 #define XB_FAT_MAGIC_64 UINT32_C(0xCAFEBABF)
 #define XB_FAT_HEADER_SIZE 8u
 #define XB_FAT_ARCH_SIZE 20u
 #define XB_FAT_ARCH_64_SIZE 32u
+static uint32_t xb_read_le32(const uint8_t *p) {
+ return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);
+}
 static uint32_t xb_read_be32(const uint8_t *p) {
  return ((uint32_t)p[0]<<24)|((uint32_t)p[1]<<16)|((uint32_t)p[2]<<8)|(uint32_t)p[3];
 }
@@ -77,59 +79,56 @@ static xb_macho_file_reader_status xb_read_all(const char *path,uint8_t **out,si
 #endif
 }
 static xb_macho_file_reader_status xb_select_slice(const uint8_t *b,size_t n,
- size_t *off,size_t *len) {
+ uint32_t requested_cpu,size_t *off,size_t *len) {
  uint32_t magic,count,i; size_t es,table,chosen_off=0u,chosen_len=0u,found=0u;
  if(n<4u) return XB_MACHO_FILE_READER_MALFORMED_CONTAINER;
  magic=xb_read_be32(b);
- if(magic==XB_MH_CIGAM_64) { *off=0u; *len=n; return XB_MACHO_FILE_READER_OK; }
+ if(magic==XB_MH_CIGAM_64) {
+  if(n<8u||xb_read_le32(b+4u)!=requested_cpu)
+   return requested_cpu==XB_MACHO_CPU_TYPE_ARM64?XB_MACHO_FILE_READER_ARM64_SLICE_NOT_FOUND:XB_MACHO_FILE_READER_X86_64_SLICE_NOT_FOUND;
+  *off=0u; *len=n; return XB_MACHO_FILE_READER_OK;
+ }
  if(magic!=XB_FAT_MAGIC&&magic!=XB_FAT_MAGIC_64) return XB_MACHO_FILE_READER_MALFORMED_CONTAINER;
  if(n<XB_FAT_HEADER_SIZE) return XB_MACHO_FILE_READER_MALFORMED_CONTAINER;
  count=xb_read_be32(b+4u); es=magic==XB_FAT_MAGIC?XB_FAT_ARCH_SIZE:XB_FAT_ARCH_64_SIZE;
- if(count==0u||count>XB_MACHO_FAT_MAX_ARCHITECTURES||
-    (size_t)count>SIZE_MAX/es) return XB_MACHO_FILE_READER_MALFORMED_CONTAINER;
+ if(count==0u||count>XB_MACHO_FAT_MAX_ARCHITECTURES||(size_t)count>SIZE_MAX/es)
+  return XB_MACHO_FILE_READER_MALFORMED_CONTAINER;
  table=(size_t)count*es;
  if(!xb_file_range(n,XB_FAT_HEADER_SIZE,table)) return XB_MACHO_FILE_READER_MALFORMED_CONTAINER;
  for(i=0u;i<count;++i) {
   const uint8_t *e=b+XB_FAT_HEADER_SIZE+(size_t)i*es;
-  uint32_t cpu=xb_read_be32(e),align;
-  uint64_t pos,sz;
-  if(magic==XB_FAT_MAGIC) {
-   pos=xb_read_be32(e+8u); sz=xb_read_be32(e+12u); align=xb_read_be32(e+16u);
-  } else {
-   pos=xb_read_be64(e+8u); sz=xb_read_be64(e+16u); align=xb_read_be32(e+24u);
-  }
-  if(align>63u||(align!=0u&&(pos&((UINT64_C(1)<<align)-1u))!=0u)||
-     sz==0u||!xb_file_range(n,pos,sz)) return XB_MACHO_FILE_READER_MALFORMED_CONTAINER;
-  if(cpu==XB_CPU_TYPE_X86_64) {
-   if(++found!=1u||pos>(uint64_t)SIZE_MAX||sz>(uint64_t)SIZE_MAX)
-    return XB_MACHO_FILE_READER_MALFORMED_CONTAINER;
+  uint32_t cpu=xb_read_be32(e),align; uint64_t pos,sz;
+  if(magic==XB_FAT_MAGIC) { pos=xb_read_be32(e+8u); sz=xb_read_be32(e+12u); align=xb_read_be32(e+16u); }
+  else { pos=xb_read_be64(e+8u); sz=xb_read_be64(e+16u); align=xb_read_be32(e+24u); }
+  if(align>63u||(align!=0u&&(pos&((UINT64_C(1)<<align)-1u))!=0u)||sz==0u||!xb_file_range(n,pos,sz))
+   return XB_MACHO_FILE_READER_MALFORMED_CONTAINER;
+  if(cpu==requested_cpu) {
+   if(++found!=1u||pos>(uint64_t)SIZE_MAX||sz>(uint64_t)SIZE_MAX) return XB_MACHO_FILE_READER_MALFORMED_CONTAINER;
    chosen_off=(size_t)pos; chosen_len=(size_t)sz;
   }
  }
- if(found==0u) return XB_MACHO_FILE_READER_X86_64_SLICE_NOT_FOUND;
+ if(found==0u) return requested_cpu==XB_MACHO_CPU_TYPE_ARM64?XB_MACHO_FILE_READER_ARM64_SLICE_NOT_FOUND:XB_MACHO_FILE_READER_X86_64_SLICE_NOT_FOUND;
  if(chosen_off<XB_FAT_HEADER_SIZE+table) return XB_MACHO_FILE_READER_MALFORMED_CONTAINER;
  *off=chosen_off; *len=chosen_len; return XB_MACHO_FILE_READER_OK;
 }
-xb_macho_file_reader_status xb_macho_read_file_metadata(
- const char *path,xb_dylib_dependency *deps,size_t dep_cap,size_t *dep_count,
+xb_macho_file_reader_status xb_macho_read_file_metadata_for_arch(
+ uint32_t requested_cpu_type,const char *path,xb_dylib_dependency *deps,size_t dep_cap,size_t *dep_count,
  char (*rpaths)[XB_DYLIB_METADATA_NAME_CAPACITY],size_t rpath_cap,size_t *rpath_count,
  uint64_t *slice_off,uint64_t *slice_size) {
  uint8_t *bytes=NULL; size_t file_size=0u,off=0u,len=0u;
  xb_dylib_dependency staged_deps[XB_DYLIB_METADATA_MAX_DEPENDENCIES];
  char staged_paths[XB_DYLIB_METADATA_MAX_RPATHS][XB_DYLIB_METADATA_NAME_CAPACITY];
  size_t nd=0u,nr=0u; xb_macho_file_reader_status status; xb_dylib_metadata_status ms;
- if(dep_count==NULL||rpath_count==NULL||slice_off==NULL||slice_size==NULL)
-  return XB_MACHO_FILE_READER_INVALID_ARGUMENT;
+ if(dep_count==NULL||rpath_count==NULL||slice_off==NULL||slice_size==NULL) return XB_MACHO_FILE_READER_INVALID_ARGUMENT;
  *dep_count=0u; *rpath_count=0u;
- if(path==NULL||path[0]=='\0'||(dep_cap!=0u&&deps==NULL)||(rpath_cap!=0u&&rpaths==NULL))
+ if((requested_cpu_type!=XB_MACHO_CPU_TYPE_X86_64&&requested_cpu_type!=XB_MACHO_CPU_TYPE_ARM64)||
+    path==NULL||path[0]=='\0'||(dep_cap!=0u&&deps==NULL)||(rpath_cap!=0u&&rpaths==NULL))
   return XB_MACHO_FILE_READER_INVALID_ARGUMENT;
  status=xb_read_all(path,&bytes,&file_size); if(status!=XB_MACHO_FILE_READER_OK) return status;
- status=xb_select_slice(bytes,file_size,&off,&len);
+ status=xb_select_slice(bytes,file_size,requested_cpu_type,&off,&len);
  if(status!=XB_MACHO_FILE_READER_OK) { free(bytes); return status; }
- ms=xb_macho_inspect_dylib_metadata(bytes+off,len,staged_deps,
-    XB_DYLIB_METADATA_MAX_DEPENDENCIES,&nd);
- if(ms==XB_DYLIB_METADATA_OK)
-  ms=xb_macho_inspect_rpaths(bytes+off,len,staged_paths,XB_DYLIB_METADATA_MAX_RPATHS,&nr);
+ ms=xb_macho_inspect_dylib_metadata(bytes+off,len,staged_deps,XB_DYLIB_METADATA_MAX_DEPENDENCIES,&nd);
+ if(ms==XB_DYLIB_METADATA_OK) ms=xb_macho_inspect_rpaths(bytes+off,len,staged_paths,XB_DYLIB_METADATA_MAX_RPATHS,&nr);
  free(bytes);
  if(ms==XB_DYLIB_METADATA_CAPACITY_EXCEEDED) return XB_MACHO_FILE_READER_CAPACITY_EXCEEDED;
  if(ms!=XB_DYLIB_METADATA_OK) return XB_MACHO_FILE_READER_METADATA_FAILED;
@@ -138,6 +137,13 @@ xb_macho_file_reader_status xb_macho_read_file_metadata(
  if(nr!=0u) memcpy(rpaths,staged_paths,nr*sizeof(staged_paths[0]));
  *dep_count=nd; *rpath_count=nr; *slice_off=(uint64_t)off; *slice_size=(uint64_t)len;
  return XB_MACHO_FILE_READER_OK;
+}
+xb_macho_file_reader_status xb_macho_read_file_metadata(
+ const char *path,xb_dylib_dependency *deps,size_t dep_cap,size_t *dep_count,
+ char (*rpaths)[XB_DYLIB_METADATA_NAME_CAPACITY],size_t rpath_cap,size_t *rpath_count,
+ uint64_t *slice_off,uint64_t *slice_size) {
+ return xb_macho_read_file_metadata_for_arch(XB_MACHO_CPU_TYPE_X86_64,path,deps,dep_cap,dep_count,
+  rpaths,rpath_cap,rpath_count,slice_off,slice_size);
 }
 const char *xb_macho_file_reader_status_name(xb_macho_file_reader_status s) {
  switch(s) {
@@ -149,6 +155,7 @@ const char *xb_macho_file_reader_status_name(xb_macho_file_reader_status s) {
  case XB_MACHO_FILE_READER_READ_FAILED:return "read_failed";
  case XB_MACHO_FILE_READER_MALFORMED_CONTAINER:return "malformed_container";
  case XB_MACHO_FILE_READER_X86_64_SLICE_NOT_FOUND:return "x86_64_slice_not_found";
+ case XB_MACHO_FILE_READER_ARM64_SLICE_NOT_FOUND:return "arm64_slice_not_found";
  case XB_MACHO_FILE_READER_METADATA_FAILED:return "metadata_failed";
  case XB_MACHO_FILE_READER_CAPACITY_EXCEEDED:return "capacity_exceeded";
  default:return "unknown";
