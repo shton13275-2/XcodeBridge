@@ -16,7 +16,7 @@ static int xb_runtime_copy_name(char destination[XB_DYLD_GRAPH_NAME_CAPACITY],
 
 static void xb_runtime_capture_images(
     const xb_image_lifecycle_registry *registry,
-    const void *const *handles,
+    void *const *handles,
     const uint8_t *mapped,
     const uint8_t *bound,
     const uint8_t *rolled_back,
@@ -68,7 +68,7 @@ static xb_macho_runtime_status xb_runtime_finish_failure(
     xb_macho_runtime_stage stage,
     uint32_t failed_image,
     const xb_image_lifecycle_registry *registry,
-    const void *const *handles,
+    void *const *handles,
     const uint8_t *mapped,
     const uint8_t *bound,
     const uint8_t *rolled_back,
@@ -180,7 +180,7 @@ xb_macho_runtime_status xb_macho_run_load_transaction(
             result->cause_status = XB_MACHO_RUNTIME_VALIDATION_FAILED;
             result->status = result->cause_status;
             xb_runtime_capture_images(&lifecycle,
-                (const void *const *)handles, mapped, bound, rolled_back,
+                handles, mapped, bound, rolled_back,
                 result);
             return result->status;
         }
@@ -192,7 +192,7 @@ xb_macho_runtime_status xb_macho_run_load_transaction(
             result->cause_status = XB_MACHO_RUNTIME_LIFECYCLE_ERROR;
             result->status = result->cause_status;
             xb_runtime_capture_images(&lifecycle,
-                (const void *const *)handles, mapped, bound, rolled_back,
+                handles, mapped, bound, rolled_back,
                 result);
             return result->status;
         }
@@ -208,7 +208,7 @@ xb_macho_runtime_status xb_macho_run_load_transaction(
                 handles, mapped, bound, rolled_back, result);
             return xb_runtime_finish_failure(
                 XB_MACHO_RUNTIME_MAP_FAILED, XB_MACHO_RUNTIME_STAGE_MAP,
-                index, &lifecycle, (const void *const *)handles,
+                index, &lifecycle, handles,
                 mapped, bound, rolled_back, result);
         }
         handles[index] = handle;
@@ -221,7 +221,7 @@ xb_macho_runtime_status xb_macho_run_load_transaction(
             return xb_runtime_finish_failure(
                 XB_MACHO_RUNTIME_LIFECYCLE_ERROR,
                 XB_MACHO_RUNTIME_STAGE_MAP, index, &lifecycle,
-                (const void *const *)handles, mapped, bound, rolled_back,
+                handles, mapped, bound, rolled_back,
                 result);
         }
     }
@@ -235,7 +235,7 @@ xb_macho_runtime_status xb_macho_run_load_transaction(
                 order_count, handles, mapped, bound, rolled_back, result);
             return xb_runtime_finish_failure(
                 XB_MACHO_RUNTIME_BIND_FAILED, XB_MACHO_RUNTIME_STAGE_BIND,
-                index, &lifecycle, (const void *const *)handles,
+                index, &lifecycle, handles,
                 mapped, bound, rolled_back, result);
         }
         bound[index] = 1u;
@@ -247,7 +247,7 @@ xb_macho_runtime_status xb_macho_run_load_transaction(
             return xb_runtime_finish_failure(
                 XB_MACHO_RUNTIME_LIFECYCLE_ERROR,
                 XB_MACHO_RUNTIME_STAGE_BIND, index, &lifecycle,
-                (const void *const *)handles, mapped, bound, rolled_back,
+                handles, mapped, bound, rolled_back,
                 result);
         }
     }
@@ -255,7 +255,7 @@ xb_macho_runtime_status xb_macho_run_load_transaction(
     result->status = XB_MACHO_RUNTIME_OK;
     result->cause_status = XB_MACHO_RUNTIME_OK;
     result->failure_stage = XB_MACHO_RUNTIME_STAGE_NONE;
-    xb_runtime_capture_images(&lifecycle, (const void *const *)handles,
+    xb_runtime_capture_images(&lifecycle, handles,
                               mapped, bound, rolled_back, result);
     return result->status;
 }
