@@ -96,3 +96,15 @@ jobs:
           if ($report.images.Count -ne 2) { throw "Expected two Mach-O images" }
           if (@($report.images | Where-Object { $_.status -eq "ok" }).Count -ne 2) { throw "A fixture image failed inspection" }
           Write-Host "XB9_31_XCODE_BUNDLE_SCAN_OK"
+          $armBundle = Join-Path $out "Xcode-arm64.app"
+          $armNested = Join-Path $armBundle "Contents/Developer/Toolchains/Test.xctoolchain/usr/bin"
+          New-Item -ItemType Directory -Force -Path $armNested | Out-Null
+          Copy-Item (Join-Path $out "arm64.macho") (Join-Path $armNested "clang-arm64")
+          Copy-Item (Join-Path $out "universal.macho") (Join-Path $armBundle "Contents/MacOS-Xcode")
+          $armReportPath = Join-Path $out "arm64-bundle-inventory.json"
+          & "$out/macho_bundle_scan.exe" --arch arm64 "$armBundle" | Set-Content -Encoding utf8 $armReportPath
+          if ($LASTEXITCODE -ne 0) { throw "ARM64 bundle scan failed: $LASTEXITCODE" }
+          $armReport = Get-Content -Raw $armReportPath | ConvertFrom-Json
+          if ($armReport.architecture_scope -ne "arm64" -or $armReport.macho_candidates -ne 2 -or $armReport.images.Count -ne 2) { throw "Unexpected ARM64 bundle inventory" }
+          if (@($armReport.images | Where-Object { $_.status -eq "ok" -and $_.architecture -eq "arm64" }).Count -ne 2) { throw "An ARM64 fixture image failed inspection" }
+          Write-Host "XB9_33_ARM64_BUNDLE_SCAN_OK"
