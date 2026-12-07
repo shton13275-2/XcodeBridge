@@ -167,6 +167,14 @@ static void xb_application_commit_result(
     xb_application_rebase_transaction_handles(output);
 }
 
+static void xb_application_release_root_file(
+    xb_macho_runtime_application_result *result) {
+    if (result == NULL || result->root_file_bytes == NULL) return;
+    xb_macho_free_file_slice(result->root_file_bytes);
+    result->root_file_bytes = NULL;
+    result->root_file_size = 0u;
+}
+
 xb_macho_runtime_application_status xb_macho_map_discovered_application(
     const xb_macho_runtime_discovery_result *discovery,
     xb_macho_runtime_application_result *out_result,
@@ -186,7 +194,9 @@ xb_macho_runtime_application_status xb_macho_map_discovered_application(
         diagnostic, XB_MACHO_RUNTIME_APPLICATION_INVALID_ARGUMENT);
     if (discovery == NULL || out_result == NULL ||
         out_result->root_image.allocation != NULL ||
-        out_result->dylibs.image_count != 0u)
+        out_result->dylibs.image_count != 0u ||
+        out_result->root_file_bytes != NULL ||
+        out_result->root_file_size != 0u)
         return XB_MACHO_RUNTIME_APPLICATION_INVALID_ARGUMENT;
     validation_status = xb_application_validate_discovery(discovery);
     if (validation_status != XB_MACHO_RUNTIME_APPLICATION_OK) {
@@ -226,9 +236,9 @@ xb_macho_runtime_application_status xb_macho_map_discovered_application(
 
     root_status = xb_macho_load_image(
         root_bytes, root_size, &staged.root_image);
-    xb_macho_free_file_slice(root_bytes);
-    root_bytes = NULL;
     if (root_status != XB_MACHO_OK) {
+        xb_macho_free_file_slice(root_bytes);
+        root_bytes = NULL;
         if (staged.root_image.allocation != NULL &&
             !xb_macho_release_image(&staged.root_image)) {
             xb_application_commit_result(&staged, out_result);
@@ -244,6 +254,9 @@ xb_macho_runtime_application_status xb_macho_map_discovered_application(
             diagnostic->root_loader_status = root_status;
         return XB_MACHO_RUNTIME_APPLICATION_ROOT_MAPPER_REJECTED;
     }
+    staged.root_file_bytes = root_bytes;
+    staged.root_file_size = root_size;
+    root_bytes = NULL;
 
     dependency_status = xb_macho_map_discovered_dylib_images(
         discovery, &staged.dylibs, NULL);
@@ -266,6 +279,7 @@ xb_macho_runtime_application_status xb_macho_map_discovered_application(
                 diagnostic->dependency_mapping_status = dependency_status;
             return XB_MACHO_RUNTIME_APPLICATION_CLEANUP_PENDING;
         }
+        xb_application_release_root_file(&staged);
         xb_application_set_diagnostic(
             diagnostic,
             XB_MACHO_RUNTIME_APPLICATION_DEPENDENCY_MAPPING_FAILED);
@@ -285,6 +299,7 @@ xb_macho_runtime_application_status xb_macho_map_discovered_application(
                 diagnostic, XB_MACHO_RUNTIME_APPLICATION_CLEANUP_PENDING);
             return XB_MACHO_RUNTIME_APPLICATION_CLEANUP_PENDING;
         }
+        xb_application_release_root_file(&staged);
         xb_application_set_diagnostic(
             diagnostic,
             XB_MACHO_RUNTIME_APPLICATION_DEPENDENCY_MAPPING_FAILED);
@@ -293,6 +308,12 @@ xb_macho_runtime_application_status xb_macho_map_discovered_application(
 
     root_bind_status = xb_macho_bind_root_classic_imports(
         discovery, &staged.root_image, &staged.dylibs);
+    if (root_bind_status == XB_MACHO_ROOT_BIND_OK) {
+        root_bind_status = xb_macho_bind_root_chained_imports(
+            discovery, &staged.root_image,
+            staged.root_file_bytes, staged.root_file_size,
+            &staged.dylibs);
+    }
     if (root_bind_status != XB_MACHO_ROOT_BIND_OK) {
         int dependencies_released =
             xb_macho_release_discovered_dylib_images(&staged.dylibs);
@@ -305,6 +326,7 @@ xb_macho_runtime_application_status xb_macho_map_discovered_application(
                 diagnostic->root_bind_status = root_bind_status;
             return XB_MACHO_RUNTIME_APPLICATION_CLEANUP_PENDING;
         }
+        xb_application_release_root_file(&staged);
         xb_application_set_diagnostic(
             diagnostic, XB_MACHO_RUNTIME_APPLICATION_ROOT_BIND_FAILED);
         if (diagnostic != NULL)
@@ -329,6 +351,7 @@ int xb_macho_release_discovered_application(
         xb_macho_release_discovered_dylib_images(&result->dylibs);
     root_released = xb_macho_release_image(&result->root_image);
     if (dylibs_released && root_released) {
+        xb_application_release_root_file(result);
         memset(result, 0, sizeof(*result));
         return 1;
     }

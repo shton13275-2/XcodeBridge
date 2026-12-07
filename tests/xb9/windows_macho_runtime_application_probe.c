@@ -13,7 +13,10 @@
 #define LC_ID_DYLIB UINT32_C(0x0000000D)
 #define LC_RPATH UINT32_C(0x8000001C)
 #define LC_DYLD_INFO_ONLY UINT32_C(0x80000022)
+#define LC_DYLD_CHAINED_FIXUPS UINT32_C(0x80000034)
 #define LC_SYMTAB UINT32_C(0x00000002)
+#define ROOT_CHAINED_FIXUPS_OFFSET UINT32_C(0x2100)
+#define ROOT_CHAINED_FIXUPS_SIZE UINT32_C(85)
 #define MH_EXECUTE UINT32_C(2)
 #define MH_DYLIB UINT32_C(6)
 #define CPU_X86_64 UINT32_C(0x01000007)
@@ -26,6 +29,11 @@ static xb_macho_runtime_discovery_result g_discovery;
 static xb_macho_runtime_application_result g_application;
 static xb_macho_runtime_application_result g_unchanged;
 
+static void put16(uint8_t *bytes, size_t offset, uint16_t value) {
+    bytes[offset] = (uint8_t)value;
+    bytes[offset + 1u] = (uint8_t)(value >> 8u);
+}
+
 static void put32(uint8_t *bytes, size_t offset, uint32_t value) {
     bytes[offset] = (uint8_t)value;
     bytes[offset + 1u] = (uint8_t)(value >> 8u);
@@ -36,6 +44,31 @@ static void put32(uint8_t *bytes, size_t offset, uint32_t value) {
 static void put64(uint8_t *bytes, size_t offset, uint64_t value) {
     put32(bytes, offset, (uint32_t)value);
     put32(bytes, offset + 4u, (uint32_t)(value >> 32u));
+}
+
+static void build_root_chained_fixups(uint8_t *payload) {
+    static const char symbol[] = "_root_symbol";
+    memset(payload, 0, ROOT_CHAINED_FIXUPS_SIZE);
+    put32(payload, 0u, 0u);
+    put32(payload, 4u, 28u);
+    put32(payload, 8u, 68u);
+    put32(payload, 12u, 72u);
+    put32(payload, 16u, 1u);
+    put32(payload, 20u, 1u);
+    put32(payload, 24u, 0u);
+    put32(payload, 28u, 3u);
+    put32(payload, 32u, 0u);
+    put32(payload, 36u, 16u);
+    put32(payload, 40u, 0u);
+    put32(payload, 44u, 24u);
+    put16(payload, 48u, 4096u);
+    put16(payload, 50u, 6u);
+    put64(payload, 52u, UINT64_C(0x1000));
+    put32(payload, 60u, 0u);
+    put16(payload, 64u, 1u);
+    put16(payload, 66u, UINT16_C(0x80));
+    put32(payload, 68u, 1u);
+    memcpy(payload + 72u, symbol, sizeof(symbol));
 }
 
 static size_t add_segment(
@@ -106,7 +139,7 @@ static size_t build_root(
         0x51u, 0x71u, 0x20u, 0x90u, 0x00u
     };
     size_t cursor = MACH_HEADER_SIZE;
-    const size_t command_count = 7u;
+    const size_t command_count = 8u;
 
     memset(bytes, 0, ROOT_FILE_SIZE);
     cursor = add_segment(
@@ -141,6 +174,18 @@ static size_t build_root(
     put32(bytes, cursor + 40u, 0u);
     put32(bytes, cursor + 44u, 0u);
     cursor += 48u;
+
+    put32(bytes, cursor, LC_DYLD_CHAINED_FIXUPS);
+    put32(bytes, cursor + 4u, 16u);
+    put32(bytes, cursor + 8u, ROOT_CHAINED_FIXUPS_OFFSET);
+    put32(bytes, cursor + 12u, ROOT_CHAINED_FIXUPS_SIZE);
+    cursor += 16u;
+
+    build_root_chained_fixups(bytes + ROOT_CHAINED_FIXUPS_OFFSET);
+    put64(bytes, 0x1080u,
+          (UINT64_C(2) << 51u) | UINT64_C(0x20));
+    put64(bytes, 0x1088u,
+          (UINT64_C(1) << 63u) | (UINT64_C(3) << 24u));
 
     put32(bytes, 0u, UINT32_C(0xFEEDFACF));
     put32(bytes, 4u, CPU_X86_64);
@@ -340,6 +385,33 @@ static int test_root_bind_missing_export(
            write_provider(provider_path);
 }
 
+static int test_root_chained_bind_missing_export(
+    const char *root_path, const char *provider_path) {
+    static const char missing_symbol[] = "_missing_sym";
+    uint8_t root_bytes[ROOT_FILE_SIZE];
+    xb_macho_runtime_application_result untouched;
+    xb_macho_runtime_application_diagnostic diagnostic;
+    xb_macho_runtime_application_status status;
+
+    memset(&untouched, 0, sizeof(untouched));
+    g_unchanged = untouched;
+    (void)build_root(root_bytes, PROVIDER_NAME, UINT64_C(0x400));
+    memcpy(root_bytes + ROOT_CHAINED_FIXUPS_OFFSET + 72u,
+           missing_symbol, sizeof(missing_symbol));
+    if (!write_bytes(root_path, root_bytes, sizeof(root_bytes)) ||
+        !write_provider(provider_path))
+        return 0;
+
+    status = xb_macho_map_discovered_application(
+        &g_discovery, &untouched, &diagnostic);
+    return status == XB_MACHO_RUNTIME_APPLICATION_ROOT_BIND_FAILED &&
+           diagnostic.status == status &&
+           diagnostic.root_bind_status ==
+               XB_MACHO_ROOT_BIND_SYMBOL_UNRESOLVED &&
+           memcmp(&untouched, &g_unchanged, sizeof(untouched)) == 0 &&
+           write_provider(provider_path);
+}
+
 static int test_application_mapping_and_entry(
     const char *root_path, const char *provider_path) {
     xb_macho_runtime_application_diagnostic diagnostic;
@@ -347,8 +419,13 @@ static int test_application_mapping_and_entry(
     uint8_t *entry_bytes;
     uint64_t entry_offset;
     void *root_bind_slot;
+    void *root_chained_rebase_slot;
+    void *root_chained_bind_slot;
+    void *root_chained_rebase_target;
     void *provider_symbol;
     uint64_t bound_value = 0u;
+    uint64_t chained_rebase_value = 0u;
+    uint64_t chained_bind_value = 0u;
     union {
         uintptr_t address;
         int (__cdecl *function)(void);
@@ -373,6 +450,10 @@ static int test_application_mapping_and_entry(
             NULL ||
         g_application.dylibs.images[0].runtime_image.file_bytes == NULL ||
         g_application.root_image.bind_count != 1u ||
+        g_application.root_image.chained_pointer_count != 2u ||
+        g_application.root_image.chained_bind_count != 1u ||
+        g_application.root_image.chained_rebase_count != 1u ||
+        g_application.root_image.chained_binds_applied == 0 ||
         g_application.dylibs.transaction.images[0].image_handle !=
             &g_application.dylibs.images[0].runtime_image.mapped_image)
         return 0;
@@ -396,13 +477,35 @@ static int test_application_mapping_and_entry(
     memcpy(&bound_value, root_bind_slot, sizeof(bound_value));
     if (bound_value != (uint64_t)(uintptr_t)provider_symbol) return 0;
 
+    root_chained_rebase_slot = xb_macho_vm_address_to_host(
+        &g_application.root_image, ROOT_VM + UINT64_C(0x1080));
+    root_chained_bind_slot = xb_macho_vm_address_to_host(
+        &g_application.root_image, ROOT_VM + UINT64_C(0x1088));
+    root_chained_rebase_target = xb_macho_vm_address_to_host(
+        &g_application.root_image, ROOT_VM + UINT64_C(0x20));
+    if (root_chained_rebase_slot == NULL ||
+        root_chained_bind_slot == NULL ||
+        root_chained_rebase_target == NULL)
+        return 0;
+    memcpy(&chained_rebase_value, root_chained_rebase_slot,
+           sizeof(chained_rebase_value));
+    memcpy(&chained_bind_value, root_chained_bind_slot,
+           sizeof(chained_bind_value));
+    if (chained_rebase_value !=
+            (uint64_t)(uintptr_t)root_chained_rebase_target ||
+        chained_bind_value !=
+            (uint64_t)(uintptr_t)provider_symbol + UINT64_C(3))
+        return 0;
+
     /* Execute only the controlled zero-argument fixture entry after deps BOUND. */
     entry.address = g_application.root_image.entry_address;
     if (entry.function() != 42) return 0;
 
     return xb_macho_release_discovered_application(&g_application) &&
            g_application.root_image.allocation == NULL &&
-           g_application.dylibs.image_count == 0u;
+           g_application.dylibs.image_count == 0u &&
+           g_application.root_file_bytes == NULL &&
+           g_application.root_file_size == 0u;
 }
 
 int main(int argc, char **argv) {
@@ -422,6 +525,9 @@ int main(int argc, char **argv) {
     if (!test_root_metadata_revalidation(root_path, provider_path)) return 1;
     if (!test_root_entry_range_rejected(root_path, provider_path)) return 2;
     if (!test_root_bind_missing_export(root_path, provider_path)) return 4;
+    if (!test_root_chained_bind_missing_export(
+            root_path, provider_path))
+        return 5;
     if (!test_application_mapping_and_entry(root_path, provider_path)) return 3;
 
     puts("XB9_71_ROOT_CLASSIC_IMPORT_BIND_OK");

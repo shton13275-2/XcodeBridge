@@ -30,6 +30,18 @@ xb_macho_root_bind_status xb_macho_bind_root_classic_imports(
     xb_macho_loaded_image *root_image,
     const xb_macho_runtime_dependency_mapping_result *dylibs);
 
+/*
+ * Resolve supported format-6 chained imports for the mapped root executable.
+ * Chained rebases are applied by the root loader while writable; this phase
+ * applies only binds after the dependency transaction is BOUND.
+ */
+xb_macho_root_bind_status xb_macho_bind_root_chained_imports(
+    const xb_macho_runtime_discovery_result *discovery,
+    xb_macho_loaded_image *root_image,
+    const uint8_t *root_file_bytes,
+    size_t root_file_size,
+    const xb_macho_runtime_dependency_mapping_result *dylibs);
+
 const char *xb_macho_root_bind_status_name(
     xb_macho_root_bind_status status);
 

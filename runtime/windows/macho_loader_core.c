@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "macho_bind_stream.h"
+#include "macho_chained_fixups.h"
 
 #define XB_MH_MAGIC_64 0xFEEDFACFu
 #define XB_MH_EXECUTE 2u
@@ -13,6 +14,7 @@
 #define XB_LC_SEGMENT_64 0x19u
 #define XB_LC_MAIN 0x80000028u
 #define XB_LC_DYLD_INFO_ONLY 0x80000022u
+#define XB_LC_DYLD_CHAINED_FIXUPS 0x80000034u
 #define XB_LC_LOAD_DYLIB 0x0000000Cu
 #define XB_LC_LOAD_WEAK_DYLIB 0x80000018u
 #define XB_LC_REEXPORT_DYLIB 0x8000001Fu
@@ -80,6 +82,13 @@ typedef struct xb_dyld_info_command {
     uint32_t export_offset;
     uint32_t export_size;
 } xb_dyld_info_command;
+
+typedef struct xb_linkedit_data_command {
+    uint32_t command;
+    uint32_t command_size;
+    uint32_t data_offset;
+    uint32_t data_size;
+} xb_linkedit_data_command;
 #pragma pack(pop)
 
 typedef struct xb_fixup {
@@ -92,14 +101,18 @@ typedef struct xb_parse_state {
     size_t segment_count;
     xb_entry_point_command entry;
     xb_dyld_info_command dyld;
+    xb_linkedit_data_command chained_fixups;
     int has_entry;
     int has_dyld;
+    int has_chained_fixups;
     size_t dependency_count;
     size_t bind_count;
     xb_bind_intent bind_intents[XB_BIND_MAX_INTENTS];
     uint64_t minimum_vm;
     uint64_t maximum_vm;
     uint64_t entry_vm;
+    uint64_t text_vm_address;
+    xb_chained_fixups_summary chained_summary;
     xb_fixup fixups[XB_MACHO_MAX_FIXUPS];
     size_t fixup_count;
 } xb_parse_state;
@@ -354,6 +367,197 @@ static int xb_parse_classic_binds(
         &state->bind_count) == XB_BIND_OK;
 }
 
+static int xb_ranges_overlap(
+    uint64_t left_offset, uint64_t left_size,
+    uint64_t right_offset, uint64_t right_size) {
+    if (left_size == 0u || right_size == 0u) return 0;
+    return left_offset < right_offset + right_size &&
+           right_offset < left_offset + left_size;
+}
+
+static int xb_validate_chained_fixups(
+    const uint8_t *file_bytes,
+    size_t file_size,
+    xb_parse_state *state) {
+    xb_chained_segment_layout layouts[XB_CHAINED_FIXUPS_MAX_SEGMENTS];
+    const xb_segment_command_64 *linkedit = NULL;
+    size_t linkedit_count = 0u, i;
+    uint64_t relative;
+    xb_chained_fixups_status status;
+
+    if (file_bytes == NULL || state == NULL) return 0;
+    if (!state->has_chained_fixups)
+        return state->chained_fixups.data_offset == 0u &&
+               state->chained_fixups.data_size == 0u;
+    if (state->segment_count == 0u ||
+        state->segment_count > XB_CHAINED_FIXUPS_MAX_SEGMENTS ||
+        state->chained_fixups.data_offset == 0u ||
+        state->chained_fixups.data_size == 0u ||
+        !xb_range(file_size, state->chained_fixups.data_offset,
+                  state->chained_fixups.data_size))
+        return 0;
+
+    memset(layouts, 0, sizeof(layouts));
+    for (i = 0u; i < state->segment_count; ++i) {
+        const xb_segment_command_64 *segment = &state->segments[i];
+        layouts[i].vm_address = segment->vm_address;
+        layouts[i].vm_size = segment->vm_size;
+        layouts[i].file_offset = segment->file_offset;
+        layouts[i].file_size = segment->file_size;
+        if (memcmp(segment->name, "__LINKEDIT", 10u) == 0) {
+            linkedit = segment;
+            ++linkedit_count;
+        }
+    }
+    if (linkedit_count != 1u ||
+        state->chained_fixups.data_offset < linkedit->file_offset)
+        return 0;
+    relative = (uint64_t)state->chained_fixups.data_offset -
+               linkedit->file_offset;
+    if (relative > linkedit->file_size ||
+        state->chained_fixups.data_size > linkedit->file_size - relative)
+        return 0;
+
+    if (state->has_dyld &&
+        (xb_ranges_overlap(
+             state->chained_fixups.data_offset,
+             state->chained_fixups.data_size,
+             state->dyld.rebase_offset, state->dyld.rebase_size) ||
+         xb_ranges_overlap(
+             state->chained_fixups.data_offset,
+             state->chained_fixups.data_size,
+             state->dyld.bind_offset, state->dyld.bind_size) ||
+         xb_ranges_overlap(
+             state->chained_fixups.data_offset,
+             state->chained_fixups.data_size,
+             state->dyld.export_offset, state->dyld.export_size)))
+        return 0;
+
+    status = xb_macho_validate_chained_fixups(
+        file_bytes, file_size,
+        state->chained_fixups.data_offset,
+        state->chained_fixups.data_size,
+        layouts, state->segment_count,
+        state->text_vm_address, state->dependency_count,
+        &state->chained_summary);
+    return status == XB_CHAINED_FIXUPS_OK &&
+           state->chained_summary.segment_count == state->segment_count &&
+           (uint64_t)state->chained_summary.bind_count +
+               state->chained_summary.rebase_count ==
+               state->chained_summary.pointer_count;
+}
+
+typedef struct xb_chained_root_rebase_write {
+    uint8_t *destination;
+    uint64_t value;
+} xb_chained_root_rebase_write;
+
+static int xb_apply_chained_root_rebases(
+    const uint8_t *file_bytes,
+    size_t file_size,
+    const xb_parse_state *state,
+    uint8_t *mapping) {
+    xb_chained_segment_layout layouts[XB_CHAINED_FIXUPS_MAX_SEGMENTS];
+    xb_chained_fixup_intent *intents = NULL;
+    xb_chained_root_rebase_write *writes = NULL;
+    size_t intent_count = 0u, write_count = 0u, i;
+    size_t intent_bytes, write_bytes;
+    int result = 0;
+    xb_chained_fixups_summary summary;
+
+    if (file_bytes == NULL || state == NULL || mapping == NULL) return 0;
+    if (!state->has_chained_fixups ||
+        state->chained_summary.rebase_count == 0u)
+        return 1;
+    if (state->chained_summary.pointer_count == 0u ||
+        (size_t)state->chained_summary.pointer_count >
+            SIZE_MAX / sizeof(*intents) ||
+        (size_t)state->chained_summary.rebase_count >
+            SIZE_MAX / sizeof(*writes))
+        return 0;
+    intent_bytes =
+        (size_t)state->chained_summary.pointer_count * sizeof(*intents);
+    write_bytes =
+        (size_t)state->chained_summary.rebase_count * sizeof(*writes);
+    intents = (xb_chained_fixup_intent *)HeapAlloc(
+        GetProcessHeap(), HEAP_ZERO_MEMORY, intent_bytes);
+    writes = (xb_chained_root_rebase_write *)HeapAlloc(
+        GetProcessHeap(), HEAP_ZERO_MEMORY, write_bytes);
+    if (intents == NULL || writes == NULL) goto cleanup;
+
+    memset(layouts, 0, sizeof(layouts));
+    for (i = 0u; i < state->segment_count; ++i) {
+        layouts[i].vm_address = state->segments[i].vm_address;
+        layouts[i].vm_size = state->segments[i].vm_size;
+        layouts[i].file_offset = state->segments[i].file_offset;
+        layouts[i].file_size = state->segments[i].file_size;
+    }
+    if (xb_macho_collect_chained_fixups(
+            file_bytes, file_size,
+            state->chained_fixups.data_offset,
+            state->chained_fixups.data_size,
+            layouts, state->segment_count,
+            state->text_vm_address, state->dependency_count,
+            intents, state->chained_summary.pointer_count,
+            &intent_count, &summary) != XB_CHAINED_FIXUPS_OK ||
+        intent_count != state->chained_summary.pointer_count ||
+        summary.pointer_count != state->chained_summary.pointer_count ||
+        summary.bind_count != state->chained_summary.bind_count ||
+        summary.rebase_count != state->chained_summary.rebase_count)
+        goto cleanup;
+
+    for (i = 0u; i < intent_count; ++i) {
+        const xb_chained_fixup_intent *intent = &intents[i];
+        const xb_segment_command_64 *segment;
+        uint64_t destination_vm, target_vm, destination_offset, target_offset;
+        if (intent->kind == (uint8_t)XB_CHAINED_FIXUP_BIND) continue;
+        if (intent->kind != (uint8_t)XB_CHAINED_FIXUP_REBASE ||
+            (size_t)intent->segment_index >= state->segment_count ||
+            write_count >= state->chained_summary.rebase_count)
+            goto cleanup;
+        segment = &state->segments[intent->segment_index];
+        if (intent->segment_offset > segment->vm_size ||
+            sizeof(uint64_t) > segment->vm_size - intent->segment_offset ||
+            intent->segment_offset > segment->file_size ||
+            sizeof(uint64_t) > segment->file_size - intent->segment_offset ||
+            segment->vm_address > UINT64_MAX - intent->segment_offset ||
+            state->text_vm_address > UINT64_MAX - intent->target_offset)
+            goto cleanup;
+        destination_vm = segment->vm_address + intent->segment_offset;
+        target_vm = state->text_vm_address + intent->target_offset;
+        if (!xb_find_vm_segment(
+                state, destination_vm, sizeof(uint64_t), NULL) ||
+            !xb_find_vm_segment(state, target_vm, 1u, NULL) ||
+            destination_vm < state->minimum_vm ||
+            target_vm < state->minimum_vm)
+            goto cleanup;
+        destination_offset = destination_vm - state->minimum_vm;
+        target_offset = target_vm - state->minimum_vm;
+        if (destination_offset > (uint64_t)SIZE_MAX ||
+            target_offset > (uint64_t)SIZE_MAX ||
+            destination_offset > state->maximum_vm - state->minimum_vm ||
+            sizeof(uint64_t) >
+                state->maximum_vm - state->minimum_vm - destination_offset ||
+            target_offset >= state->maximum_vm - state->minimum_vm)
+            goto cleanup;
+        writes[write_count].destination =
+            mapping + (size_t)destination_offset;
+        writes[write_count].value =
+            (uint64_t)(uintptr_t)(mapping + (size_t)target_offset);
+        ++write_count;
+    }
+    if (write_count != state->chained_summary.rebase_count) goto cleanup;
+    for (i = 0u; i < write_count; ++i)
+        memcpy(writes[i].destination, &writes[i].value,
+               sizeof(writes[i].value));
+    result = 1;
+
+cleanup:
+    if (writes != NULL) HeapFree(GetProcessHeap(), 0, writes);
+    if (intents != NULL) HeapFree(GetProcessHeap(), 0, intents);
+    return result;
+}
+
 static int xb_parse_image(const uint8_t *bytes, size_t size,
                           xb_parse_state *state) {
     xb_mach_header_64 header;
@@ -412,6 +616,7 @@ static int xb_parse_image(const uint8_t *bytes, size_t size,
                 if (saw_text || (segment.initial_protection & 4) == 0)
                     return 0;
                 saw_text = 1;
+                state->text_vm_address = segment.vm_address;
             }
             state->segments[state->segment_count++] = segment;
         } else if (command.command == XB_LC_MAIN) {
@@ -425,6 +630,18 @@ static int xb_parse_image(const uint8_t *bytes, size_t size,
                 command.command_size != sizeof(state->dyld)) return 0;
             memcpy(&state->dyld, bytes + cursor, sizeof(state->dyld));
             state->has_dyld = 1;
+        } else if (command.command == XB_LC_DYLD_CHAINED_FIXUPS) {
+            if (state->has_chained_fixups ||
+                command.command_size != sizeof(state->chained_fixups))
+                return 0;
+            memcpy(&state->chained_fixups, bytes + cursor,
+                   sizeof(state->chained_fixups));
+            if (state->chained_fixups.data_offset == 0u ||
+                state->chained_fixups.data_size == 0u ||
+                !xb_range(size, state->chained_fixups.data_offset,
+                          state->chained_fixups.data_size))
+                return 0;
+            state->has_chained_fixups = 1;
         } else if (xb_is_dylib_load_command(command.command)) {
             if (!xb_validate_load_command_string(
                     bytes, cursor, command.command_size, 8u, 24u) ||
@@ -478,7 +695,8 @@ static int xb_parse_image(const uint8_t *bytes, size_t size,
     }
 
     if (!xb_parse_rebases(bytes, size, state) ||
-        !xb_parse_classic_binds(bytes, size, state))
+        !xb_parse_classic_binds(bytes, size, state) ||
+        !xb_validate_chained_fixups(bytes, size, state))
         return 0;
     return 1;
 }
@@ -526,6 +744,19 @@ xb_macho_status xb_macho_load_image(const uint8_t *file_bytes,
     out_image->fixup_count = state.fixup_count;
     out_image->dependency_count = state.dependency_count;
     out_image->bind_count = state.bind_count;
+    if (state.has_chained_fixups) {
+        out_image->chained_fixups_offset =
+            state.chained_fixups.data_offset;
+        out_image->chained_fixups_size =
+            state.chained_fixups.data_size;
+        out_image->chained_pointer_count =
+            state.chained_summary.pointer_count;
+        out_image->chained_bind_count =
+            state.chained_summary.bind_count;
+        out_image->chained_rebase_count =
+            state.chained_summary.rebase_count;
+        out_image->chained_text_vm_address = state.text_vm_address;
+    }
     memcpy(out_image->bind_intents, state.bind_intents,
            state.bind_count * sizeof(state.bind_intents[0]));
     for (i = 0u; i < state.segment_count; ++i) {
@@ -552,6 +783,13 @@ xb_macho_status xb_macho_load_image(const uint8_t *file_bytes,
             (uintptr_t)(fixup->target_vm_address - state.minimum_vm);
         size_t destination = (size_t)(fixup->vm_address - state.minimum_vm);
         memcpy(mapping + destination, &relocated, sizeof(relocated));
+    }
+
+    if (!xb_apply_chained_root_rebases(
+            file_bytes, file_size, &state, mapping)) {
+        if (!xb_macho_release_image(out_image))
+            return XB_MACHO_PROTECTION_FAILED;
+        return XB_MACHO_UNSUPPORTED_IMAGE;
     }
 
     if (!VirtualProtect(mapping, span, PAGE_NOACCESS, &old_protection)) {

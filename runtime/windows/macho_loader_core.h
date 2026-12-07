@@ -54,6 +54,13 @@ typedef struct xb_macho_loaded_image {
     size_t fixup_count;
     size_t dependency_count;
     size_t bind_count;
+    uint32_t chained_fixups_offset;
+    uint32_t chained_fixups_size;
+    uint32_t chained_pointer_count;
+    uint32_t chained_bind_count;
+    uint32_t chained_rebase_count;
+    uint64_t chained_text_vm_address;
+    int chained_binds_applied;
     int allocation_attempted;
     xb_macho_loaded_segment segments[XB_MACHO_MAX_SEGMENTS];
     xb_bind_intent bind_intents[XB_BIND_MAX_INTENTS];
@@ -62,17 +69,19 @@ typedef struct xb_macho_loaded_image {
 /*
  * Parse, validate, map, rebase, and protect a bounded synthetic Mach-O image.
  * Supported commands: LC_SEGMENT_64, LC_MAIN, bounded dylib load commands,
- * LC_RPATH, and optional LC_DYLD_INFO_ONLY. Dylib load commands and LC_RPATH
- * are structurally validated and retained as dependency metadata for the
- * application layer. Supported fixups: classic REBASE_TYPE_POINTER with
- * bounded SET_TYPE, SET_SEGMENT_AND_OFFSET_ULEB, DO_REBASE_IMM_TIMES,
- * DO_REBASE_ULEB_TIMES, DONE, and regular pointer-bind opcodes. Positive bind
- * ordinals are retained as intents and resolved by the application layer.
- * Weak/lazy binds, special ordinals, root chained fixups, and initializers
- * remain unsupported.
+ * LC_RPATH, optional LC_DYLD_INFO_ONLY, and LC_DYLD_CHAINED_FIXUPS. Dylib
+ * load commands and LC_RPATH are retained as dependency metadata. Supported
+ * fixups include classic pointer rebases and regular pointer binds, plus the
+ * bounded x86_64 DYLD_CHAINED_PTR_64_OFFSET (format 6) subset. Root chained
+ * rebases are applied by the loader; chained import binds are retained for
+ * the application layer. Weak/lazy binds, special ordinals, unsupported
+ * chained pointer formats, and initializers remain unsupported.
  *
- * The function validates the complete image and every fixup before allocating
- * guest memory. On failure, out_image is zeroed and status explains the stage.
+ * The function validates the complete image, classic fixups, and the
+ * supported format-6 chained-fixup payload before allocating guest memory.
+ * Same-image chained rebases are applied while the mapping is writable;
+ * chained import binds are retained for the application layer. On failure,
+ * out_image is zeroed unless cleanup itself fails.
  */
 xb_macho_status xb_macho_load_image(
     const uint8_t *file_bytes,
