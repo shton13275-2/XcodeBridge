@@ -83,12 +83,17 @@ def _select_dependency_slices(
     selected: dict[str, ThinImage] = {}
     reports: list[dict[str, Any]] = []
 
+    referenced_install_names = set(image.dylibs)
     for install_name, record in dependency_records.items():
         report: dict[str, Any] = {
             "install_name": install_name,
             "path": record["path"],
             "status": record["status"],
         }
+        if install_name not in referenced_install_names:
+            report["status"] = "dependency_install_name_not_referenced"
+            reports.append(report)
+            continue
         parsed = record.get("parsed")
         if not isinstance(parsed, MachOFile):
             if record.get("error") is not None:
