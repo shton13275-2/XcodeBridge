@@ -41,6 +41,16 @@ typedef struct xb_macho_classic_binding_context {
  * dependency-mapping transaction. An image with no regular bind stream may
  * be accepted without a context; an image with binds may not.
  */
+/*
+ * Resolve a regular symbol in an already mapped image.
+ * Returns 1 for a usable address, 0 when absent, and -1 when malformed or
+ * ambiguous. Shared by classic and chained import binding.
+ */
+int xb_macho_find_runtime_export(
+    const xb_macho_dylib_runtime_image *runtime_image,
+    const char *requested_name,
+    uint64_t *out_address);
+
 int xb_macho_bind_classic_runtime_image(
     void *operation_context,
     uint32_t image_index,
