@@ -502,6 +502,25 @@ static int test_missing_export_rolls_back(
         memcmp(&untouched, &g_unchanged, sizeof(untouched)) == 0;
 }
 
+static int test_mapper_rejects_bad_rebase_target(
+    const char *widget_path,
+    const char *core_path) {
+    xb_macho_runtime_dependency_mapping_result untouched;
+    xb_macho_runtime_dependency_mapping_diagnostic diagnostic;
+    xb_macho_runtime_dependency_mapping_status status;
+
+    memset(&untouched, 0, sizeof(untouched));
+    g_unchanged = untouched;
+    if (!write_widget_with_bad_rebase_target(widget_path) ||
+        !write_core(core_path))
+        return 0;
+    status = xb_macho_map_discovered_dylib_images(
+        &g_discovery, &untouched, &diagnostic);
+    return status ==
+            XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_MAPPER_REJECTED &&
+        diagnostic.mapper_status == XB_MACHO_DYLIB_MAP_MALFORMED &&
+        memcmp(&untouched, &g_unchanged, sizeof(untouched)) == 0;
+}
 static int test_mapper_rejects_unhandled_fixups(
     const char *widget_path,
     const char *core_path) {
@@ -586,14 +605,15 @@ int main(int argc, char **argv) {
     if (!build_discovery(root_path, widget_path, core_path, argv[1]))
         return 12;
     if (!test_mapping_success()) return 1;
-    if (!test_stale_dependency_metadata(widget_path, core_path)) return 2;
-    if (!test_mapper_rejects_unhandled_fixups(widget_path, core_path)) return 3;
-    if (!test_missing_export_rolls_back(widget_path, core_path)) return 4;
+    if (!test_mapper_rejects_bad_rebase_target(widget_path, core_path)) return 2;
+    if (!test_stale_dependency_metadata(widget_path, core_path)) return 3;
+    if (!test_mapper_rejects_unhandled_fixups(widget_path, core_path)) return 4;
+    if (!test_missing_export_rolls_back(widget_path, core_path)) return 5;
     if (!test_export_trie_binding(root_path, widget_path, core_path,
-                                  argv[1], 0)) return 5;
+                                  argv[1], 0)) return 6;
     if (!test_export_trie_binding(root_path, widget_path, core_path,
-                                  argv[1], 1)) return 6;
+                                  argv[1], 1)) return 7;
 
-    puts("XB9_65_EXPORT_TRIE_BINDING_OK");
+    puts("XB9_66_CLASSIC_REBASE_BINDING_OK");
     return 0;
 }
