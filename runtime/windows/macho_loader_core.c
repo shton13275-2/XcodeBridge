@@ -11,6 +11,12 @@
 #define XB_LC_SEGMENT_64 0x19u
 #define XB_LC_MAIN 0x80000028u
 #define XB_LC_DYLD_INFO_ONLY 0x80000022u
+#define XB_LC_LOAD_DYLIB 0x0000000Cu
+#define XB_LC_LOAD_WEAK_DYLIB 0x80000018u
+#define XB_LC_REEXPORT_DYLIB 0x8000001Fu
+#define XB_LC_LAZY_LOAD_DYLIB 0x00000020u
+#define XB_LC_LOAD_UPWARD_DYLIB 0x80000023u
+#define XB_LC_RPATH 0x8000001Cu
 #define XB_REBASE_DONE 0x00u
 #define XB_REBASE_SET_TYPE 0x10u
 #define XB_REBASE_SET_SEGMENT_OFFSET 0x20u
@@ -260,6 +266,38 @@ static int xb_parse_rebases(const uint8_t *file_bytes, size_t file_size,
     return done;
 }
 
+static int xb_validate_load_command_string(
+    const uint8_t *bytes,
+    size_t command_offset,
+    uint32_t command_size,
+    uint32_t field_offset,
+    uint32_t minimum_string_offset) {
+    uint32_t string_offset;
+    uint32_t i;
+
+    if (bytes == NULL || command_size < minimum_string_offset ||
+        command_size < field_offset + sizeof(string_offset))
+        return 0;
+    memcpy(&string_offset, bytes + command_offset + field_offset,
+           sizeof(string_offset));
+    if (string_offset < minimum_string_offset ||
+        string_offset >= command_size)
+        return 0;
+    for (i = string_offset; i < command_size; ++i) {
+        if (bytes[command_offset + i] == 0u)
+            return i != string_offset;
+    }
+    return 0;
+}
+
+static int xb_is_dylib_load_command(uint32_t command) {
+    return command == XB_LC_LOAD_DYLIB ||
+           command == XB_LC_LOAD_WEAK_DYLIB ||
+           command == XB_LC_REEXPORT_DYLIB ||
+           command == XB_LC_LAZY_LOAD_DYLIB ||
+           command == XB_LC_LOAD_UPWARD_DYLIB;
+}
+
 static int xb_parse_image(const uint8_t *bytes, size_t size,
                           xb_parse_state *state) {
     xb_mach_header_64 header;
@@ -331,6 +369,14 @@ static int xb_parse_image(const uint8_t *bytes, size_t size,
                 command.command_size != sizeof(state->dyld)) return 0;
             memcpy(&state->dyld, bytes + cursor, sizeof(state->dyld));
             state->has_dyld = 1;
+        } else if (xb_is_dylib_load_command(command.command)) {
+            if (!xb_validate_load_command_string(
+                    bytes, cursor, command.command_size, 8u, 24u))
+                return 0;
+        } else if (command.command == XB_LC_RPATH) {
+            if (!xb_validate_load_command_string(
+                    bytes, cursor, command.command_size, 8u, 12u))
+                return 0;
         } else {
             return 0;
         }
@@ -461,11 +507,17 @@ xb_macho_status xb_macho_load_image(const uint8_t *file_bytes,
     return XB_MACHO_OK;
 }
 
-void xb_macho_unload_image(xb_macho_loaded_image *image) {
-    if (image == NULL) return;
-    if (image->allocation != NULL)
-        VirtualFree(image->allocation, 0, MEM_RELEASE);
+int xb_macho_release_image(xb_macho_loaded_image *image) {
+    if (image == NULL) return 0;
+    if (image->allocation != NULL &&
+        !VirtualFree(image->allocation, 0, MEM_RELEASE))
+        return 0;
     memset(image, 0, sizeof(*image));
+    return 1;
+}
+
+void xb_macho_unload_image(xb_macho_loaded_image *image) {
+    (void)xb_macho_release_image(image);
 }
 
 void *xb_macho_vm_address_to_host(const xb_macho_loaded_image *image,

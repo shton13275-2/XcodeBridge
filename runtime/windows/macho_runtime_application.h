@@ -1,0 +1,75 @@
+#ifndef XCODEBRIDGE_MACHO_RUNTIME_APPLICATION_H
+#define XCODEBRIDGE_MACHO_RUNTIME_APPLICATION_H
+
+#include "macho_loader_core.h"
+#include "macho_runtime_dependency_mapping.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum xb_macho_runtime_application_status {
+    XB_MACHO_RUNTIME_APPLICATION_OK = 0,
+    XB_MACHO_RUNTIME_APPLICATION_INVALID_ARGUMENT,
+    XB_MACHO_RUNTIME_APPLICATION_MALFORMED_DISCOVERY,
+    XB_MACHO_RUNTIME_APPLICATION_UNSUPPORTED_ARCHITECTURE,
+    XB_MACHO_RUNTIME_APPLICATION_ROOT_FILE_READ_FAILED,
+    XB_MACHO_RUNTIME_APPLICATION_ROOT_METADATA_MISMATCH,
+    XB_MACHO_RUNTIME_APPLICATION_ROOT_MAPPER_REJECTED,
+    XB_MACHO_RUNTIME_APPLICATION_DEPENDENCY_MAPPING_FAILED,
+    XB_MACHO_RUNTIME_APPLICATION_CLEANUP_PENDING
+} xb_macho_runtime_application_status;
+
+/*
+ * Owns the root MH_EXECUTE mapping and every successfully mapped dependency
+ * dylib. The root is mapped by the bounded MH_EXECUTE loader; non-root images
+ * are mapped/bound through the existing dependency transaction.
+ */
+typedef struct xb_macho_runtime_application_result {
+    xb_macho_loaded_image root_image;
+    xb_macho_runtime_dependency_mapping_result dylibs;
+} xb_macho_runtime_application_result;
+
+typedef struct xb_macho_runtime_application_diagnostic {
+    xb_macho_runtime_application_status status;
+    xb_macho_file_reader_status file_reader_status;
+    xb_dylib_metadata_status metadata_status;
+    xb_macho_status root_loader_status;
+    xb_macho_runtime_dependency_mapping_status dependency_mapping_status;
+} xb_macho_runtime_application_diagnostic;
+
+/*
+ * Map one discovered root executable and its dependency closure.
+ *
+ * The root is validated against the immutable discovery snapshot, then mapped
+ * using the bounded x86_64 MH_EXECUTE loader. Only after the root mapping is
+ * valid are all discovered non-root dylibs mapped and bound transactionally.
+ * The root's LC_MAIN entry is exposed through root_image.entry_address but is
+ * NOT invoked here; callers decide whether to enter a controlled fixture.
+ *
+ * Supported root images must have no bind imports or chained fixups. Optional
+ * LC_DYLD_INFO_ONLY data may contain only the bounded classic pointer-rebase
+ * subset already supported by macho_loader_core. Dylib load commands and
+ * LC_RPATH are validated and compared with the discovery snapshot.
+ *
+ * The output must be zero-initialized or previously released. On an error
+ * with no retained mappings it remains unchanged. Cleanup-pending results
+ * retain every mapping whose release must be retried.
+ */
+xb_macho_runtime_application_status xb_macho_map_discovered_application(
+    const xb_macho_runtime_discovery_result *discovery,
+    xb_macho_runtime_application_result *out_result,
+    xb_macho_runtime_application_diagnostic *diagnostic);
+
+/* Release the root mapping and all retained dependency mappings. */
+int xb_macho_release_discovered_application(
+    xb_macho_runtime_application_result *result);
+
+const char *xb_macho_runtime_application_status_name(
+    xb_macho_runtime_application_status status);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
