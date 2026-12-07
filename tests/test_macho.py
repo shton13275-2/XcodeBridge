@@ -323,5 +323,73 @@ class MachOParserTests(unittest.TestCase):
         self.assertFalse(segment["pointer_format_supported"])
 
 
+
+    def _chained_imports_command(self, imports_format=1, symbols_format=0, bad_name_offset=False):
+        entry_sizes = {1: 4, 2: 8, 3: 16}
+        entry_size = entry_sizes[imports_format]
+        name_offset = 0xFFFFFFFF if bad_name_offset else 1
+        if imports_format == 1:
+            packed = (name_offset << 9) | (1 << 8) | 0xFF
+            entry = struct.pack("<I", packed)
+        elif imports_format == 2:
+            packed = (name_offset << 9) | (1 << 8) | 0xFE
+            entry = struct.pack("<Ii", packed, -7)
+        else:
+            packed = (name_offset << 32) | (0x1234 << 17) | (1 << 16) | 0xFFFF
+            entry = struct.pack("<Qq", packed, -9)
+        starts_offset = 28
+        imports_offset = 32
+        symbols_offset = imports_offset + entry_size
+        symbol_pool = b"\0_example_import\0"
+        payload = bytearray(struct.pack("<7I", 0, starts_offset, imports_offset, symbols_offset, 1, imports_format, symbols_format))
+        payload += struct.pack("<I", 0)
+        payload += entry
+        payload += symbol_pool
+        command = struct.pack("<IIII", 0x80000034, 16, 80, len(payload))
+        return thin64(command, 1) + bytes(80 - 48) + payload
+
+    def test_chained_import_format_1_decodes_signed_ordinal_and_name(self):
+        parsed = parse_macho(self._chained_imports_command())
+        details = parsed.slices[0].image.commands[0].details["chained_fixups"]
+        item = details["imports"][0]
+        self.assertEqual(item["library_ordinal"], -1)
+        self.assertTrue(item["weak_import"])
+        self.assertEqual(item["symbol_name"], "_example_import")
+        self.assertEqual(item["addend"], 0)
+
+    def test_chained_import_format_2_decodes_addend(self):
+        parsed = parse_macho(self._chained_imports_command(imports_format=2))
+        item = parsed.slices[0].image.commands[0].details["chained_fixups"]["imports"][0]
+        self.assertEqual(item["library_ordinal"], -2)
+        self.assertEqual(item["addend"], -7)
+
+    def test_chained_import_format_3_decodes_64_bit_fields(self):
+        parsed = parse_macho(self._chained_imports_command(imports_format=3))
+        item = parsed.slices[0].image.commands[0].details["chained_fixups"]["imports"][0]
+        self.assertEqual(item["library_ordinal"], -1)
+        self.assertTrue(item["weak_import"])
+        self.assertEqual(item["reserved"], 0x1234)
+        self.assertEqual(item["symbol_name"], "_example_import")
+        self.assertEqual(item["addend"], -9)
+
+    def test_chained_import_rejects_name_offset_outside_symbols_pool(self):
+        with self.assertRaises(MachOParseError):
+            parse_macho(self._chained_imports_command(bad_name_offset=True))
+
+    def test_chained_import_marks_compressed_symbol_pool_unsupported(self):
+        parsed = parse_macho(self._chained_imports_command(symbols_format=1))
+        details = parsed.slices[0].image.commands[0].details["chained_fixups"]
+        self.assertFalse(details["symbols_supported"])
+        self.assertIsNone(details["imports"][0]["symbol_name"])
+
+    def test_chained_import_table_may_not_overlap_symbols_pool(self):
+        # An import record cannot consume bytes that are declared as the symbol pool.
+        command = struct.pack("<IIII", 0x80000034, 16, 48, 33)
+        payload = struct.pack("<7I", 0, 28, 28, 32, 1, 1, 0) + bytes(5)
+        with self.assertRaises(MachOParseError):
+            parse_macho(thin64(command, 1) + payload)
+
+
+
 if __name__ == "__main__":
     unittest.main()
