@@ -1,0 +1,51 @@
+#ifndef XCODEBRIDGE_MACHO_DYLIB_METADATA_H
+#define XCODEBRIDGE_MACHO_DYLIB_METADATA_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define XB_DYLIB_METADATA_MAX_DEPENDENCIES 32u
+#define XB_DYLIB_METADATA_NAME_CAPACITY 256u
+
+typedef enum xb_dylib_metadata_status {
+    XB_DYLIB_METADATA_OK = 0,
+    XB_DYLIB_METADATA_INVALID_ARGUMENT,
+    XB_DYLIB_METADATA_MALFORMED,
+    XB_DYLIB_METADATA_CAPACITY_EXCEEDED
+} xb_dylib_metadata_status;
+
+typedef struct xb_dylib_dependency {
+    char install_name[XB_DYLIB_METADATA_NAME_CAPACITY];
+    uint32_t timestamp;
+    uint32_t current_version;
+    uint32_t compatibility_version;
+    uint32_t command;
+} xb_dylib_dependency;
+
+/*
+ * Metadata-only inspection of a 64-bit x86_64 Mach-O load-command table.
+ * Recognizes LC_LOAD_DYLIB and LC_ID_DYLIB, validates bounded strings and
+ * command extents, and copies dependency metadata to caller-owned storage.
+ * It never opens paths, loads images, resolves symbols, or executes code.
+ *
+ * On any error, *dependency_count is zero and no partial result is promised.
+ * Unknown commands are skipped after their generic command extent is checked.
+ */
+xb_dylib_metadata_status xb_macho_inspect_dylib_metadata(
+    const uint8_t *file_bytes,
+    size_t file_size,
+    xb_dylib_dependency *dependencies,
+    size_t dependency_capacity,
+    size_t *dependency_count);
+
+const char *xb_dylib_metadata_status_name(xb_dylib_metadata_status status);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
