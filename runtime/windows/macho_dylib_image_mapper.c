@@ -251,8 +251,17 @@ static int xb_parse_dylib(const uint8_t *bytes, size_t size,
                                        state->install_name))
                 return 0;
             state->has_install_name = 1;
+        } else if (xb_is_dependency_command(command.command)) {
+            xb_dylib_command dependency;
+            char dependency_name[XB_MACHO_DYLIB_NAME_CAPACITY];
+            if (command.command_size < sizeof(dependency)) return 0;
+            memcpy(&dependency, bytes + cursor, sizeof(dependency));
+            if (!xb_parse_install_name(bytes, cursor, &dependency, size,
+                                       dependency_name)) return 0;
+        } else if (command.command == XB_LC_RPATH) {
+            if (!xb_parse_rpath(bytes, cursor, &command, size)) return 0;
         } else {
-            /* Dependencies and all dyld fixup/initializer commands are unsupported. */
+            /* Binding, rebase, chained-fixup, initializer and unknown commands remain unsupported. */
             return 0;
         }
         cursor += command.command_size;
