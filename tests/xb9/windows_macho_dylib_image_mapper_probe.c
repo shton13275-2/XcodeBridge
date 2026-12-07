@@ -233,6 +233,12 @@ int main(void) {
         !xb_macho_unmap_dylib_image(&image))
         return 5;
 
+    status = xb_macho_map_dylib_image(bytes, size, &image);
+    if (status != XB_MACHO_DYLIB_MAP_OK || image.allocation == NULL)
+        return 16;
+    if (!xb_macho_unmap_dylib_image(&image))
+        return 17;
+
     if (!expect_validation_rejected(FIXTURE_WRONG_FILETYPE,
                                      XB_MACHO_DYLIB_MAP_UNSUPPORTED_IMAGE) ||
         !expect_validation_rejected(FIXTURE_WRONG_CPU,
