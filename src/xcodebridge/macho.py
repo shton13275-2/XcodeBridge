@@ -388,7 +388,7 @@ def _read_chained_ptr_64_page_starts(
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Read each 64-bit chain start and follow only bounded next links."""
     pointer_format = starts_info["pointer_format"]
-    if pointer_format not in {1, 2, 6, 9}:
+    if pointer_format not in {1, 2, 6, 9, 12}:
         return [], []
     if not any(starts_info["page_start_chains"]):
         return [], []
@@ -410,7 +410,7 @@ def _read_chained_ptr_64_page_starts(
         for start_offset in page_starts:
             current_offset = start_offset
             chain_words: list[dict[str, Any]] = []
-            for _ in range(page_size // 4):
+            for _ in range(page_size // next_stride):
                 if current_offset < 0 or current_offset + 8 > page_size:
                     raise MachOParseError(
                         f"chained-fixups page {page_index} chain link does not fit an 8-byte pointer in its page"
@@ -812,7 +812,7 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
         if not chained:
             continue
         for starts_info in chained["segments"]:
-            if not starts_info.get("present") or starts_info.get("pointer_format") not in {1, 2, 6, 9}:
+            if not starts_info.get("present") or starts_info.get("pointer_format") not in {1, 2, 6, 9, 12}:
                 continue
             first_words, decoded_chains = _read_chained_ptr_64_page_starts(
                 data, segments, starts_info, endian
