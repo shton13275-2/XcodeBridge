@@ -100,7 +100,7 @@ jobs:
           $armNested = Join-Path $armBundle "Contents/Developer/Toolchains/Test.xctoolchain/usr/bin"
           New-Item -ItemType Directory -Force -Path $armNested | Out-Null
           Copy-Item (Join-Path $out "arm64.macho") (Join-Path $armNested "clang-arm64")
-          Copy-Item (Join-Path $out "universal.macho") (Join-Path $armBundle "Contents/MacOS-Xcode")
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE "xb9-arm64-universal.macho") (Join-Path $armBundle "Contents/MacOS-Xcode")
           $armReportPath = Join-Path $out "arm64-bundle-inventory.json"
           & "$out/macho_bundle_scan.exe" --arch arm64 "$armBundle" | Set-Content -Encoding utf8 $armReportPath
           if ($LASTEXITCODE -ne 0) { throw "ARM64 bundle scan failed: $LASTEXITCODE" }
