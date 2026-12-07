@@ -1,0 +1,43 @@
+name: XB9-73 Windows Objective-C message dispatch ABI
+
+on:
+  pull_request:
+    paths:
+      - "tests/xb9/objc_message_dispatch_abi.m"
+      - "tests/xb9/verify_objc_message_dispatch_codegen.py"
+      - "docs/architecture/xb9-73-objective-c-message-dispatch-abi.md"
+      - ".github/workflows/xb9-windows-objc-message-dispatch-abi.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-objc-dispatch-abi:
+    name: Compare Darwin and Windows x86_64 Objective-C dispatch codegen
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile and verify three dispatch variants
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/windows-objc-dispatch-abi"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $clang = (Get-Command clang.exe -ErrorAction Stop).Source
+          & $clang --version
+          python tests/xb9/verify_objc_message_dispatch_codegen.py --clang $clang --source tests/xb9/objc_message_dispatch_abi.m --output-dir $out
+          if ($LASTEXITCODE -ne 0) { throw "Objective-C dispatch ABI code-generation probe failed: $LASTEXITCODE" }
+          if (-not (Select-String -Path (Join-Path $out "objc-message-dispatch-abi-report.json") -SimpleMatch "objc_msgSendSuper2" -Quiet)) { throw "Apple super-send evidence missing from report" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb9-objective-c-message-dispatch-abi
+          path: build/xb9/windows-objc-dispatch-abi
+          if-no-files-found: warn
+          retention-days: 14
