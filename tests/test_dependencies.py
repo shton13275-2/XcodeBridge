@@ -6,7 +6,7 @@ from pathlib import Path
 from xcodebridge.dependencies import analyze_files
 
 
-def dylib_image(install_name=None, dependencies=(), cpu_type=0x01000007, cpu_subtype=3):
+def dylib_image(install_name=None, dependencies=(), rpaths=(), cpu_type=0x01000007, cpu_subtype=3):
     commands = []
     for command_id, value in [(0xD, install_name)] + [(0xC, item) for item in dependencies]:
         if value is None:
@@ -18,6 +18,14 @@ def dylib_image(install_name=None, dependencies=(), cpu_type=0x01000007, cpu_sub
             struct.pack("<IIIIII", command_id, command_size, 24, 0, 0, 0)
             + encoded
             + padding
+        )
+    for value in rpaths:
+        encoded = value.encode("utf-8") + b"\0"
+        command_size = (12 + len(encoded) + 3) & ~3
+        commands.append(
+            struct.pack("<III", 0x8000001C, command_size, 12)
+            + encoded
+            + b"\0" * (command_size - 12 - len(encoded))
         )
     command_bytes = b"".join(commands)
     header = struct.pack(
@@ -57,6 +65,40 @@ class StaticDependencyAnalysisTests(unittest.TestCase):
         self.assertEqual(report["dependencies"][0]["resolution"], "resolved_exact")
         self.assertEqual(report["dependencies"][0]["target"], report["images"][1]["id"])
 
+    def test_loader_path_dependency_resolves_against_supplied_image_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "Bundle"
+            app = root / "Contents" / "MacOS" / "App"
+            library = root / "Contents" / "Frameworks" / "libA.dylib"
+            app.parent.mkdir(parents=True)
+            library.parent.mkdir(parents=True)
+            app.write_bytes(dylib_image(dependencies=["@loader_path/../Frameworks/libA.dylib"]))
+            library.write_bytes(dylib_image(install_name="/private/lib/libA.dylib"))
+            report = analyze_files([app, library])
+        edge = report["dependencies"][0]
+        self.assertEqual(edge["resolution"], "resolved_loader_path")
+        self.assertEqual(edge["target"], report["images"][1]["id"])
+
+    def test_rpath_loader_relative_expansion_resolves_in_declared_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "Bundle"
+            app = root / "Contents" / "MacOS" / "App"
+            library = root / "Contents" / "Frameworks" / "libB.dylib"
+            app.parent.mkdir(parents=True)
+            library.parent.mkdir(parents=True)
+            app.write_bytes(dylib_image(dependencies=["@rpath/libB.dylib"], rpaths=["@loader_path/../Frameworks"]))
+            library.write_bytes(dylib_image(install_name="/private/lib/libB.dylib"))
+            report = analyze_files([app, library])
+        edge = report["dependencies"][0]
+        self.assertEqual(edge["resolution"], "resolved_rpath")
+        self.assertEqual(edge["target"], report["images"][1]["id"])
+
+    def test_executable_path_is_never_guessed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory) / "App"
+            app.write_bytes(dylib_image(dependencies=["@executable_path/../Frameworks/libC.dylib"]))
+            report = analyze_files([app])
+        self.assertEqual(report["dependencies"][0]["resolution"], "requires_dyld_context")
     def test_system_dependency_is_classified_without_file_access(self):
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory) / "App"
