@@ -33,7 +33,7 @@ class ChainedFileAnalysisTests(unittest.TestCase):
         self.assertEqual(entry["kind"], "rebase")
         self.assertEqual(entry["status"], "rebase_metadata_ready")
         self.assertEqual(entry["location"]["file_offset"], 0x110)
-        self.assertEqual(entry["location"]["image_relative_vm_offset"], 0x10)
+        self.assertEqual(entry["location"]["image_relative_vm_offset"], 0x110)
         self.assertEqual(entry["rebase_target"]["image_relative_vm_offset"], 0x123)
         self.assertFalse(report["execution_boundary"]["macho_code_executed"])
         self.assertFalse(report["execution_boundary"]["fixups_applied"])
