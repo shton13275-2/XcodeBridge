@@ -130,5 +130,39 @@ class ChainedBindAddendCalculationTests(unittest.TestCase):
             calculate_chained_bind_addends({})
 
 
+    def test_rejects_missing_unauthenticated_arm64e_pointer_addend(self):
+        result = calculate_chained_bind_addends({
+            "entries": [bind_entry(9, None, 0)]
+        })
+        self.assertEqual(
+            result["entries"][0]["status"], "pointer_addend_out_of_range"
+        )
+
+    def test_rejects_invalid_pointer_format_and_authentication_flag(self):
+        format_entry = bind_entry(2, 1, 0)
+        format_entry["pointer_format"] = True
+        auth_entry = bind_entry(9, 1, 0)
+        auth_entry["pointer_authenticated"] = 1
+        result = calculate_chained_bind_addends({
+            "entries": [format_entry, auth_entry]
+        })
+        self.assertEqual(
+            [item["status"] for item in result["entries"]],
+            [
+                "pointer_format_invalid",
+                "pointer_authentication_metadata_invalid",
+            ],
+        )
+
+    def test_rejects_signed_64_bit_combined_addend_overflow(self):
+        result = calculate_chained_bind_addends({
+            "entries": [bind_entry(2, 1, (1 << 63) - 1)]
+        })
+        self.assertEqual(
+            result["entries"][0]["status"], "combined_addend_overflow"
+        )
+        self.assertEqual(result["invalid_count"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
