@@ -8,6 +8,8 @@
 #include "macho_bind_apply.h"
 #include "macho_bind_stream.h"
 #include "macho_export_trie.h"
+#include "macho_rebase_stream.h"
+#include "macho_runtime_classic_rebase.h"
 
 #define XB_MH_MAGIC_64 UINT32_C(0xFEEDFACF)
 #define XB_MH_DYLIB UINT32_C(6)
@@ -171,10 +173,12 @@ static int xb_bind_parse_file_metadata(
              * This stage deliberately handles only the regular classic bind
              * stream. Other dyld operations must not be silently skipped.
              */
-            if (info->rebase_size != 0u ||
+            if (info->rebase_size > XB_REBASE_STREAM_LIMIT ||
                 info->weak_bind_size != 0u ||
                 info->lazy_bind_size != 0u ||
                 info->bind_size > XB_BIND_STREAM_LIMIT ||
+                !xb_bind_range(size, info->rebase_offset,
+                               info->rebase_size) ||
                 !xb_bind_range(size, info->bind_offset, info->bind_size))
                 return 0;
             if (info->export_size != 0u) {
@@ -216,6 +220,11 @@ static int xb_bind_parse_file_metadata(
           metadata->symtab.string_offset < command_end)))
         return 0;
     if (metadata->has_dyld_info &&
+        metadata->dyld_info.rebase_size != 0u &&
+        (metadata->dyld_info.rebase_offset < command_end ||
+         metadata->dyld_info.rebase_offset == 0u))
+        return 0;
+    if (metadata->has_dyld_info &&
         metadata->dyld_info.bind_size != 0u &&
         (metadata->dyld_info.bind_offset < command_end ||
          metadata->dyld_info.bind_offset == 0u))
@@ -240,11 +249,20 @@ static int xb_bind_parse_file_metadata(
                 metadata->dyld_info.bind_size))
             return 0;
         if (metadata->has_dyld_info &&
-            xb_bind_ranges_overlap(
-                metadata->symtab.string_offset,
-                metadata->symtab.string_size,
-                metadata->dyld_info.bind_offset,
-                metadata->dyld_info.bind_size))
+            (xb_bind_ranges_overlap(
+                 metadata->symtab.symbol_offset, symbol_bytes,
+                 metadata->dyld_info.rebase_offset,
+                 metadata->dyld_info.rebase_size) ||
+             xb_bind_ranges_overlap(
+                 metadata->symtab.string_offset,
+                 metadata->symtab.string_size,
+                 metadata->dyld_info.rebase_offset,
+                 metadata->dyld_info.rebase_size) ||
+             xb_bind_ranges_overlap(
+                 metadata->symtab.string_offset,
+                 metadata->symtab.string_size,
+                 metadata->dyld_info.bind_offset,
+                 metadata->dyld_info.bind_size)))
             return 0;
         if (metadata->has_export_trie &&
             (xb_bind_ranges_overlap(
@@ -258,12 +276,23 @@ static int xb_bind_parse_file_metadata(
                  metadata->export_trie_size)))
             return 0;
     }
-    if (metadata->has_dyld_info && metadata->has_export_trie &&
-        xb_bind_ranges_overlap(
-            metadata->dyld_info.bind_offset,
-            metadata->dyld_info.bind_size,
-            metadata->export_trie_offset,
-            metadata->export_trie_size))
+    if (metadata->has_dyld_info &&
+        (xb_bind_ranges_overlap(
+             metadata->dyld_info.rebase_offset,
+             metadata->dyld_info.rebase_size,
+             metadata->dyld_info.bind_offset,
+             metadata->dyld_info.bind_size) ||
+         (metadata->has_export_trie &&
+          (xb_bind_ranges_overlap(
+               metadata->dyld_info.bind_offset,
+               metadata->dyld_info.bind_size,
+               metadata->export_trie_offset,
+               metadata->export_trie_size) ||
+           xb_bind_ranges_overlap(
+               metadata->dyld_info.rebase_offset,
+               metadata->dyld_info.rebase_size,
+               metadata->export_trie_offset,
+               metadata->export_trie_size)))))
         return 0;
     return 1;
 }
@@ -510,6 +539,16 @@ int xb_macho_bind_classic_runtime_image(
         !xb_bind_parse_file_metadata(runtime_image->file_bytes,
                                      runtime_image->file_size, &metadata))
         return 0;
+    if ((metadata.has_dyld_info == 0 &&
+         runtime_image->validated_plan.rebase_stream_size != 0u) ||
+        (metadata.has_dyld_info != 0 &&
+         (metadata.dyld_info.rebase_size !=
+              runtime_image->validated_plan.rebase_stream_size ||
+          (metadata.dyld_info.rebase_size != 0u &&
+           metadata.dyld_info.rebase_offset !=
+              runtime_image->validated_plan.rebase_stream_offset))))
+        return 0;
+    if (!xb_macho_apply_classic_rebases(runtime_image)) return 0;
     if (!metadata.has_dyld_info || metadata.dyld_info.bind_size == 0u)
         return 1;
     if (context == NULL || image_index >= context->image_count ||

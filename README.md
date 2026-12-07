@@ -256,3 +256,10 @@ No AppKit implementation, Apple Objective-C ABI compatibility, Apple Foundation/
 - Re-export, absolute, weak-definition, and stub/resolver terminals remain unsupported. Linkedit symbol/string/bind/export ranges are checked for overlap before binding.
 - Windows MSVC /W4 /WX tests cover valid/missing exports, malformed and cyclic trie nodes, unsupported terminal kinds, plus an end-to-end synthetic Widget→Core bind where Core exports only through LC_DYLD_EXPORTS_TRIE.
 - These are synthetic x86_64 Mach-O fixtures. Rebase, weak/lazy binding, chained fixups, real Apple frameworks, Objective-C/Swift initialization, AppKit, and Xcode startup remain unsupported. See docs/architecture/xb9-65-export-trie-resolution.md.
+## XB9-66: Classic pointer rebase integration for MH_DYLIB
+
+- Added a bounded classic 64-bit pointer-rebase parser with ULEB bounds, segment file/VM range checks, duplicate destination rejection, and support for common pointer rebase opcodes.
+- The strict MH_DYLIB mapper now preflights the rebase payload from LC_DYLD_INFO[_ONLY], verifies that its original pointer targets land within a mapped segment, and retains validated rebase metadata in mapping plan version 2.
+- The runtime transaction stages every rebased destination and actual Windows target address, temporarily makes mapped segments writable/non-executable, applies all pointer updates, restores original protections, and flushes the instruction cache before import binding.
+- Windows MSVC /W4 /WX tests cover supported opcode combinations, malformed encodings, out-of-range sites, duplicate sites, a successful Widget in-image rebase, and an invalid target rejected before mapping. Existing classic bind and Export Trie integration tests remain enabled.
+- This is a narrow synthetic x86_64 MH_DYLIB classic pointer-rebase subset. Chained fixups, unsupported classic opcodes/types, rebases outside the same image, root executable rebasing, authentic Apple frameworks, Objective-C/Swift initialization, AppKit, and Xcode startup remain unsupported. See docs/architecture/xb9-66-classic-dylib-rebase.md.
