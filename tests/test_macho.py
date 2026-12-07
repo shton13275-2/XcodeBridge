@@ -541,7 +541,7 @@ class MachOParserTests(unittest.TestCase):
         self.assertEqual([word["page_offset"] for word in chains[0]["words"]], [16, 24])
     def test_arm64e_rejects_unknown_format_and_out_of_range_word(self):
         with self.assertRaises(MachOParseError):
-            _decode_chained_ptr_arm64e(0, 12)
+            _decode_chained_ptr_arm64e(0, 13)
         with self.assertRaises(MachOParseError):
             _decode_chained_ptr_arm64e(1 << 64, 9)
 
