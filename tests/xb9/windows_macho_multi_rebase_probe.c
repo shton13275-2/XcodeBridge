@@ -39,7 +39,7 @@ static int addfix(const unsigned char*f,size_t n,const S*data,uint64_t off,F*out
  out[*count].fileoff=fo;out[*count].target=t;(*count)++;return 1;
 }
 static int parse(const unsigned char*f,size_t n,F*out,size_t*count){
- H h;S seg[3];D d;M m;size_t pos=32,end;int ns=0,hd=0,hm=0;memcpy(&h,f,32);
+ H h;S seg[3];D d={0};M m={0};size_t pos=32,end;int ns=0,hd=0,hm=0;memcpy(&h,f,32);
  if(n!=FILE_SIZE||h.magic!=0xFEEDFACF||h.cpu!=0x01000007||h.subcpu!=3||h.type!=2||h.ncmds!=5||h.cmdsize!=288||h.flags||h.reserved)return 0;
  pos=32;end=32+h.cmdsize;
  for(uint32_t i=0;i<h.ncmds;i++){LC lc;if(pos>end||end-pos<8)return 0;memcpy(&lc,f+pos,8);if(lc.size<8||lc.size>end-pos)return 0;
