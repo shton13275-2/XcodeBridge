@@ -51,10 +51,11 @@ The parser probe covers all three import record formats, signed 32-bit and
 
 The runtime-adapter probe constructs two synthetic x86_64 MH_DYLIB files:
 the dependency exports one external N_SECT symbol and the importer declares
-that dependency with one chained import. The bind record has import addend -1
-and the chain pointer has inline addend +2. The dependency-ordered transaction
-must bind both images, and the importer's pointer must equal the dependency's
-actual Windows host symbol address plus one. The test releases both mappings.
+that dependency. One DATA-page chain contains a same-image rebase followed
+by a dependency bind. The rebase points to the importer's own TEXT segment;
+the bind has import addend -1 and inline addend +2. The dependency-ordered
+transaction must bind both images, verify both final Windows host pointers,
+and release both mappings.
 
 The shared resolved-bind API validates destinations and final addresses
 without writing, then applies the batch only after the caller has prepared the

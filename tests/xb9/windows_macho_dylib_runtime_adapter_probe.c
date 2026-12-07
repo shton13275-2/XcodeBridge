@@ -320,8 +320,14 @@ static size_t build_chained_bind_importer(
     put32(bytes, payload + 72u, UINT32_MAX); /* import addend -1 */
     memcpy(bytes + payload + 76u, symbol_name, sizeof(symbol_name));
 
-    /* Bind import 0, with signed inline pointer addend +2. */
+    /*
+     * One chain contains both fixup kinds. First rebase DATA+0x20 to the
+     * importer's own __TEXT+0x400; NEXT=2 advances eight bytes to the bind.
+     */
     put64(bytes, 0x1020u,
+          UINT64_C(0x400) | (UINT64_C(2) << 51u));
+    /* Bind import 0 at DATA+0x28, import addend -1, inline addend +2. */
+    put64(bytes, 0x1028u,
           (UINT64_C(1) << 63u) | (UINT64_C(2) << 24u));
     return FIXTURE_FILE_SIZE;
 }
@@ -341,9 +347,12 @@ static int test_chained_bind_dependency(
     xb_macho_runtime_status status;
     const uint64_t target_base = UINT64_C(0x400000000);
     const uint64_t importer_base = UINT64_C(0x500000000);
-    void *destination;
+    void *rebase_destination;
+    void *bind_destination;
+    void *own_target;
     void *target_symbol;
-    uint64_t actual_value = 0u;
+    uint64_t actual_rebase = 0u;
+    uint64_t actual_bind = 0u;
 
     (void)build_chained_export_target(
         target_bytes, target_base, "@rpath/libChainedTarget.dylib");
@@ -359,9 +368,9 @@ static int test_chained_bind_dependency(
             &importer_runtime, importer_bytes, sizeof(importer_bytes)) !=
             XB_MACHO_DYLIB_MAP_OK ||
         importer_runtime.validated_plan.dependency_count != 1u ||
-        importer_runtime.validated_plan.chained_pointer_count != 1u ||
+        importer_runtime.validated_plan.chained_pointer_count != 2u ||
         importer_runtime.validated_plan.chained_bind_count != 1u ||
-        importer_runtime.validated_plan.chained_rebase_count != 0u)
+        importer_runtime.validated_plan.chained_rebase_count != 1u)
         return 0;
 
     memset(discovered, 0, sizeof(discovered));
@@ -407,16 +416,23 @@ static int test_chained_bind_dependency(
         importer_runtime.chained_binds_applied == 0)
         return 0;
 
-    destination = xb_macho_dylib_vm_address_to_host(
+    rebase_destination = xb_macho_dylib_vm_address_to_host(
         &importer_runtime.mapped_image, importer_base + UINT64_C(0x1020));
+    bind_destination = xb_macho_dylib_vm_address_to_host(
+        &importer_runtime.mapped_image, importer_base + UINT64_C(0x1028));
+    own_target = xb_macho_dylib_vm_address_to_host(
+        &importer_runtime.mapped_image, importer_base + UINT64_C(0x400));
     target_symbol = xb_macho_dylib_vm_address_to_host(
         &target_runtime.mapped_image, target_base + UINT64_C(0x400));
-    if (destination == NULL || target_symbol == NULL)
+    if (rebase_destination == NULL || bind_destination == NULL ||
+        own_target == NULL || target_symbol == NULL)
         return 0;
-    memcpy(&actual_value, destination, sizeof(actual_value));
+    memcpy(&actual_rebase, rebase_destination, sizeof(actual_rebase));
+    memcpy(&actual_bind, bind_destination, sizeof(actual_bind));
 
-    /* (export address - 1 import addend) + 2 pointer addend == +1. */
-    if (actual_value != (uint64_t)(uintptr_t)target_symbol + 1u)
+    /* Rebase first, then (export address - 1 import addend) + 2 inline. */
+    if (actual_rebase != (uint64_t)(uintptr_t)own_target ||
+        actual_bind != (uint64_t)(uintptr_t)target_symbol + 1u)
         return 0;
 
     return xb_macho_dylib_runtime_image_release(&importer_runtime) &&
