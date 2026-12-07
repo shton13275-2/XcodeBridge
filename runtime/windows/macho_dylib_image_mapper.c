@@ -353,7 +353,7 @@ static int xb_parse_dylib(const uint8_t *bytes, size_t size,
                 return 0;
             state->has_dyld_info = 1;
         } else {
-            /* Binding, rebase, chained-fixup, initializer and unknown commands remain unsupported. */
+            /* Unsupported metadata and unknown load commands fail closed. */
             return 0;
         }
         cursor += command.command_size;
