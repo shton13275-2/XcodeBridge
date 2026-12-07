@@ -196,15 +196,13 @@ int wmain(int argc, wchar_t **argv) {
     if (!wide_to_utf8(argv[1], root, (int)sizeof(root))) return 65;
     fputs("{\"schema_version\":1,\"status\":\"ok\",\"root\":", stdout);
     json_string(root);
-    fputs(",\"architecture_scope\":\"x86_64\",\"files_scanned\":", stdout);
+    fputs(",\"architecture_scope\":\"x86_64\",\"images\":[", stdout);
     scan_directory(argv[1], 0u, &state);
-    printf("%llu,\"macho_candidates\":%llu,\"inspection_errors\":%llu,"
-           ",\"truncated\":%s,\"images\":[",
+    printf("],\"files_scanned\":%llu,\"macho_candidates\":%llu,"
+           "\"inspection_errors\":%llu,\"truncated\":%s}\n",
            (unsigned long long)state.files_seen,
            (unsigned long long)state.macho_seen,
            (unsigned long long)state.errors,
            state.stopped ? "true" : "false");
-    /* The image array is emitted during traversal; see streaming wrapper below. */
-    fputs("]}\n", stdout);
     return state.errors == 0u && !state.stopped ? 0 : 1;
 }
