@@ -5,8 +5,10 @@
  * Bridge the bounded MH_DYLIB mapper into the generic runtime transaction.
  * Dependency declarations are retained as metadata. The runtime adapter
  * supports narrow LC_DYLD_INFO classic pointer-rebase and classic-bind subsets
- * documented by the runtime_classic_rebase and runtime_classic_binding headers;
- * it is not a general dyld implementation.
+ * documented by the runtime_classic_rebase and runtime_classic_binding headers.
+ * The mapper also preflights a restricted chained-fixup payload, but does not
+ * apply it. The runtime adapter refuses to mark images with pending chained
+ * fixups as BOUND until a later application stage is added.
  */
 #include <stddef.h>
 #include <stdint.h>

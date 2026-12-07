@@ -19,6 +19,8 @@ typedef enum fixture_variant {
     FIXTURE_WRONG_FILETYPE,
     FIXTURE_WRONG_CPU,
     FIXTURE_WITH_CHAINED_FIXUPS,
+    FIXTURE_WITH_BAD_CHAINED_FIXUPS,
+    FIXTURE_WITH_UNSUPPORTED_CHAINED_FORMAT,
     FIXTURE_DUPLICATE_ID,
     FIXTURE_MISSING_ID,
     FIXTURE_OVERLAPPING_VM,
@@ -26,6 +28,11 @@ typedef enum fixture_variant {
     FIXTURE_BAD_FILE_RANGE,
     FIXTURE_WITH_DEPENDENCIES
 } fixture_variant;
+
+static void put16(uint8_t *bytes, size_t offset, uint16_t value) {
+    bytes[offset] = (uint8_t)value;
+    bytes[offset + 1u] = (uint8_t)(value >> 8u);
+}
 
 static void put32(uint8_t *bytes, size_t offset, uint32_t value) {
     bytes[offset] = (uint8_t)value;
@@ -98,6 +105,37 @@ static size_t add_rpath(uint8_t *bytes, size_t cursor) {
     return cursor + command_size;
 }
 
+static void add_chained_fixups_payload(
+    uint8_t *bytes,
+    uint16_t pointer_format,
+    uint64_t target_offset) {
+    const size_t payload = 0x2080u;
+
+    put32(bytes, payload, 0u);       /* version */
+    put32(bytes, payload + 4u, 28u); /* starts_offset */
+    put32(bytes, payload + 8u, 0u);  /* imports_offset */
+    put32(bytes, payload + 12u, 0u); /* symbols_offset */
+    put32(bytes, payload + 16u, 0u); /* imports_count */
+    put32(bytes, payload + 20u, 1u); /* imports_format */
+    put32(bytes, payload + 24u, 0u); /* uncompressed symbols */
+
+    put32(bytes, payload + 28u, 3u);  /* starts segment_count */
+    put32(bytes, payload + 32u, 0u);
+    put32(bytes, payload + 36u, 16u); /* DATA starts record */
+    put32(bytes, payload + 40u, 0u);
+
+    put32(bytes, payload + 44u, 24u); /* starts_in_segment size */
+    put16(bytes, payload + 48u, 4096u);
+    put16(bytes, payload + 50u, pointer_format);
+    put64(bytes, payload + 52u, UINT64_C(0x2000));
+    put32(bytes, payload + 60u, 0u);
+    put16(bytes, payload + 64u, 1u);
+    put16(bytes, payload + 66u, 0x20u);
+
+    /* DATA[0x20] is a format-6 rebase to __TEXT + 0x20. */
+    put64(bytes, 0x1020u, target_offset);
+}
+
 static size_t build_fixture(uint8_t *bytes, fixture_variant variant) {
     size_t cursor = 32u;
     uint32_t command_count = 3u;
@@ -142,13 +180,21 @@ static size_t build_fixture(uint8_t *bytes, fixture_variant variant) {
         cursor = add_rpath(bytes, cursor);
         ++command_count;
     }
-    if (variant == FIXTURE_WITH_CHAINED_FIXUPS) {
+    if (variant == FIXTURE_WITH_CHAINED_FIXUPS ||
+        variant == FIXTURE_WITH_BAD_CHAINED_FIXUPS ||
+        variant == FIXTURE_WITH_UNSUPPORTED_CHAINED_FORMAT) {
+        uint16_t pointer_format =
+            variant == FIXTURE_WITH_UNSUPPORTED_CHAINED_FORMAT ? 2u : 6u;
+        uint64_t target_offset =
+            variant == FIXTURE_WITH_BAD_CHAINED_FIXUPS
+                ? UINT64_C(0x5000) : UINT64_C(0x20);
         put32(bytes, cursor, LC_DYLD_CHAINED_FIXUPS);
         put32(bytes, cursor + 4u, 16u);
-        put32(bytes, cursor + 8u, UINT32_C(0x2800));
-        put32(bytes, cursor + 12u, 4u);
+        put32(bytes, cursor + 8u, UINT32_C(0x2080));
+        put32(bytes, cursor + 12u, 68u);
         cursor += 16u;
         ++command_count;
+        add_chained_fixups_payload(bytes, pointer_format, target_offset);
     }
 
     put32(bytes, 16u, command_count);
@@ -220,6 +266,23 @@ int main(void) {
     size_t size;
     uint8_t *text_address, *data_address, *linkedit_address;
     uint64_t gap_vm = FIXTURE_TEXT_VM + UINT64_C(0x1000);
+
+    size = build_fixture(bytes, FIXTURE_WITH_CHAINED_FIXUPS);
+    status = xb_macho_validate_dylib_image(bytes, size, &plan);
+    if (status != XB_MACHO_DYLIB_MAP_OK ||
+        plan.format_version != XB_MACHO_DYLIB_PLAN_VERSION ||
+        plan.chained_fixups_offset != UINT32_C(0x2080) ||
+        plan.chained_fixups_size != 68u)
+        return 18;
+    {
+        xb_macho_dylib_image_plan tampered = plan;
+        tampered.chained_fixups_offset += 1u;
+        status = xb_macho_map_validated_dylib_image(
+            bytes, size, &tampered, &image);
+        if (status != XB_MACHO_DYLIB_MAP_MALFORMED ||
+            image.allocation != NULL || image.allocation_attempted != 0)
+            return 19;
+    }
 
     size = build_fixture(bytes, FIXTURE_VALID);
     status = xb_macho_validate_dylib_image(bytes, size, &plan);
@@ -293,7 +356,9 @@ int main(void) {
                                      XB_MACHO_DYLIB_MAP_UNSUPPORTED_IMAGE) ||
         !expect_validation_rejected(FIXTURE_WRONG_CPU,
                                      XB_MACHO_DYLIB_MAP_UNSUPPORTED_IMAGE) ||
-        !expect_validation_rejected(FIXTURE_WITH_CHAINED_FIXUPS,
+        !expect_validation_rejected(FIXTURE_WITH_BAD_CHAINED_FIXUPS,
+                                     XB_MACHO_DYLIB_MAP_MALFORMED) ||
+        !expect_validation_rejected(FIXTURE_WITH_UNSUPPORTED_CHAINED_FORMAT,
                                      XB_MACHO_DYLIB_MAP_MALFORMED) ||
         !expect_validation_rejected(FIXTURE_DUPLICATE_ID,
                                      XB_MACHO_DYLIB_MAP_MALFORMED) ||
@@ -313,9 +378,12 @@ int main(void) {
     if (!expect_rejected(FIXTURE_WRONG_CPU,
                          XB_MACHO_DYLIB_MAP_UNSUPPORTED_IMAGE))
         return 7;
-    if (!expect_rejected(FIXTURE_WITH_CHAINED_FIXUPS,
+    if (!expect_rejected(FIXTURE_WITH_BAD_CHAINED_FIXUPS,
                          XB_MACHO_DYLIB_MAP_MALFORMED))
         return 8;
+    if (!expect_rejected(FIXTURE_WITH_UNSUPPORTED_CHAINED_FORMAT,
+                         XB_MACHO_DYLIB_MAP_MALFORMED))
+        return 20;
     if (!expect_rejected(FIXTURE_DUPLICATE_ID,
                          XB_MACHO_DYLIB_MAP_MALFORMED))
         return 9;
