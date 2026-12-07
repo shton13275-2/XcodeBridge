@@ -10,6 +10,7 @@ on:
       - "runtime/windows/macho_dylib_metadata.c"
       - "runtime/windows/macho_dylib_metadata.h"
       - "tests/xb9/windows_macho_file_reader_probe.c"
+      - "tests/xb9/windows_macho_arm64_file_reader_probe.c"
       - "tests/xb9/windows_macho_dylib_metadata_probe.c"
       - ".github/workflows/xb9-windows-xcode-macho-inventory.yml"
   workflow_dispatch:
@@ -35,8 +36,11 @@ jobs:
           $metadata = Join-Path $out "windows_macho_dylib_metadata_probe.exe"
           $cli = Join-Path $out "macho_inspect.exe"
           $bundleScan = Join-Path $out "macho_bundle_scan.exe"
+          $arm64Probe = Join-Path $out "windows_macho_arm64_file_reader_probe.exe"
           & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_dylib_metadata.c runtime/windows/macho_file_reader.c tests/xb9/windows_macho_file_reader_probe.c "/Fe:$reader"
           if ($LASTEXITCODE -ne 0) { throw "File reader build failed: $LASTEXITCODE" }
+          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_dylib_metadata.c runtime/windows/macho_file_reader.c tests/xb9/windows_macho_arm64_file_reader_probe.c "/Fe:$arm64Probe"
+          if ($LASTEXITCODE -ne 0) { throw "ARM64 reader probe build failed: $LASTEXITCODE" }
           & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_dylib_metadata.c tests/xb9/windows_macho_dylib_metadata_probe.c "/Fe:$metadata"
           if ($LASTEXITCODE -ne 0) { throw "Metadata probe build failed: $LASTEXITCODE" }
           & cl /nologo /W4 /WX /std:c11 /I runtime/windows runtime/windows/macho_dylib_metadata.c runtime/windows/macho_file_reader.c scripts/macho_inspect.c "/Fe:$cli"
@@ -51,6 +55,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Metadata probe failed: $LASTEXITCODE" }
           & "$out/windows_macho_file_reader_probe.exe" "$out/thin.macho" "$out/universal.macho"
           if ($LASTEXITCODE -ne 0) { throw "File reader probe failed: $LASTEXITCODE" }
+          & "$out/windows_macho_arm64_file_reader_probe.exe" "$out/arm64.macho" "$out/x86_64.macho"
+          if ($LASTEXITCODE -ne 0) { throw "ARM64 reader probe failed: $LASTEXITCODE" }
       - name: Emit and validate JSON inventory
         shell: pwsh
         run: |
@@ -63,6 +69,13 @@ jobs:
           if ($report.dylib_commands.Count -ne 1 -or $report.runpaths.Count -ne 1) { throw "Inventory omitted expected load-command data" }
           if ($report.dylib_commands[0].command -ne "LC_LOAD_DYLIB") { throw "Incorrect dylib command classification" }
           Write-Host "XB9_30_XCODE_MACHO_INVENTORY_JSON_OK"
+          $arm64Path = Join-Path $out "arm64.macho"
+          $arm64ReportPath = Join-Path $out "arm64-inventory.json"
+          & "$out/macho_inspect.exe" --arch arm64 "$arm64Path" | Set-Content -Encoding utf8 $arm64ReportPath
+          if ($LASTEXITCODE -ne 0) { throw "ARM64 inventory CLI failed: $LASTEXITCODE" }
+          $arm64Report = Get-Content -Raw $arm64ReportPath | ConvertFrom-Json
+          if ($arm64Report.status -ne "ok" -or $arm64Report.architecture -ne "arm64") { throw "ARM64 CLI selected the wrong architecture" }
+          Write-Host "XB9_33_ARM64_MACHO_INVENTORY_OK"
 
       - name: Validate recursive Xcode bundle scan
         shell: pwsh
