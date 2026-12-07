@@ -94,7 +94,7 @@ typedef struct xb_macho_runtime_result {
     uint32_t rollback_failed_image_index;
     size_t image_count;
     size_t order_count;
-    uint32_t initialization_order[XB_MACHO_RUNTIME_MAX_IMAGES];
+    uint32_t dependency_order[XB_MACHO_RUNTIME_MAX_IMAGES];
     size_t validated_count;
     size_t mapped_count;
     size_t bound_count;
