@@ -332,11 +332,11 @@ def _decode_chained_ptr_64(raw: int, pointer_format: int) -> dict[str, Any]:
 
 def _read_chained_ptr_64_page_starts(
     data: bytes, file_segments: list[Segment], starts_info: dict[str, Any], endian: str,
-) -> list[dict[str, Any]]:
-    """Read and decode only declared 64-bit chain-start words; never follows next."""
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Read each 64-bit chain start and follow only bounded next links."""
     pointer_format = starts_info["pointer_format"]
     if pointer_format not in {2, 6}:
-        return []
+        return [], []
     segment_index = starts_info["segment_index"]
     if segment_index >= len(file_segments):
         raise MachOParseError(
@@ -344,77 +344,62 @@ def _read_chained_ptr_64_page_starts(
         )
     segment = file_segments[segment_index]
     page_size = starts_info["page_size"]
-    if page_size <= 0 or page_size & (page_size - 1):
-        raise MachOParseError("64-bit chained-fixups page size must be a positive power of two")
+    if page_size not in {0x1000, 0x4000}:
+        raise MachOParseError("64-bit chained-fixups page size must be 0x1000 or 0x4000")
 
-    words: list[dict[str, Any]] = []
+    first_words: list[dict[str, Any]] = []
+    decoded_chains: list[dict[str, Any]] = []
     for page_index, page_starts in enumerate(starts_info["page_start_chains"]):
         page_base = page_index * page_size
         for start_offset in page_starts:
-            if start_offset < 0 or start_offset + 8 > page_size:
-                raise MachOParseError(
-                    f"chained-fixups page {page_index} start does not fit an 8-byte pointer in its page"
+            current_offset = start_offset
+            chain_words: list[dict[str, Any]] = []
+            for _ in range(page_size // 4):
+                if current_offset < 0 or current_offset + 8 > page_size:
+                    raise MachOParseError(
+                        f"chained-fixups page {page_index} chain link does not fit an 8-byte pointer in its page"
+                    )
+                if page_base > segment.file_size or current_offset > segment.file_size - page_base:
+                    raise MachOParseError(
+                        f"chained-fixups page {page_index} chain link is outside its segment file data"
+                    )
+                relative_offset = page_base + current_offset
+                if 8 > segment.file_size - relative_offset:
+                    raise MachOParseError(
+                        f"chained-fixups page {page_index} chain word exceeds its segment file data"
+                    )
+                file_offset = segment.file_offset + relative_offset
+                _need_in_segment(
+                    data, file_offset, 8, segment.file_offset, segment.file_size,
+                    f"chained-fixups segment {segment_index} page {page_index} pointer word",
                 )
-            if page_base > segment.file_size or start_offset > segment.file_size - page_base:
-                raise MachOParseError(
-                    f"chained-fixups page {page_index} start is outside its segment file data"
-                )
-            relative_offset = page_base + start_offset
-            if 8 > segment.file_size - relative_offset:
-                raise MachOParseError(
-                    f"chained-fixups page {page_index} pointer word exceeds its segment file data"
-                )
-            file_offset = segment.file_offset + relative_offset
-            _need_in_segment(
-                data, file_offset, 8, segment.file_offset, segment.file_size,
-                f"chained-fixups segment {segment_index} page {page_index} pointer word",
-            )
-            raw_word = struct.unpack_from(endian + "Q", data, file_offset)[0]
-            words.append({
-                "page_index": page_index,
-                "page_offset": start_offset,
-                "file_offset": file_offset,
-                "raw_word": raw_word,
-                "decoded": _decode_chained_ptr_64(raw_word, pointer_format),
-            })
-    return words
-def _decode_page_start_chains(
-    page_starts: list[int], overflow_starts: list[int],
-) -> list[list[int]]:
-    """Decode MULTI page-start references without reading or following pointers."""
-    all_starts = page_starts + overflow_starts
-    decoded: list[list[int]] = []
-    for page_index, value in enumerate(page_starts):
-        if value == 0xFFFF:  # DYLD_CHAINED_PTR_START_NONE
-            decoded.append([])
-            continue
-        if value & 0x8000:  # DYLD_CHAINED_PTR_START_MULTI
-            overflow_index = value & 0x7FFF
-            if overflow_index < len(page_starts) or overflow_index >= len(all_starts):
-                raise MachOParseError(
-                    f"chained-fixups page {page_index} has an invalid MULTI overflow index"
-                )
-            starts: list[int] = []
-            cursor = overflow_index
-            while cursor < len(all_starts):
-                entry = all_starts[cursor]
-                starts.append(entry & 0x7FFF)  # DYLD_CHAINED_PTR_START_LAST
-                cursor += 1
-                if entry & 0x8000:
+                raw_word = struct.unpack_from(endian + "Q", data, file_offset)[0]
+                decoded = _decode_chained_ptr_64(raw_word, pointer_format)
+                word = {
+                    "page_index": page_index,
+                    "page_offset": current_offset,
+                    "file_offset": file_offset,
+                    "raw_word": raw_word,
+                    "decoded": decoded,
+                }
+                if not chain_words:
+                    first_words.append(word)
+                chain_words.append(word)
+                next_count = decoded["next"]
+                if next_count == 0:
                     break
+                current_offset += next_count * 4
             else:
                 raise MachOParseError(
-                    f"chained-fixups page {page_index} MULTI starts lack a LAST marker"
+                    f"chained-fixups page {page_index} chain exceeds the page traversal limit"
                 )
-            if not (all_starts[cursor - 1] & 0x8000):
-                raise MachOParseError(
-                    f"chained-fixups page {page_index} MULTI starts lack a LAST marker"
-                )
-            decoded.append(starts)
-            continue
-        decoded.append([value])
-    return decoded
-
+            decoded_chains.append({
+                "page_index": page_index,
+                "start_offset": start_offset,
+                "next_stride_bytes": 4,
+                "words": chain_words,
+            })
+    return first_words, decoded_chains
 
 def _parse_chained_starts(payload: bytes, starts_offset: int, endian: str) -> list[dict[str, Any]]:
     """Inventory starts-in-image/segment tables without following pointer chains."""
@@ -732,9 +717,11 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
         for starts_info in chained["segments"]:
             if not starts_info.get("present") or starts_info.get("pointer_format") not in {2, 6}:
                 continue
-            starts_info["page_start_words"] = _read_chained_ptr_64_page_starts(
+            first_words, decoded_chains = _read_chained_ptr_64_page_starts(
                 data, segments, starts_info, endian
             )
+            starts_info["page_start_words"] = first_words
+            starts_info["page_start_chains_decoded"] = decoded_chains
             starts_info["page_start_words_supported"] = True
 
     symbols: list[Symbol] = []
