@@ -35,7 +35,9 @@ static xb_macho_file_reader_status xb_read_all(const char *path,uint8_t **out,si
                FILE_ATTRIBUTE_NORMAL|FILE_FLAG_SEQUENTIAL_SCAN,NULL);
  if(h==INVALID_HANDLE_VALUE) return XB_MACHO_FILE_READER_OPEN_FAILED;
  type=GetFileType(h);
- if(type!=FILE_TYPE_DISK || !GetFileInformationByHandle(h,&info) ||\n    (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)!=0u ||\n    !GetFileSizeEx(h,&size) || size.QuadPart<0) {
+ if(type!=FILE_TYPE_DISK || !GetFileInformationByHandle(h,&info) ||
+    (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)!=0u ||
+    !GetFileSizeEx(h,&size) || size.QuadPart<0) {
   CloseHandle(h); return XB_MACHO_FILE_READER_NOT_REGULAR;
  }
  if((uint64_t)size.QuadPart>XB_MACHO_FILE_MAX_BYTES ||
