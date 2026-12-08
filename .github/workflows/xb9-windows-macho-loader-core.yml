@@ -8,7 +8,14 @@ on:
       - "runtime/windows/macho_runtime_root_binding.h"
       - "runtime/windows/macho_import_bridge.c"
       - "runtime/windows/macho_import_bridge.h"
+      - "runtime/windows/long_double_convert.c"
+      - "runtime/windows/long_double_convert.h"
+      - "runtime/windows/long_double_callback_bridge.c"
+      - "runtime/windows/long_double_callback_bridge.h"
+      - "runtime/windows/long_double_sysv_call_thunk.S"
       - "tests/xb9/windows_macho_import_bridge_probe.c"
+      - "tests/xb9/windows_long_double_call_thunk_probe.c"
+      - "docs/architecture/xb9-82-sysv-ext80-call-thunk.md"
       - "runtime/windows/macho_runtime_application.c"
       - "runtime/windows/macho_runtime_application.h"
       - "tests/xb9/windows_macho_runtime_application_probe.c"
@@ -320,6 +327,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Root application runtime compilation failed: $LASTEXITCODE" }
           & $exe $macRoot
           if ($LASTEXITCODE -ne 0) { throw "Root application runtime fixtures failed: $LASTEXITCODE" }
+      - name: Compile and execute real SysV ext80 to Windows callback thunk
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/windows-macho-loader-core"
+          $exe = Join-Path $out "windows_long_double_call_thunk_probe.exe"
+          $clang = (Get-Command clang.exe -ErrorAction Stop).Source
+          & $clang -std=c11 -O2 -Wall -Wextra -Werror -I runtime/windows runtime/windows/long_double_convert.c runtime/windows/long_double_callback_bridge.c runtime/windows/macho_import_bridge.c runtime/windows/long_double_sysv_call_thunk.S tests/xb9/windows_long_double_call_thunk_probe.c -o $exe
+          if ($LASTEXITCODE -ne 0) { throw "SysV ext80 callback thunk compilation failed: $LASTEXITCODE" }
+          $output = & $exe
+          $exitCode = $LASTEXITCODE
+          $output | Tee-Object -FilePath (Join-Path $out "long-double-call-thunk-observation.txt")
+          if ($exitCode -ne 0) { throw "SysV ext80 callback thunk tests failed: $exitCode" }
+          if (-not ($output -match "XB9_82_SYSV_EXT80_CALL_THUNK_OK")) { throw "XB9-82 success marker missing" }
       - name: Compile and execute dependency-ordered runtime transaction fixtures
         shell: pwsh
         run: |

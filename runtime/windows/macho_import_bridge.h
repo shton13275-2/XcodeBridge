@@ -22,7 +22,10 @@ typedef enum xb_macho_import_bridge_abi {
  * carry C prototypes and cannot be used to infer a signature. */
 typedef enum xb_macho_import_bridge_signature {
     XB_MACHO_IMPORT_BRIDGE_SIGNATURE_INVALID = 0,
-    XB_MACHO_IMPORT_BRIDGE_SIGNATURE_DOUBLE_DOUBLE = 1
+    XB_MACHO_IMPORT_BRIDGE_SIGNATURE_DOUBLE_DOUBLE = 1,
+    /* Guest: SysV ext80 long double(long double). Host: Win64
+     * binary64 double(double). */
+    XB_MACHO_IMPORT_BRIDGE_SIGNATURE_EXT80_UNARY_TO_BINARY64_UNARY = 2
 } xb_macho_import_bridge_signature;
 
 typedef enum xb_macho_import_bridge_status {
