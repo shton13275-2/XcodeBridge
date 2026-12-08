@@ -10,6 +10,8 @@ _Static_assert(offsetof(xb9_sysv_amd64_win64_call_frame, sse_registers) == 32u,
                "Win64 dispatcher XMM register offset changed");
 _Static_assert(offsetof(xb9_sysv_amd64_win64_call_frame, stack_arguments) == 144u,
                "Win64 dispatcher stack argument offset changed");
+_Static_assert(offsetof(xb9_sysv_amd64_win64_return_snapshot, integer_rdx) == 8u,
+               "Win64 dispatcher SysV RDX staging offset changed");
 _Static_assert(offsetof(xb9_sysv_amd64_win64_return_snapshot, sse_xmm0) == 16u,
                "Win64 dispatcher result XMM offset changed");
 
@@ -61,6 +63,7 @@ xb9_sysv_amd64_win64_invoke_status xb9_sysv_amd64_win64_invoke_frame(
         }
     }
 
+    out_result->integer_rdx = 0u;
     xb9_sysv_amd64_win64_invoke_frame_asm(target, frame, out_result);
     return XB9_SYSV_AMD64_WIN64_INVOKE_OK;
 }

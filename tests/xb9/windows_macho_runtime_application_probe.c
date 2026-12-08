@@ -1851,6 +1851,41 @@ extern uintptr_t __cdecl
 xb9_test_call_sysv_large_aggregate_return_entry_win64(
     void *entry_point, uintptr_t seed, void *out_result);
 
+
+typedef struct xb9_generic_integer_pair_return {
+    uintptr_t first;
+    uintptr_t second;
+} xb9_generic_integer_pair_return;
+
+static const xb9_sysv_amd64_field g_xb9_generic_integer_pair_fields[2] = {
+    { offsetof(xb9_generic_integer_pair_return, first),
+      &g_xb9_generic_entry_integer_type },
+    { offsetof(xb9_generic_integer_pair_return, second),
+      &g_xb9_generic_entry_integer_type }
+};
+
+static const xb9_sysv_amd64_type g_xb9_generic_integer_pair_type = {
+    XB9_SYSV_AMD64_TYPE_STRUCT,
+    sizeof(xb9_generic_integer_pair_return),
+    _Alignof(xb9_generic_integer_pair_return),
+    g_xb9_generic_integer_pair_fields, 2u, NULL, 0u, 0u
+};
+
+static volatile unsigned g_integer_pair_return_callback_calls = 0u;
+
+static xb9_generic_integer_pair_return __cdecl
+xb9_heterogeneous_integer_pair_return_callback(void) {
+    const xb9_generic_integer_pair_return result = {
+        (uintptr_t)UINT64_C(0x1029384756ABCDEF),
+        (uintptr_t)UINT64_C(0xFEDCBA6547382910)
+    };
+    ++g_integer_pair_return_callback_calls;
+    return result;
+}
+
+extern uintptr_t __cdecl
+xb9_test_call_sysv_integer_pair_return_entry_win64(void *entry_point);
+
 static int xb9_verify_generic_entry_import_slots(
     const xb_macho_runtime_application_result *application,
     void *expected_entry) {
@@ -2382,6 +2417,93 @@ static int test_application_owned_generic_sysv_memory_sret_thunk(
            memory_info.State == MEM_FREE;
 }
 
+
+static int test_application_owned_generic_sysv_integer_pair_return_thunk(
+    const char *root_path,
+    const char *provider_path,
+    const char *core_path,
+    const char *host_root) {
+    xb9_sysv_amd64_classification return_classification;
+    xb9_sysv_amd64_signature_plan signature;
+    xb_macho_runtime_sysv_entry_binding bindings[1];
+    xb9_sysv_amd64_entry_binding entry_binding;
+    xb_macho_runtime_application_result application;
+    xb_macho_runtime_application_diagnostic diagnostic;
+    xb_macho_runtime_application_status status;
+    size_t stack_placement_count = 0u;
+    uintptr_t expected, observed;
+    void *saved_thunk;
+    MEMORY_BASIC_INFORMATION memory_info;
+
+    if (xb9_sysv_amd64_classify_type(
+            &g_xb9_generic_integer_pair_type, 0u,
+            &return_classification) != XB9_SYSV_AMD64_CLASSIFIER_OK ||
+        return_classification.is_memory != 0u ||
+        return_classification.eightbyte_count != 2u ||
+        return_classification.eightbytes[0] !=
+            XB9_SYSV_AMD64_CLASS_INTEGER ||
+        return_classification.eightbytes[1] !=
+            XB9_SYSV_AMD64_CLASS_INTEGER ||
+        xb9_sysv_amd64_plan_signature(
+            NULL, 0u, &return_classification,
+            NULL, 0u, NULL, 0u, &stack_placement_count, &signature) !=
+        XB9_SYSV_AMD64_SIGNATURE_PLANNER_OK ||
+        signature.result.locations[0].kind !=
+            XB9_SYSV_AMD64_RETURN_LOCATION_REGISTER ||
+        signature.result.locations[0].bank !=
+            XB9_SYSV_AMD64_RETURN_BANK_INTEGER ||
+        signature.result.locations[0].register_index != 0u ||
+        signature.result.locations[1].kind !=
+            XB9_SYSV_AMD64_RETURN_LOCATION_REGISTER ||
+        signature.result.locations[1].bank !=
+            XB9_SYSV_AMD64_RETURN_BANK_INTEGER ||
+        signature.result.locations[1].register_index != 1u)
+        return 0;
+
+    memset(&entry_binding, 0, sizeof(entry_binding));
+    entry_binding.target =
+        (xb9_sysv_amd64_win64_target)
+            xb9_heterogeneous_integer_pair_return_callback;
+    entry_binding.signature = &signature;
+    entry_binding.return_classification = &return_classification;
+    bindings[0].symbol_name = "_root_symbol";
+    bindings[0].binding = &entry_binding;
+
+    memset(&application, 0, sizeof(application));
+    if (!build_nested_discovery(
+            root_path, provider_path, core_path, host_root))
+        return 0;
+    status = xb_macho_map_discovered_application_with_sysv_entry_bindings(
+        &g_discovery, bindings, 1u, &application, &diagnostic);
+    if (status != XB_MACHO_RUNTIME_APPLICATION_OK ||
+        diagnostic.status != XB_MACHO_RUNTIME_APPLICATION_OK ||
+        application.sysv_entry_import_thunk_count != 1u)
+        return 0;
+
+    saved_thunk = application.sysv_entry_import_thunks[0].thunk.entry_point;
+    if (!xb9_verify_generic_entry_import_slots(&application, saved_thunk) ||
+        VirtualQuery(saved_thunk, &memory_info, sizeof(memory_info)) == 0u ||
+        memory_info.State != MEM_COMMIT ||
+        memory_info.Protect != PAGE_EXECUTE_READ)
+        return 0;
+
+    expected = (uintptr_t)UINT64_C(0x1029384756ABCDEF) ^
+               (uintptr_t)UINT64_C(0xFEDCBA6547382910);
+    g_integer_pair_return_callback_calls = 0u;
+    observed = xb9_test_call_sysv_integer_pair_return_entry_win64(saved_thunk);
+    if (observed != expected ||
+        g_integer_pair_return_callback_calls != 1u)
+        return 0;
+
+    if (!xb_macho_release_discovered_application(&application) ||
+        application.sysv_entry_import_thunk_count != 0u ||
+        application.root_image.allocation != NULL ||
+        application.dylibs.image_count != 0u)
+        return 0;
+    return VirtualQuery(saved_thunk, &memory_info, sizeof(memory_info)) != 0u &&
+           memory_info.State == MEM_FREE;
+}
+
 int main(int argc, char **argv) {
     char root_path[XB_MACHO_RUNTIME_DISCOVERY_PATH_CAPACITY];
     char provider_path[XB_MACHO_RUNTIME_DISCOVERY_PATH_CAPACITY];
@@ -2450,6 +2572,9 @@ int main(int argc, char **argv) {
     if (!test_application_owned_generic_sysv_memory_sret_thunk(
             root_path, provider_path, core_path, argv[1]))
         return 22;
+    if (!test_application_owned_generic_sysv_integer_pair_return_thunk(
+            root_path, provider_path, core_path, argv[1]))
+        return 23;
 
     puts("XB9_81_ROOT_IMPORT_BRIDGE_OK");
     puts("XB9_84_APPLICATION_OWNED_EXT80_THUNKS_OK");
@@ -2495,6 +2620,9 @@ int main(int argc, char **argv) {
     puts("XB9_110_SYSV_RDI_SRET_TO_WIN64_RCX_BUFFER_AND_BACK_OK");
     puts("XB9_110_GENERIC_LARGE_SRET_ARGUMENT_REGISTER_SHIFTS_OK");
     puts("XB9_110_GENERIC_MEMORY_SRET_RELEASE_AFTER_UNMAP_OK");
+    puts("XB9_111_GENERIC_INTEGER_PAIR_RETURN_THUNK_OK");
+    puts("XB9_111_SYSV_RAX_RDX_FROM_WIN64_HIDDEN_RESULT_BUFFER_OK");
+    puts("XB9_111_GENERIC_INTEGER_PAIR_RETURN_RELEASE_AFTER_UNMAP_OK");
     puts("XB9_71_ROOT_CLASSIC_IMPORT_BIND_OK");
     return 0;
 }

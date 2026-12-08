@@ -15,6 +15,8 @@ typedef void (*xb9_sysv_amd64_win64_target)(void);
 #endif
 typedef struct xb9_sysv_amd64_win64_return_snapshot {
     uintptr_t integer_rax;
+    /* Staging slot for SysV's second INTEGER-class aggregate return word. */
+    uintptr_t integer_rdx;
     _Alignas(16) unsigned char sse_xmm0[16u];
 } xb9_sysv_amd64_win64_return_snapshot;
 #if defined(_MSC_VER)
