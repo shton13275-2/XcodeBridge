@@ -598,6 +598,11 @@ int xb_macho_bind_classic_runtime_image(
             target->runtime_image, intents[i].symbol,
             &resolved_addresses[i]);
         if (symbol_status != 1) return 0;
+        if (xb_macho_select_import_bridge(
+                context->bridge_registry, intents[i].symbol,
+                resolved_addresses[i], &resolved_addresses[i], NULL) !=
+            XB_MACHO_IMPORT_BRIDGE_OK)
+            return 0;
     }
 
     return xb_bind_apply_to_mapped_image(

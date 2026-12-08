@@ -264,8 +264,9 @@ xb_macho_map_discovered_application_with_import_bridges(
     staged.root_file_size = root_size;
     root_bytes = NULL;
 
-    dependency_status = xb_macho_map_discovered_dylib_images(
-        discovery, &staged.dylibs, NULL);
+    dependency_status =
+        xb_macho_map_discovered_dylib_images_with_import_bridges(
+            discovery, bridge_registry, &staged.dylibs, NULL);
     if (dependency_status != XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_OK) {
         if (dependency_status ==
             XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_CLEANUP_PENDING) {

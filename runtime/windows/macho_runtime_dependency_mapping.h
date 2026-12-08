@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "macho_dylib_runtime_adapter.h"
+#include "macho_import_bridge.h"
 #include "macho_runtime_dependency_discovery.h"
 
 #ifdef __cplusplus
@@ -87,6 +88,16 @@ typedef struct xb_macho_runtime_dependency_mapping_diagnostic {
 xb_macho_runtime_dependency_mapping_status
 xb_macho_map_discovered_dylib_images(
     const xb_macho_runtime_discovery_result *discovery,
+    xb_macho_runtime_dependency_mapping_result *out_result,
+    xb_macho_runtime_dependency_mapping_diagnostic *diagnostic);
+
+/* Variant that applies exact symbol-specific overrides to imports inside
+ * dependency dylibs as well as their regular direct exports. A NULL registry
+ * preserves direct binding and is equivalent to the original API. */
+xb_macho_runtime_dependency_mapping_status
+xb_macho_map_discovered_dylib_images_with_import_bridges(
+    const xb_macho_runtime_discovery_result *discovery,
+    const xb_macho_import_bridge_registry *bridge_registry,
     xb_macho_runtime_dependency_mapping_result *out_result,
     xb_macho_runtime_dependency_mapping_diagnostic *diagnostic);
 

@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "macho_dylib_runtime_adapter.h"
+#include "macho_import_bridge.h"
 #include "macho_runtime_dependency_discovery.h"
 
 #ifdef __cplusplus
@@ -20,6 +21,7 @@ typedef struct xb_macho_classic_binding_image {
 typedef struct xb_macho_classic_binding_context {
     const xb_macho_classic_binding_image *images;
     size_t image_count;
+    const xb_macho_import_bridge_registry *bridge_registry;
 } xb_macho_classic_binding_context;
 
 /*
