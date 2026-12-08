@@ -18,6 +18,11 @@ typedef struct xb9_thread_probe {
 
 static xb9_guest_unary_entry g_recursive_entry;
 
+/* The shared legacy assembly object also exports its fixed ext80 test thunk. */
+double XB9_WIN64_ABI xb9_windows_double_callback(double value) {
+    return value;
+}
+
 static uintptr_t xb9_host_scale_callback(uintptr_t value) {
     return value * 3u + 7u;
 }
