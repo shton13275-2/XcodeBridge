@@ -2169,6 +2169,88 @@ static int test_application_owned_generic_sysv_septenary_stack_thunk(
            memory_info.State == MEM_FREE;
 }
 
+
+static int test_application_owned_generic_sysv_mixed_aggregate_return_thunk(
+    const char *root_path,
+    const char *provider_path,
+    const char *core_path,
+    const char *host_root) {
+    xb9_sysv_amd64_classification return_classification;
+    xb9_sysv_amd64_signature_plan signature;
+    xb_macho_runtime_sysv_entry_binding bindings[1];
+    xb9_sysv_amd64_entry_binding entry_binding;
+    xb_macho_runtime_application_result application;
+    xb_macho_runtime_application_diagnostic diagnostic;
+    xb_macho_runtime_application_status status;
+    size_t stack_placement_count = 0u;
+    void *saved_thunk;
+    const xb9_sysv_mixed_aggregate_argument expected_value = {
+        23.5, (uintptr_t)UINT64_C(0xD1C2B3A495867768)
+    };
+    uint64_t floating_bits = 0u;
+    uintptr_t expected_fingerprint, observed_fingerprint;
+    MEMORY_BASIC_INFORMATION memory_info;
+
+    if (xb9_sysv_amd64_classify_type(
+            &g_xb9_generic_mixed_aggregate_type, 0u,
+            &return_classification) != XB9_SYSV_AMD64_CLASSIFIER_OK ||
+        xb9_sysv_amd64_plan_signature(
+            NULL, 0u, &return_classification,
+            NULL, 0u, NULL, 0u, &stack_placement_count, &signature) !=
+        XB9_SYSV_AMD64_SIGNATURE_PLANNER_OK ||
+        signature.result.locations[0].bank !=
+            XB9_SYSV_AMD64_RETURN_BANK_SSE ||
+        signature.result.locations[0].register_index != 0u ||
+        signature.result.locations[1].bank !=
+            XB9_SYSV_AMD64_RETURN_BANK_INTEGER ||
+        signature.result.locations[1].register_index != 0u)
+        return 0;
+
+    memset(&entry_binding, 0, sizeof(entry_binding));
+    entry_binding.target =
+        (xb9_sysv_amd64_win64_target)
+            xb9_heterogeneous_mixed_aggregate_return_callback;
+    entry_binding.signature = &signature;
+    entry_binding.return_classification = &return_classification;
+    bindings[0].symbol_name = "_root_symbol";
+    bindings[0].binding = &entry_binding;
+
+    memset(&application, 0, sizeof(application));
+    if (!build_nested_discovery(
+            root_path, provider_path, core_path, host_root))
+        return 0;
+    status = xb_macho_map_discovered_application_with_sysv_entry_bindings(
+        &g_discovery, bindings, 1u, &application, &diagnostic);
+    if (status != XB_MACHO_RUNTIME_APPLICATION_OK ||
+        diagnostic.status != XB_MACHO_RUNTIME_APPLICATION_OK ||
+        application.sysv_entry_import_thunk_count != 1u)
+        return 0;
+
+    saved_thunk = application.sysv_entry_import_thunks[0].thunk.entry_point;
+    if (!xb9_verify_generic_entry_import_slots(&application, saved_thunk) ||
+        VirtualQuery(saved_thunk, &memory_info, sizeof(memory_info)) == 0u ||
+        memory_info.State != MEM_COMMIT ||
+        memory_info.Protect != PAGE_EXECUTE_READ)
+        return 0;
+
+    memcpy(&floating_bits, &expected_value.floating, sizeof(floating_bits));
+    expected_fingerprint = (uintptr_t)floating_bits ^ expected_value.integer;
+    g_mixed_aggregate_return_callback_calls = 0u;
+    observed_fingerprint =
+        xb9_test_call_sysv_mixed_aggregate_return_entry_win64(saved_thunk);
+    if (observed_fingerprint != expected_fingerprint ||
+        g_mixed_aggregate_return_callback_calls != 1u)
+        return 0;
+
+    if (!xb_macho_release_discovered_application(&application) ||
+        application.sysv_entry_import_thunk_count != 0u ||
+        application.root_image.allocation != NULL ||
+        application.dylibs.image_count != 0u)
+        return 0;
+    return VirtualQuery(saved_thunk, &memory_info, sizeof(memory_info)) != 0u &&
+           memory_info.State == MEM_FREE;
+}
+
 int main(int argc, char **argv) {
     char root_path[XB_MACHO_RUNTIME_DISCOVERY_PATH_CAPACITY];
     char provider_path[XB_MACHO_RUNTIME_DISCOVERY_PATH_CAPACITY];
@@ -2231,6 +2313,9 @@ int main(int argc, char **argv) {
     if (!test_application_owned_generic_sysv_septenary_stack_thunk(
             root_path, provider_path, core_path, argv[1]))
         return 20;
+    if (!test_application_owned_generic_sysv_mixed_aggregate_return_thunk(
+            root_path, provider_path, core_path, argv[1]))
+        return 21;
 
     puts("XB9_81_ROOT_IMPORT_BRIDGE_OK");
     puts("XB9_84_APPLICATION_OWNED_EXT80_THUNKS_OK");
@@ -2269,6 +2354,9 @@ int main(int argc, char **argv) {
     puts("XB9_108_GENERIC_SYSV_SEVENTH_ARGUMENT_CAPTURED_FROM_STACK_OK");
     puts("XB9_108_GENERIC_WIN64_OUTGOING_STACK_ARGUMENT_DISPATCHED_OK");
     puts("XB9_108_GENERIC_SEVENTH_ARGUMENT_THUNK_RELEASE_AFTER_UNMAP_OK");
+    puts("XB9_109_GENERIC_MIXED_AGGREGATE_RETURN_THUNK_OK");
+    puts("XB9_109_WIN64_HIDDEN_RESULT_TO_SYSV_XMM0_RAX_OK");
+    puts("XB9_109_GENERIC_AGGREGATE_RETURN_RELEASE_AFTER_UNMAP_OK");
     puts("XB9_71_ROOT_CLASSIC_IMPORT_BIND_OK");
     return 0;
 }

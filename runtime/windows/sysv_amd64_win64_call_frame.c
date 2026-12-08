@@ -73,14 +73,17 @@ static xb9_sysv_amd64_win64_call_frame_status xb9_win64_validate_value(
 }
 
 xb9_sysv_amd64_win64_call_frame_status
-xb9_sysv_amd64_build_win64_call_frame(
+xb9_sysv_amd64_build_win64_call_frame_with_hidden_result(
     const xb9_sysv_amd64_argument_plan *sysv_argument_plans,
     const xb9_sysv_amd64_classification *sysv_argument_classifications,
     const xb9_sysv_amd64_signature_plan *sysv_signature,
     const xb9_sysv_amd64_win64_argument_value *arguments,
     size_t argument_count,
+    void *hidden_result_buffer,
     xb9_sysv_amd64_win64_call_frame *out_frame) {
     size_t index, source_stack_count = 0u, indirect_cursor = 0u;
+    size_t positional_shift = hidden_result_buffer != NULL ? 1u : 0u;
+    size_t outgoing_argument_count;
     size_t indirect_offsets[XB9_SYSV_AMD64_WIN64_MAX_ARGUMENTS] = {0u};
     size_t final_stack_bytes;
     uint8_t indirect_arguments[XB9_SYSV_AMD64_WIN64_MAX_ARGUMENTS] = {0u};
@@ -100,6 +103,12 @@ xb9_sysv_amd64_build_win64_call_frame(
         sysv_signature->argument_registers_used.sse_registers_used >
             XB9_SYSV_AMD64_SSE_ARGUMENT_REGISTERS)
         return XB9_SYSV_AMD64_WIN64_CALL_FRAME_INVALID_SIGNATURE_PLAN;
+
+    if (argument_count > SIZE_MAX - positional_shift)
+        return XB9_SYSV_AMD64_WIN64_CALL_FRAME_SIZE_OVERFLOW;
+    outgoing_argument_count = argument_count + positional_shift;
+    if (outgoing_argument_count > XB9_SYSV_AMD64_WIN64_MAX_ARGUMENTS)
+        return XB9_SYSV_AMD64_WIN64_CALL_FRAME_STORAGE_EXHAUSTED;
 
     /* Preflight every source plan, value, and indirect temporary offset.
      * No caller-owned output is touched until all validation succeeds. */
@@ -139,29 +148,41 @@ xb9_sysv_amd64_build_win64_call_frame(
     if (source_stack_count != sysv_signature->stack_area.stack_argument_count)
         return XB9_SYSV_AMD64_WIN64_CALL_FRAME_INVALID_SIGNATURE_PLAN;
 
-    final_stack_bytes = argument_count > XB9_SYSV_AMD64_WIN64_POSITIONAL_REGISTERS
-        ? (argument_count - XB9_SYSV_AMD64_WIN64_POSITIONAL_REGISTERS) * 8u
+    final_stack_bytes = outgoing_argument_count >
+            XB9_SYSV_AMD64_WIN64_POSITIONAL_REGISTERS
+        ? (outgoing_argument_count -
+           XB9_SYSV_AMD64_WIN64_POSITIONAL_REGISTERS) * 8u
         : 0u;
     if (final_stack_bytes > XB9_SYSV_AMD64_WIN64_MAX_STACK_ARGUMENT_BYTES)
         return XB9_SYSV_AMD64_WIN64_CALL_FRAME_STORAGE_EXHAUSTED;
 
     memset(out_frame, 0, sizeof(*out_frame));
-    out_frame->argument_count = argument_count;
+    out_frame->argument_count = outgoing_argument_count;
     out_frame->stack_argument_bytes = final_stack_bytes;
     out_frame->indirect_storage_bytes = indirect_cursor;
+
+    if (positional_shift != 0u) {
+        out_frame->integer_registers[0] =
+            (uintptr_t)hidden_result_buffer;
+        out_frame->argument_transport[0] =
+            XB9_SYSV_AMD64_WIN64_TRANSPORT_INTEGER_REGISTER_INDIRECT;
+        out_frame->source_argument_was_stack[0] = 0u;
+    }
 
     for (index = 0u; index < argument_count; ++index) {
         const xb9_sysv_amd64_win64_argument_value *argument = &arguments[index];
         const int indirect = indirect_arguments[index] != 0u;
+        const size_t outgoing_index = index + positional_shift;
         const size_t stack_offset =
-            index >= XB9_SYSV_AMD64_WIN64_POSITIONAL_REGISTERS
-                ? (index - XB9_SYSV_AMD64_WIN64_POSITIONAL_REGISTERS) * 8u
+            outgoing_index >= XB9_SYSV_AMD64_WIN64_POSITIONAL_REGISTERS
+                ? (outgoing_index -
+                   XB9_SYSV_AMD64_WIN64_POSITIONAL_REGISTERS) * 8u
                 : 0u;
         uintptr_t indirect_pointer = 0u;
         const void *source_bytes = argument->bytes;
         size_t copy_size = argument->byte_count;
 
-        out_frame->source_argument_was_stack[index] =
+        out_frame->source_argument_was_stack[outgoing_index] =
             sysv_argument_plans[index].is_stack;
         if (indirect) {
             unsigned char *temporary =
@@ -172,30 +193,45 @@ xb9_sysv_amd64_build_win64_call_frame(
             copy_size = sizeof(indirect_pointer);
         }
 
-        if (index < XB9_SYSV_AMD64_WIN64_POSITIONAL_REGISTERS) {
+        if (outgoing_index < XB9_SYSV_AMD64_WIN64_POSITIONAL_REGISTERS) {
             if (!indirect &&
                 (argument->kind == XB9_SYSV_AMD64_WIN64_VALUE_FLOAT32 ||
                  argument->kind == XB9_SYSV_AMD64_WIN64_VALUE_FLOAT64)) {
-                memcpy(out_frame->sse_registers[index], source_bytes, copy_size);
-                out_frame->argument_transport[index] =
+                memcpy(out_frame->sse_registers[outgoing_index],
+                       source_bytes, copy_size);
+                out_frame->argument_transport[outgoing_index] =
                     XB9_SYSV_AMD64_WIN64_TRANSPORT_SSE_REGISTER;
             } else {
-                memcpy(&out_frame->integer_registers[index],
+                memcpy(&out_frame->integer_registers[outgoing_index],
                        source_bytes, copy_size);
-                out_frame->argument_transport[index] = indirect
+                out_frame->argument_transport[outgoing_index] = indirect
                     ? XB9_SYSV_AMD64_WIN64_TRANSPORT_INTEGER_REGISTER_INDIRECT
                     : XB9_SYSV_AMD64_WIN64_TRANSPORT_INTEGER_REGISTER;
             }
         } else {
             memcpy(out_frame->stack_arguments + stack_offset,
                    source_bytes, copy_size);
-            out_frame->argument_transport[index] = indirect
+            out_frame->argument_transport[outgoing_index] = indirect
                 ? XB9_SYSV_AMD64_WIN64_TRANSPORT_STACK_INDIRECT
                 : XB9_SYSV_AMD64_WIN64_TRANSPORT_STACK_VALUE;
         }
     }
 
     return XB9_SYSV_AMD64_WIN64_CALL_FRAME_OK;
+}
+
+
+xb9_sysv_amd64_win64_call_frame_status
+xb9_sysv_amd64_build_win64_call_frame(
+    const xb9_sysv_amd64_argument_plan *sysv_argument_plans,
+    const xb9_sysv_amd64_classification *sysv_argument_classifications,
+    const xb9_sysv_amd64_signature_plan *sysv_signature,
+    const xb9_sysv_amd64_win64_argument_value *arguments,
+    size_t argument_count,
+    xb9_sysv_amd64_win64_call_frame *out_frame) {
+    return xb9_sysv_amd64_build_win64_call_frame_with_hidden_result(
+        sysv_argument_plans, sysv_argument_classifications, sysv_signature,
+        arguments, argument_count, NULL, out_frame);
 }
 
 const char *xb9_sysv_amd64_win64_call_frame_status_name(
