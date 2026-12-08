@@ -92,6 +92,7 @@ typedef enum xb9_sysv_amd64_win64_call_frame_status {
 xb9_sysv_amd64_win64_call_frame_status
 xb9_sysv_amd64_build_win64_call_frame(
     const xb9_sysv_amd64_argument_plan *sysv_argument_plans,
+    const xb9_sysv_amd64_classification *sysv_argument_classifications,
     const xb9_sysv_amd64_signature_plan *sysv_signature,
     const xb9_sysv_amd64_win64_argument_value *arguments,
     size_t argument_count,
