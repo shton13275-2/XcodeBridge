@@ -35,10 +35,15 @@ static int xb9_win64_is_indirect(
 
 static xb9_sysv_amd64_win64_call_frame_status xb9_win64_validate_value(
     const xb9_sysv_amd64_argument_plan *plan,
+    const xb9_sysv_amd64_classification *classification,
     const xb9_sysv_amd64_win64_argument_value *argument) {
     if (argument->bytes == NULL || argument->byte_count == 0u ||
         !xb9_win64_is_power_of_two(argument->alignment) ||
-        argument->alignment > XB9_SYSV_AMD64_WIN64_INDIRECT_ALIGNMENT)
+        argument->alignment > XB9_SYSV_AMD64_WIN64_INDIRECT_ALIGNMENT ||
+        classification->type_size != argument->byte_count ||
+        classification->type_alignment != argument->alignment ||
+        classification->is_memory > 1u ||
+        classification->eightbyte_count != plan->eightbyte_count)
         return XB9_SYSV_AMD64_WIN64_CALL_FRAME_INVALID_VALUE;
 
     if (plan->eightbyte_count !=
@@ -70,6 +75,7 @@ static xb9_sysv_amd64_win64_call_frame_status xb9_win64_validate_value(
 xb9_sysv_amd64_win64_call_frame_status
 xb9_sysv_amd64_build_win64_call_frame(
     const xb9_sysv_amd64_argument_plan *sysv_argument_plans,
+    const xb9_sysv_amd64_classification *sysv_argument_classifications,
     const xb9_sysv_amd64_signature_plan *sysv_signature,
     const xb9_sysv_amd64_win64_argument_value *arguments,
     size_t argument_count,
@@ -82,7 +88,8 @@ xb9_sysv_amd64_build_win64_call_frame(
 
     if (sysv_signature == NULL || out_frame == NULL ||
         (argument_count != 0u &&
-         (sysv_argument_plans == NULL || arguments == NULL)))
+         (sysv_argument_plans == NULL ||
+          sysv_argument_classifications == NULL || arguments == NULL)))
         return XB9_SYSV_AMD64_WIN64_CALL_FRAME_INVALID_ARGUMENT;
     if (sizeof(uintptr_t) != sizeof(uint64_t))
         return XB9_SYSV_AMD64_WIN64_CALL_FRAME_UNSUPPORTED_POINTER_WIDTH;
@@ -101,7 +108,8 @@ xb9_sysv_amd64_build_win64_call_frame(
         const xb9_sysv_amd64_argument_plan *plan = &sysv_argument_plans[index];
         const xb9_sysv_amd64_win64_argument_value *argument = &arguments[index];
 
-        status = xb9_win64_validate_value(plan, argument);
+        status = xb9_win64_validate_value(
+            plan, &sysv_argument_classifications[index], argument);
         if (status != XB9_SYSV_AMD64_WIN64_CALL_FRAME_OK) return status;
 
         expected_count = xb9_win64_expected_eightbytes(argument->byte_count);
