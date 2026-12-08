@@ -64,6 +64,8 @@ typedef struct xb9_sysv_amd64_entry_context {
         [XB9_SYSV_AMD64_ENTRY_MAX_ARGUMENT_BYTES];
     _Alignas(32) xb9_sysv_amd64_win64_call_frame win64_frame;
     xb9_sysv_amd64_win64_return_snapshot result;
+    _Alignas(16) unsigned char win64_return_storage[16u];
+    uint8_t win64_uses_hidden_result_pointer;
     xb9_sysv_amd64_entry_capture_status status;
 } xb9_sysv_amd64_entry_context;
 #if defined(_MSC_VER)
@@ -88,8 +90,8 @@ typedef struct xb9_sysv_amd64_entry_binding {
 
 /* Initialize a context for one fixed guest signature and Win64 target.
  * stack_placements contains the compact XB9-100 placements for stack args.
- * A NULL return classification means void; this stage supports only scalar
- * integer or binary floating-point returns of at most eight bytes. */
+ * A NULL return classification means void. The live path also supports a
+ * 16-byte SSE+INTEGER aggregate returned by Win64 sret and SysV XMM0/RAX. */
 xb9_sysv_amd64_entry_capture_status xb9_sysv_amd64_entry_context_initialize(
     xb9_sysv_amd64_entry_context *context,
     xb9_sysv_amd64_win64_target target,
@@ -104,7 +106,8 @@ xb9_sysv_amd64_entry_capture_status xb9_sysv_amd64_entry_context_initialize(
 
 /* SysV entry contract: R10 points to an initialized context. All ordinary
  * SysV argument registers and incoming stack slots are captured before any
- * helper call. The function returns the scalar result in RAX or XMM0. */
+ * helper call. Scalar results return in RAX/XMM0; the supported mixed
+ * aggregate result returns its eightbytes in XMM0 and RAX. */
 uintptr_t XB9_SYSV_ABI xb9_sysv_amd64_sysv_entry_gateway(void);
 
 /* Validate immutable metadata before embedding its address in a thunk stub. */
@@ -120,7 +123,8 @@ void xb9_sysv_amd64_tls_capture_and_invoke(
 
 /* SysV entry contract: R10 points to an immutable entry binding. The gateway
  * captures live arguments, borrows a thread-local reentrant context, invokes
- * the Win64 target, and returns scalar results in RAX or XMM0. */
+ * the Win64 target, and returns the supported scalar or mixed aggregate
+ * result in the matching SysV register bank(s). */
 uintptr_t XB9_SYSV_ABI xb9_sysv_amd64_sysv_tls_entry_gateway(void);
 
 const char *xb9_sysv_amd64_entry_capture_status_name(

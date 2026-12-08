@@ -54,6 +54,8 @@ on:
       - "runtime/windows/sysv_amd64_entry_thunk_manager.c"
       - "docs/architecture/xb9-106-generic-sysv-import-thunk-ownership.md"
       - "docs/architecture/xb9-107-generic-sysv-heterogeneous-import-tests.md"
+      - "docs/architecture/xb9-108-generic-sysv-stack-argument-tests.md"
+      - "docs/architecture/xb9-109-generic-sysv-mixed-aggregate-return.md"
       - "tests/xb9/windows_macho_runtime_application_probe.c"
       - "docs/architecture/xb9-70-root-executable-dependency-transaction.md"
       - "docs/architecture/xb9-71-root-classic-import-binding.md"
@@ -414,6 +416,9 @@ jobs:
           if (-not ($output -match "XB9_108_GENERIC_SYSV_SEVENTH_ARGUMENT_CAPTURED_FROM_STACK_OK")) { throw "XB9-108 SysV stack capture marker missing" }
           if (-not ($output -match "XB9_108_GENERIC_WIN64_OUTGOING_STACK_ARGUMENT_DISPATCHED_OK")) { throw "XB9-108 Win64 outgoing stack dispatch marker missing" }
           if (-not ($output -match "XB9_108_GENERIC_SEVENTH_ARGUMENT_THUNK_RELEASE_AFTER_UNMAP_OK")) { throw "XB9-108 generic stack thunk release marker missing" }
+          if (-not ($output -match "XB9_109_GENERIC_MIXED_AGGREGATE_RETURN_THUNK_OK")) { throw "XB9-109 generic mixed aggregate return marker missing" }
+          if (-not ($output -match "XB9_109_WIN64_HIDDEN_RESULT_TO_SYSV_XMM0_RAX_OK")) { throw "XB9-109 Win64 hidden result translation marker missing" }
+          if (-not ($output -match "XB9_109_GENERIC_AGGREGATE_RETURN_RELEASE_AFTER_UNMAP_OK")) { throw "XB9-109 aggregate return lifetime marker missing" }
           if (-not ($output -match "XB9_86_APPLICATION_OWNED_THUNK_USED_BY_DEPENDENCY_IMPORT_OK")) { throw "XB9-86 dependency thunk selection marker missing" }
           if (-not ($output -match "XB9_86_THUNK_RELEASE_FOLLOWS_ALL_IMAGE_UNMAP_OK")) { throw "XB9-86 full image-unmap thunk lifetime marker missing" }
           if (-not ($output -match "XB9_88_POINTER_UNARY_THUNK_OWNED_BY_APPLICATION_OK")) { throw "XB9-88 owned pointer-unary thunk marker missing" }

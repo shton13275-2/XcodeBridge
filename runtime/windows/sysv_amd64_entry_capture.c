@@ -61,18 +61,56 @@ static int xb9_entry_classification_is_valid(
     return 1;
 }
 
-static int xb9_entry_is_supported_scalar_return(
-    const xb9_sysv_amd64_classification *classification) {
-    if (classification == NULL) return 1;
-    if (!xb9_entry_classification_is_valid(classification) ||
-        classification->type_size > 8u ||
-        classification->is_memory != 0u ||
-        classification->eightbyte_count != 1u)
+static int xb9_entry_is_supported_return(
+    const xb9_sysv_amd64_classification *classification,
+    const xb9_sysv_amd64_signature_plan *signature,
+    int *out_win64_hidden_result_pointer) {
+    const xb9_sysv_amd64_return_plan *plan;
+    if (signature == NULL || out_win64_hidden_result_pointer == NULL)
         return 0;
-    return classification->eightbytes[0] ==
-               XB9_SYSV_AMD64_CLASS_INTEGER ||
-           classification->eightbytes[0] ==
-               XB9_SYSV_AMD64_CLASS_SSE;
+    *out_win64_hidden_result_pointer = 0;
+    if (classification == NULL)
+        return signature->result.has_value == 0u &&
+               signature->result.has_hidden_result_pointer == 0u;
+    if (!xb9_entry_classification_is_valid(classification) ||
+        signature->result.has_value == 0u ||
+        signature->result.is_memory != 0u)
+        return 0;
+    if (classification->type_size <= 8u) {
+        if (classification->is_memory != 0u ||
+            classification->eightbyte_count != 1u ||
+            signature->result.eightbyte_count != 1u ||
+            signature->result.has_hidden_result_pointer != 0u)
+            return 0;
+        return classification->eightbytes[0] ==
+                   XB9_SYSV_AMD64_CLASS_INTEGER ||
+               classification->eightbytes[0] ==
+                   XB9_SYSV_AMD64_CLASS_SSE;
+    }
+
+    /* First generic aggregate-return case: a 16-byte SysV SSE+INTEGER value.
+     * Win64 returns this aggregate indirectly in RCX; SysV returns it in
+     * XMM0 + RAX. Other multi-register/vector/memory returns stay rejected. */
+    if (classification->type_size != 16u ||
+        classification->is_memory != 0u ||
+        classification->eightbyte_count != 2u ||
+        classification->eightbytes[0] != XB9_SYSV_AMD64_CLASS_SSE ||
+        classification->eightbytes[1] != XB9_SYSV_AMD64_CLASS_INTEGER)
+        return 0;
+
+    plan = &signature->result;
+    if (plan->eightbyte_count != 2u ||
+        plan->has_hidden_result_pointer != 0u ||
+        plan->locations[0].kind != XB9_SYSV_AMD64_RETURN_LOCATION_REGISTER ||
+        plan->locations[0].bank != XB9_SYSV_AMD64_RETURN_BANK_SSE ||
+        plan->locations[0].register_index != 0u ||
+        plan->locations[1].kind != XB9_SYSV_AMD64_RETURN_LOCATION_REGISTER ||
+        plan->locations[1].bank != XB9_SYSV_AMD64_RETURN_BANK_INTEGER ||
+        plan->locations[1].register_index != 0u)
+        return 0;
+
+    *out_win64_hidden_result_pointer = 1;
+    return 1;
 }
 
 xb9_sysv_amd64_entry_capture_status xb9_sysv_amd64_entry_context_initialize(
@@ -87,6 +125,7 @@ xb9_sysv_amd64_entry_capture_status xb9_sysv_amd64_entry_context_initialize(
     const xb9_sysv_amd64_win64_value_kind *value_kinds,
     size_t argument_count) {
     size_t index, expected_stack_count = 0u, previous_stack_end = 0u;
+    int win64_hidden_result_pointer = 0;
 
     if (context == NULL || target == NULL || signature == NULL ||
         (argument_count != 0u &&
@@ -106,7 +145,12 @@ xb9_sysv_amd64_entry_capture_status xb9_sysv_amd64_entry_context_initialize(
         signature->stack_area.alignment < 16u)
         return XB9_SYSV_AMD64_ENTRY_CAPTURE_INVALID_SIGNATURE;
 
-    if (!xb9_entry_is_supported_scalar_return(return_classification))
+    if (!xb9_entry_is_supported_return(
+            return_classification, signature,
+            &win64_hidden_result_pointer))
+        return XB9_SYSV_AMD64_ENTRY_CAPTURE_UNSUPPORTED_RETURN;
+    if (win64_hidden_result_pointer != 0 &&
+        argument_count >= XB9_SYSV_AMD64_WIN64_MAX_ARGUMENTS)
         return XB9_SYSV_AMD64_ENTRY_CAPTURE_UNSUPPORTED_RETURN;
 
     for (index = 0u; index < argument_count; ++index) {
@@ -212,6 +256,8 @@ xb9_sysv_amd64_entry_capture_status xb9_sysv_amd64_entry_context_initialize(
     context->return_classification = return_classification;
     context->value_kinds = value_kinds;
     context->argument_count = argument_count;
+    context->win64_uses_hidden_result_pointer =
+        (uint8_t)win64_hidden_result_pointer;
     context->status = XB9_SYSV_AMD64_ENTRY_CAPTURE_OK;
     return XB9_SYSV_AMD64_ENTRY_CAPTURE_OK;
 }
@@ -317,10 +363,13 @@ void xb9_sysv_amd64_capture_and_invoke(xb9_sysv_amd64_entry_context *context) {
         if (context->status != XB9_SYSV_AMD64_ENTRY_CAPTURE_OK) return;
     }
 
-    if (xb9_sysv_amd64_build_win64_call_frame(
+    if (xb9_sysv_amd64_build_win64_call_frame_with_hidden_result(
             context->argument_plans, context->classifications,
             context->signature, values, context->argument_count,
-            &context->win64_frame) != XB9_SYSV_AMD64_WIN64_CALL_FRAME_OK) {
+            context->win64_uses_hidden_result_pointer != 0u
+                ? context->win64_return_storage : NULL,
+            &context->win64_frame) !=
+        XB9_SYSV_AMD64_WIN64_CALL_FRAME_OK) {
         context->status =
             XB9_SYSV_AMD64_ENTRY_CAPTURE_MATERIALIZATION_FAILED;
         return;
@@ -328,8 +377,17 @@ void xb9_sysv_amd64_capture_and_invoke(xb9_sysv_amd64_entry_context *context) {
 
     invoke_status = xb9_sysv_amd64_win64_invoke_frame(
         context->target, &context->win64_frame, &context->result);
-    if (invoke_status != XB9_SYSV_AMD64_WIN64_INVOKE_OK)
+    if (invoke_status != XB9_SYSV_AMD64_WIN64_INVOKE_OK) {
         context->status = XB9_SYSV_AMD64_ENTRY_CAPTURE_DISPATCH_FAILED;
+        return;
+    }
+
+    if (context->win64_uses_hidden_result_pointer != 0u) {
+        memcpy(context->result.sse_xmm0,
+               context->win64_return_storage, 8u);
+        memcpy(&context->result.integer_rax,
+               context->win64_return_storage + 8u, 8u);
+    }
 }
 
 typedef struct xb9_sysv_amd64_entry_tls_pool {

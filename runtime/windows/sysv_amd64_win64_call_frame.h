@@ -105,6 +105,18 @@ xb9_sysv_amd64_build_win64_call_frame(
     size_t argument_count,
     xb9_sysv_amd64_win64_call_frame *out_frame);
 
+/* Win64 hidden-result variant: RCX receives hidden_result_buffer and source
+ * arguments shift by one positional slot. The buffer must live through call. */
+xb9_sysv_amd64_win64_call_frame_status
+xb9_sysv_amd64_build_win64_call_frame_with_hidden_result(
+    const xb9_sysv_amd64_argument_plan *sysv_argument_plans,
+    const xb9_sysv_amd64_classification *sysv_argument_classifications,
+    const xb9_sysv_amd64_signature_plan *sysv_signature,
+    const xb9_sysv_amd64_win64_argument_value *arguments,
+    size_t argument_count,
+    void *hidden_result_buffer,
+    xb9_sysv_amd64_win64_call_frame *out_frame);
+
 const char *xb9_sysv_amd64_win64_call_frame_status_name(
     xb9_sysv_amd64_win64_call_frame_status status);
 
