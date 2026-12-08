@@ -549,7 +549,7 @@ xb_macho_map_discovered_application_with_pointer_unary_callbacks(
         binding_count > XB_MACHO_IMPORT_BRIDGE_MAX_ENTRIES ||
         out_result == NULL || out_result->root_image.allocation != NULL ||
         out_result->dylibs.image_count != 0u ||
-        out_result->pointer_unary_import_thunk_count != 0u ||
+        out_result->ext80_import_thunk_count != 0u ||
         out_result->pointer_unary_import_thunk_count != 0u ||
         out_result->root_file_bytes != NULL ||
         out_result->root_file_size != 0u)
