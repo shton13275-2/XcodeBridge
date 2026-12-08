@@ -124,26 +124,38 @@ static int xb9_entry_is_supported_return(
         signature->result.is_memory != 0u)
         return 0;
 
-    /* First generic aggregate-return case: a 16-byte SysV SSE+INTEGER value.
-     * Win64 returns this aggregate indirectly in RCX; SysV returns it in
-     * XMM0 + RAX. Other multi-register/vector/memory returns stay rejected. */
+    /* A Windows x64 16-byte UDT uses an indirect hidden result buffer.
+     * The generic gateway translates its bytes to either SysV RAX+RDX
+     * (INTEGER+INTEGER) or XMM0+RAX (SSE+INTEGER). */
     if (classification->type_size != 16u ||
         classification->is_memory != 0u ||
-        classification->eightbyte_count != 2u ||
-        classification->eightbytes[0] != XB9_SYSV_AMD64_CLASS_SSE ||
-        classification->eightbytes[1] != XB9_SYSV_AMD64_CLASS_INTEGER)
+        classification->eightbyte_count != 2u)
         return 0;
 
     plan = &signature->result;
     if (plan->eightbyte_count != 2u ||
         plan->has_hidden_result_pointer != 0u ||
         plan->locations[0].kind != XB9_SYSV_AMD64_RETURN_LOCATION_REGISTER ||
-        plan->locations[0].bank != XB9_SYSV_AMD64_RETURN_BANK_SSE ||
-        plan->locations[0].register_index != 0u ||
-        plan->locations[1].kind != XB9_SYSV_AMD64_RETURN_LOCATION_REGISTER ||
-        plan->locations[1].bank != XB9_SYSV_AMD64_RETURN_BANK_INTEGER ||
-        plan->locations[1].register_index != 0u)
+        plan->locations[1].kind != XB9_SYSV_AMD64_RETURN_LOCATION_REGISTER)
         return 0;
+
+    if (classification->eightbytes[0] == XB9_SYSV_AMD64_CLASS_INTEGER &&
+        classification->eightbytes[1] == XB9_SYSV_AMD64_CLASS_INTEGER) {
+        if (plan->locations[0].bank != XB9_SYSV_AMD64_RETURN_BANK_INTEGER ||
+            plan->locations[0].register_index != 0u ||
+            plan->locations[1].bank != XB9_SYSV_AMD64_RETURN_BANK_INTEGER ||
+            plan->locations[1].register_index != 1u)
+            return 0;
+    } else if (classification->eightbytes[0] == XB9_SYSV_AMD64_CLASS_SSE &&
+               classification->eightbytes[1] == XB9_SYSV_AMD64_CLASS_INTEGER) {
+        if (plan->locations[0].bank != XB9_SYSV_AMD64_RETURN_BANK_SSE ||
+            plan->locations[0].register_index != 0u ||
+            plan->locations[1].bank != XB9_SYSV_AMD64_RETURN_BANK_INTEGER ||
+            plan->locations[1].register_index != 0u)
+            return 0;
+    } else {
+        return 0;
+    }
 
     *out_win64_hidden_result_pointer = 1;
     return 1;
@@ -435,10 +447,20 @@ void xb9_sysv_amd64_capture_and_invoke(xb9_sysv_amd64_entry_context *context) {
         memset(context->result.sse_xmm0, 0,
                sizeof(context->result.sse_xmm0));
     } else if (context->win64_uses_hidden_result_pointer != 0u) {
-        memcpy(context->result.sse_xmm0,
-               context->win64_return_storage, 8u);
-        memcpy(&context->result.integer_rax,
-               context->win64_return_storage + 8u, 8u);
+        if (context->return_classification->eightbytes[0] ==
+                XB9_SYSV_AMD64_CLASS_INTEGER &&
+            context->return_classification->eightbytes[1] ==
+                XB9_SYSV_AMD64_CLASS_INTEGER) {
+            memcpy(&context->result.integer_rax,
+                   context->win64_return_storage, 8u);
+            memcpy(&context->result.integer_rdx,
+                   context->win64_return_storage + 8u, 8u);
+        } else {
+            memcpy(context->result.sse_xmm0,
+                   context->win64_return_storage, 8u);
+            memcpy(&context->result.integer_rax,
+                   context->win64_return_storage + 8u, 8u);
+        }
     }
 }
 

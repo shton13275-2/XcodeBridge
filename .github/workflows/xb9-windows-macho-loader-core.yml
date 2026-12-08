@@ -57,6 +57,7 @@ on:
       - "docs/architecture/xb9-108-generic-sysv-stack-argument-tests.md"
       - "docs/architecture/xb9-109-generic-sysv-mixed-aggregate-return.md"
       - "docs/architecture/xb9-110-generic-sysv-memory-sret.md"
+      - "docs/architecture/xb9-111-generic-sysv-integer-pair-return.md"
       - "tests/xb9/windows_macho_runtime_application_probe.c"
       - "docs/architecture/xb9-70-root-executable-dependency-transaction.md"
       - "docs/architecture/xb9-71-root-classic-import-binding.md"
@@ -424,6 +425,9 @@ jobs:
           if (-not ($output -match "XB9_110_SYSV_RDI_SRET_TO_WIN64_RCX_BUFFER_AND_BACK_OK")) { throw "XB9-110 SysV/Win64 hidden result translation marker missing" }
           if (-not ($output -match "XB9_110_GENERIC_LARGE_SRET_ARGUMENT_REGISTER_SHIFTS_OK")) { throw "XB9-110 large sret argument shift marker missing" }
           if (-not ($output -match "XB9_110_GENERIC_MEMORY_SRET_RELEASE_AFTER_UNMAP_OK")) { throw "XB9-110 memory sret release marker missing" }
+          if (-not ($output -match "XB9_111_GENERIC_INTEGER_PAIR_RETURN_THUNK_OK")) { throw "XB9-111 generic integer-pair return thunk marker missing" }
+          if (-not ($output -match "XB9_111_SYSV_RAX_RDX_FROM_WIN64_HIDDEN_RESULT_BUFFER_OK")) { throw "XB9-111 RAX/RDX return translation marker missing" }
+          if (-not ($output -match "XB9_111_GENERIC_INTEGER_PAIR_RETURN_RELEASE_AFTER_UNMAP_OK")) { throw "XB9-111 integer-pair return release marker missing" }
           if (-not ($output -match "XB9_86_APPLICATION_OWNED_THUNK_USED_BY_DEPENDENCY_IMPORT_OK")) { throw "XB9-86 dependency thunk selection marker missing" }
           if (-not ($output -match "XB9_86_THUNK_RELEASE_FOLLOWS_ALL_IMAGE_UNMAP_OK")) { throw "XB9-86 full image-unmap thunk lifetime marker missing" }
           if (-not ($output -match "XB9_88_POINTER_UNARY_THUNK_OWNED_BY_APPLICATION_OK")) { throw "XB9-88 owned pointer-unary thunk marker missing" }

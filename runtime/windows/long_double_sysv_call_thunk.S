@@ -599,6 +599,29 @@ xb9_test_call_sysv_large_aggregate_return_entry_win64:
     ret
 .seh_endproc
 
+
+/*
+ * XB9-111: Return a 16-byte INTEGER+INTEGER SysV aggregate via RAX/RDX.
+ * Win64 caller invokes a no-argument SysV entry thunk and folds both return
+ * registers into RAX for an ordinary C test assertion.
+ */
+.p2align 4
+.globl xb9_test_call_sysv_integer_pair_return_entry_win64
+.seh_proc xb9_test_call_sysv_integer_pair_return_entry_win64
+xb9_test_call_sysv_integer_pair_return_entry_win64:
+    sub rsp, 40
+    .seh_stackalloc 40
+    .seh_endprologue
+
+    mov r11, rcx
+    call r11
+    mov r10, rdx
+    xor rax, r10
+
+    add rsp, 40
+    ret
+.seh_endproc
+
 /*
  * XB9-97: one exact mixed-class aggregate argument AND return.
  *
