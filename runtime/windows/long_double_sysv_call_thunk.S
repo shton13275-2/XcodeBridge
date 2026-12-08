@@ -58,6 +58,7 @@ xb9_test_call_sysv_ext80_unary:
     mov rax, rdi                               /* input ext80 pointer */
     mov r10, qword ptr [rax]
     mov qword ptr [rsp], r10
+    mov qword ptr [rsp + 8], 0
     movzx r10d, word ptr [rax + 8]
     mov word ptr [rsp + 8], r10w
 
@@ -71,5 +72,6 @@ xb9_test_call_sysv_ext80_unary:
 
     add rsp, 16
     pop rbx
+    xor eax, eax
     ret
 
