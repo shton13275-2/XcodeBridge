@@ -160,6 +160,14 @@ static int xb9_entry_is_supported_return(
             plan->locations[1].bank != XB9_SYSV_AMD64_RETURN_BANK_SSE ||
             plan->locations[1].register_index != 1u)
             return 0;
+    } else if (classification->eightbytes[0] ==
+                   XB9_SYSV_AMD64_CLASS_INTEGER &&
+               classification->eightbytes[1] == XB9_SYSV_AMD64_CLASS_SSE) {
+        if (plan->locations[0].bank != XB9_SYSV_AMD64_RETURN_BANK_INTEGER ||
+            plan->locations[0].register_index != 0u ||
+            plan->locations[1].bank != XB9_SYSV_AMD64_RETURN_BANK_SSE ||
+            plan->locations[1].register_index != 0u)
+            return 0;
     } else {
         return 0;
     }
@@ -469,6 +477,14 @@ void xb9_sysv_amd64_capture_and_invoke(xb9_sysv_amd64_entry_context *context) {
             memcpy(context->result.sse_xmm0,
                    context->win64_return_storage, 8u);
             memcpy(context->result.sse_xmm1,
+                   context->win64_return_storage + 8u, 8u);
+        } else if (context->return_classification->eightbytes[0] ==
+                       XB9_SYSV_AMD64_CLASS_INTEGER &&
+                   context->return_classification->eightbytes[1] ==
+                       XB9_SYSV_AMD64_CLASS_SSE) {
+            memcpy(&context->result.integer_rax,
+                   context->win64_return_storage, 8u);
+            memcpy(context->result.sse_xmm0,
                    context->win64_return_storage + 8u, 8u);
         } else {
             memcpy(context->result.sse_xmm0,
