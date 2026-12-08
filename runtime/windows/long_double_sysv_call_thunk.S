@@ -622,6 +622,29 @@ xb9_test_call_sysv_integer_pair_return_entry_win64:
     ret
 .seh_endproc
 
+
+/*
+ * XB9-112: Fold both SysV SSE aggregate return registers into a scalar
+ * fingerprint for the Windows-native runtime-application probe.
+ */
+.p2align 4
+.globl xb9_test_call_sysv_sse_pair_return_entry_win64
+.seh_proc xb9_test_call_sysv_sse_pair_return_entry_win64
+xb9_test_call_sysv_sse_pair_return_entry_win64:
+    sub rsp, 40
+    .seh_stackalloc 40
+    .seh_endprologue
+
+    mov r11, rcx
+    call r11
+    movq rax, xmm0
+    movq r10, xmm1
+    xor rax, r10
+
+    add rsp, 40
+    ret
+.seh_endproc
+
 /*
  * XB9-97: one exact mixed-class aggregate argument AND return.
  *

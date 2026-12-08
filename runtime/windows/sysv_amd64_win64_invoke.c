@@ -1,6 +1,7 @@
 #include "sysv_amd64_win64_invoke.h"
 
 #include <stddef.h>
+#include <string.h>
 
 _Static_assert(sizeof(uintptr_t) == 8u,
                "XB9 Win64 dispatcher requires 64-bit pointers");
@@ -13,7 +14,11 @@ _Static_assert(offsetof(xb9_sysv_amd64_win64_call_frame, stack_arguments) == 144
 _Static_assert(offsetof(xb9_sysv_amd64_win64_return_snapshot, integer_rdx) == 8u,
                "Win64 dispatcher SysV RDX staging offset changed");
 _Static_assert(offsetof(xb9_sysv_amd64_win64_return_snapshot, sse_xmm0) == 16u,
-               "Win64 dispatcher result XMM offset changed");
+               "Win64 dispatcher result XMM0 offset changed");
+_Static_assert(offsetof(xb9_sysv_amd64_win64_return_snapshot, sse_xmm1) == 32u,
+               "Win64 dispatcher SysV XMM1 staging offset changed");
+_Static_assert(sizeof(xb9_sysv_amd64_win64_return_snapshot) == 48u,
+               "Win64 dispatcher return snapshot size changed");
 
 extern void xb9_sysv_amd64_win64_invoke_frame_asm(
     xb9_sysv_amd64_win64_target target,
@@ -64,6 +69,7 @@ xb9_sysv_amd64_win64_invoke_status xb9_sysv_amd64_win64_invoke_frame(
     }
 
     out_result->integer_rdx = 0u;
+    memset(out_result->sse_xmm1, 0, sizeof(out_result->sse_xmm1));
     xb9_sysv_amd64_win64_invoke_frame_asm(target, frame, out_result);
     return XB9_SYSV_AMD64_WIN64_INVOKE_OK;
 }

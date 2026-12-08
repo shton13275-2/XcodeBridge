@@ -18,6 +18,8 @@ typedef struct xb9_sysv_amd64_win64_return_snapshot {
     /* Staging slot for SysV's second INTEGER-class aggregate return word. */
     uintptr_t integer_rdx;
     _Alignas(16) unsigned char sse_xmm0[16u];
+    /* Staging slot for SysV's second SSE-class aggregate return register. */
+    _Alignas(16) unsigned char sse_xmm1[16u];
 } xb9_sysv_amd64_win64_return_snapshot;
 #if defined(_MSC_VER)
 #pragma warning(pop)
