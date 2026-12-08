@@ -73,4 +73,3 @@ xb9_test_call_sysv_ext80_unary:
     pop rbx
     ret
 
-.section .note.GNU-stack,"",@progbits
