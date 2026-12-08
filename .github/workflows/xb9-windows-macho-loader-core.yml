@@ -20,6 +20,7 @@ on:
       - "tests/xb9/windows_long_double_dynamic_thunk_probe.c"
       - "docs/architecture/xb9-82-sysv-ext80-call-thunk.md"
       - "docs/architecture/xb9-83-dynamic-ext80-thunk-manager.md"
+      - "docs/architecture/xb9-84-application-owned-import-thunks.md"
       - "runtime/windows/macho_runtime_application.c"
       - "runtime/windows/macho_runtime_application.h"
       - "tests/xb9/windows_macho_runtime_application_probe.c"
