@@ -29,7 +29,9 @@ typedef enum xb_macho_import_bridge_signature {
     /* Guest and host: uintptr_t(uintptr_t), with SysV RDI -> Win64 RCX. */
     XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_UNARY = 3,
     /* Guest and host: uintptr_t(uintptr_t, uintptr_t), RDI/RSI -> RCX/RDX. */
-    XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_BINARY = 4
+    XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_BINARY = 4,
+    /* Four uintptr_t args: SysV RDI/RSI/RDX/RCX -> Win64 RCX/RDX/R8/R9. */
+    XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_QUAD = 5
 } xb_macho_import_bridge_signature;
 
 typedef enum xb_macho_import_bridge_status {
