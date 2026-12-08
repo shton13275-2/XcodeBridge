@@ -70,6 +70,16 @@ xb_macho_runtime_application_status xb_macho_map_discovered_application(
     xb_macho_runtime_application_result *out_result,
     xb_macho_runtime_application_diagnostic *diagnostic);
 
+/* Variant that applies exact symbol-specific bridge overrides to both root
+ * classic and chained imports. The registry remains caller-owned for the
+ * duration of the call. A NULL registry preserves direct binding. */
+xb_macho_runtime_application_status
+xb_macho_map_discovered_application_with_import_bridges(
+    const xb_macho_runtime_discovery_result *discovery,
+    const xb_macho_import_bridge_registry *bridge_registry,
+    xb_macho_runtime_application_result *out_result,
+    xb_macho_runtime_application_diagnostic *diagnostic);
+
 /* Release the root mapping and all retained dependency mappings. */
 int xb_macho_release_discovered_application(
     xb_macho_runtime_application_result *result);
