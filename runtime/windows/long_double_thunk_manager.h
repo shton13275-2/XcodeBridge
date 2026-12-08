@@ -29,6 +29,8 @@ typedef uintptr_t (__cdecl *xb9_sysv_pointer_double_pointer_win64_callback)(
     uintptr_t first, double second, uintptr_t third);
 typedef uintptr_t (__cdecl *xb9_sysv_mixed_aggregate_win64_callback)(
     xb9_sysv_mixed_aggregate_argument value);
+typedef xb9_sysv_mixed_aggregate_argument (__cdecl
+    *xb9_sysv_mixed_aggregate_return_win64_callback)(void);
 #else
 #include "long_double_callback_bridge.h"
 typedef uintptr_t (XB9_WIN64_ABI *xb9_sysv_pointer_unary_win64_callback)(
@@ -44,6 +46,8 @@ typedef uintptr_t (XB9_WIN64_ABI *xb9_sysv_pointer_double_pointer_win64_callback
     uintptr_t first, double second, uintptr_t third);
 typedef uintptr_t (XB9_WIN64_ABI *xb9_sysv_mixed_aggregate_win64_callback)(
     xb9_sysv_mixed_aggregate_argument value);
+typedef xb9_sysv_mixed_aggregate_argument (XB9_WIN64_ABI
+    *xb9_sysv_mixed_aggregate_return_win64_callback)(void);
 #endif
 
 #ifdef __cplusplus
@@ -77,6 +81,8 @@ typedef xb9_long_double_sysv_ext80_thunk xb9_sysv_pointer_quad_thunk;
 typedef xb9_long_double_sysv_ext80_thunk xb9_sysv_pointer_septenary_thunk;
 typedef xb9_long_double_sysv_ext80_thunk xb9_sysv_pointer_double_pointer_thunk;
 typedef xb9_long_double_sysv_ext80_thunk xb9_sysv_mixed_aggregate_thunk;
+typedef xb9_long_double_sysv_ext80_thunk
+    xb9_sysv_mixed_aggregate_return_thunk;
 
 /* Create a SysV ext80 long double(long double) guest entry point that calls
  * exactly the supplied Win64 double(double) callback. The generated stub is
@@ -154,6 +160,19 @@ xb9_sysv_mixed_aggregate_thunk_create(
 xb9_long_double_thunk_status
 xb9_sysv_mixed_aggregate_thunk_destroy(
     xb9_sysv_mixed_aggregate_thunk *thunk);
+
+/* XB9-96: return struct { double floating; uintptr_t integer; } from a Win64
+ * callback through the SysV result registers XMM0 + RAX. Win64 writes the
+ * 16-byte result through its hidden RCX result pointer; the gateway creates
+ * an aligned call-scoped buffer, then loads its fields into SysV registers. */
+xb9_long_double_thunk_status
+xb9_sysv_mixed_aggregate_return_thunk_create(
+    xb9_sysv_mixed_aggregate_return_win64_callback callback,
+    xb9_sysv_mixed_aggregate_return_thunk *out_thunk);
+
+xb9_long_double_thunk_status
+xb9_sysv_mixed_aggregate_return_thunk_destroy(
+    xb9_sysv_mixed_aggregate_return_thunk *thunk);
 
 /* Release the generated code page. An all-zero descriptor is accepted and
  * remains all-zero, making cleanup paths safely repeatable. */
