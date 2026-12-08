@@ -34,7 +34,7 @@ int main(void) {
         }
     };
     const xb_macho_import_bridge_registry valid_registry = {
-        valid_entries, 2u
+        valid_entries, 3u
     };
     const xb_macho_import_bridge_entry duplicate_entries[] = {
         {
