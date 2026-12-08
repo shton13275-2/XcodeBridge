@@ -515,3 +515,55 @@ xb9_test_call_sysv_mixed_aggregate_entry_win64:
     pop rdi
     ret
 .seh_endproc
+
+
+/*
+ * XB9-96: return one exact mixed-class 16-byte aggregate from a Win64 callback.
+ *
+ * SysV guest result: struct { double floating; uintptr_t integer; }
+ *   SSE result -> XMM0; INTEGER result -> RAX.
+ * Win64 callback result: 16-byte structure returned indirectly.
+ *   Caller-provided result buffer address is the hidden first argument in RCX;
+ *   the callback returns that same address in RAX.
+ *
+ * The gateway reserves shadow space and an aligned 16-byte local result
+ * buffer at [RSP+32]. It then translates the buffer's fields into XMM0 + RAX.
+ */
+.p2align 4
+.globl xb9_sysv_mixed_aggregate_return_gateway
+.seh_proc xb9_sysv_mixed_aggregate_return_gateway
+xb9_sysv_mixed_aggregate_return_gateway:
+    sub rsp, 56
+    .seh_stackalloc 56
+    .seh_endprologue
+
+    lea rcx, [rsp + 32]                        /* Win64 hidden result pointer */
+    call r11                                  /* callback fills 16-byte result */
+    movsd xmm0, qword ptr [rsp + 32]           /* SysV SSE result */
+    mov rax, qword ptr [rsp + 40]              /* SysV INTEGER result */
+
+    add rsp, 56
+    ret
+.seh_endproc
+
+/*
+ * Test-only Win64 wrapper:
+ *   RCX = generated SysV entry point
+ * It calls the no-argument SysV function, then folds XMM0/RAX into a scalar
+ * so the MSVC application probe can validate both returned fields.
+ */
+.p2align 4
+.globl xb9_test_call_sysv_mixed_aggregate_return_entry_win64
+.seh_proc xb9_test_call_sysv_mixed_aggregate_return_entry_win64
+xb9_test_call_sysv_mixed_aggregate_return_entry_win64:
+    mov r11, rcx
+    sub rsp, 40                               /* Win64 shadow + alignment */
+    .seh_stackalloc 40
+    .seh_endprologue
+    call r11
+    add rsp, 40
+
+    movq rdx, xmm0
+    xor rax, rdx
+    ret
+.seh_endproc
