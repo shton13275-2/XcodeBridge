@@ -40,7 +40,9 @@ xb_macho_import_bridge_status xb_macho_validate_import_bridge_registry(
             entry->signature !=
                 XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_QUAD &&
             entry->signature !=
-                XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_SEPTENARY)
+                XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_SEPTENARY &&
+            entry->signature !=
+                XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_DOUBLE_POINTER)
             return XB_MACHO_IMPORT_BRIDGE_UNSUPPORTED_SIGNATURE;
 
         for (j = 0u; j < i; ++j) {
