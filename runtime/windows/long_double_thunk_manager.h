@@ -15,6 +15,9 @@ typedef uintptr_t (__cdecl *xb9_sysv_pointer_binary_win64_callback)(
     uintptr_t first, uintptr_t second);
 typedef uintptr_t (__cdecl *xb9_sysv_pointer_quad_win64_callback)(
     uintptr_t first, uintptr_t second, uintptr_t third, uintptr_t fourth);
+typedef uintptr_t (__cdecl *xb9_sysv_pointer_septenary_win64_callback)(
+    uintptr_t first, uintptr_t second, uintptr_t third, uintptr_t fourth,
+    uintptr_t fifth, uintptr_t sixth, uintptr_t seventh);
 #else
 #include "long_double_callback_bridge.h"
 typedef uintptr_t (XB9_WIN64_ABI *xb9_sysv_pointer_unary_win64_callback)(
@@ -23,6 +26,9 @@ typedef uintptr_t (XB9_WIN64_ABI *xb9_sysv_pointer_binary_win64_callback)(
     uintptr_t first, uintptr_t second);
 typedef uintptr_t (XB9_WIN64_ABI *xb9_sysv_pointer_quad_win64_callback)(
     uintptr_t first, uintptr_t second, uintptr_t third, uintptr_t fourth);
+typedef uintptr_t (XB9_WIN64_ABI *xb9_sysv_pointer_septenary_win64_callback)(
+    uintptr_t first, uintptr_t second, uintptr_t third, uintptr_t fourth,
+    uintptr_t fifth, uintptr_t sixth, uintptr_t seventh);
 #endif
 
 #ifdef __cplusplus
@@ -53,6 +59,7 @@ typedef struct xb9_long_double_sysv_ext80_thunk {
 typedef xb9_long_double_sysv_ext80_thunk xb9_sysv_pointer_unary_thunk;
 typedef xb9_long_double_sysv_ext80_thunk xb9_sysv_pointer_binary_thunk;
 typedef xb9_long_double_sysv_ext80_thunk xb9_sysv_pointer_quad_thunk;
+typedef xb9_long_double_sysv_ext80_thunk xb9_sysv_pointer_septenary_thunk;
 
 /* Create a SysV ext80 long double(long double) guest entry point that calls
  * exactly the supplied Win64 double(double) callback. The generated stub is
@@ -94,6 +101,18 @@ xb9_sysv_pointer_quad_thunk_create(
 xb9_long_double_thunk_status
 xb9_sysv_pointer_quad_thunk_destroy(
     xb9_sysv_pointer_quad_thunk *thunk);
+
+/* SysV seven-pointer-argument guest to Win64 callback. Guest args 1-6 are
+ * in RDI/RSI/RDX/RCX/R8/R9 and arg 7 is at entry RSP+8. Win64 args 5-7 are
+ * written to the outgoing stack after the 32-byte shadow area. */
+xb9_long_double_thunk_status
+xb9_sysv_pointer_septenary_thunk_create(
+    xb9_sysv_pointer_septenary_win64_callback callback,
+    xb9_sysv_pointer_septenary_thunk *out_thunk);
+
+xb9_long_double_thunk_status
+xb9_sysv_pointer_septenary_thunk_destroy(
+    xb9_sysv_pointer_septenary_thunk *thunk);
 
 /* Release the generated code page. An all-zero descriptor is accepted and
  * remains all-zero, making cleanup paths safely repeatable. */
