@@ -22,7 +22,8 @@ typedef enum xb_macho_import_bridge_abi {
  * carry C prototypes and cannot be used to infer a signature. */
 typedef enum xb_macho_import_bridge_signature {
     XB_MACHO_IMPORT_BRIDGE_SIGNATURE_INVALID = 0,
-    XB_MACHO_IMPORT_BRIDGE_SIGNATURE_DOUBLE_DOUBLE = 1
+    XB_MACHO_IMPORT_BRIDGE_SIGNATURE_DOUBLE_DOUBLE = 1,
+    XB_MACHO_IMPORT_BRIDGE_SIGNATURE_LONG_DOUBLE_DOUBLE = 2
 } xb_macho_import_bridge_signature;
 
 typedef enum xb_macho_import_bridge_status {
