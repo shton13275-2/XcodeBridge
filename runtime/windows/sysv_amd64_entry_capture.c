@@ -19,10 +19,52 @@ _Static_assert(offsetof(xb9_sysv_amd64_entry_context, win64_frame) == 4384u,
 _Static_assert(offsetof(xb9_sysv_amd64_entry_context, result) == 6688u,
                "Win64 result snapshot offset changed");
 
+static int xb9_entry_is_power_of_two(size_t value) {
+    return value != 0u && (value & (value - 1u)) == 0u;
+}
+
+static int xb9_entry_classification_is_valid(
+    const xb9_sysv_amd64_classification *classification) {
+    size_t expected_count, index;
+    if (classification == NULL || classification->type_size == 0u ||
+        classification->type_size > XB9_SYSV_AMD64_ENTRY_MAX_ARGUMENT_BYTES ||
+        !xb9_entry_is_power_of_two(classification->type_alignment) ||
+        classification->type_alignment >
+            XB9_SYSV_AMD64_WIN64_INDIRECT_ALIGNMENT ||
+        classification->is_memory > 1u)
+        return 0;
+
+    expected_count = 1u + ((classification->type_size - 1u) / 8u);
+    if (expected_count > XB9_SYSV_AMD64_MAX_EIGHTBYTES)
+        expected_count = XB9_SYSV_AMD64_MAX_EIGHTBYTES;
+    if (classification->eightbyte_count != expected_count) return 0;
+
+    for (index = 0u; index < expected_count; ++index) {
+        xb9_sysv_amd64_eightbyte_class cls = classification->eightbytes[index];
+        if (classification->is_memory) {
+            if (cls != XB9_SYSV_AMD64_CLASS_MEMORY) return 0;
+            continue;
+        }
+        if (cls < XB9_SYSV_AMD64_CLASS_NO_CLASS ||
+            cls > XB9_SYSV_AMD64_CLASS_SSEUP ||
+            cls == XB9_SYSV_AMD64_CLASS_MEMORY)
+            return 0;
+        if (cls == XB9_SYSV_AMD64_CLASS_SSEUP) {
+            if (index == 0u) return 0;
+            if (classification->eightbytes[index - 1u] !=
+                    XB9_SYSV_AMD64_CLASS_SSE &&
+                classification->eightbytes[index - 1u] !=
+                    XB9_SYSV_AMD64_CLASS_SSEUP)
+                return 0;
+        }
+    }
+    return 1;
+}
+
 static int xb9_entry_is_supported_scalar_return(
     const xb9_sysv_amd64_classification *classification) {
     if (classification == NULL) return 1;
-    if (classification->type_size == 0u ||
+    if (!xb9_entry_classification_is_valid(classification) ||
         classification->type_size > 8u ||
         classification->is_memory != 0u ||
         classification->eightbyte_count != 1u)
@@ -44,7 +86,7 @@ xb9_sysv_amd64_entry_capture_status xb9_sysv_amd64_entry_context_initialize(
     const xb9_sysv_amd64_classification *return_classification,
     const xb9_sysv_amd64_win64_value_kind *value_kinds,
     size_t argument_count) {
-    size_t index;
+    size_t index, expected_stack_count = 0u, previous_stack_end = 0u;
 
     if (context == NULL || target == NULL || signature == NULL ||
         (argument_count != 0u &&
@@ -56,9 +98,12 @@ xb9_sysv_amd64_entry_capture_status xb9_sysv_amd64_entry_context_initialize(
     if (argument_count > XB9_SYSV_AMD64_WIN64_MAX_ARGUMENTS ||
         signature->argument_count != argument_count ||
         stack_placement_count != signature->stack_area.stack_argument_count ||
-        (argument_count == 0u &&
-         (signature->argument_registers_used.integer_registers_used != 0u ||
-          signature->argument_registers_used.sse_registers_used != 0u)))
+        signature->argument_registers_used.integer_registers_used >
+            XB9_SYSV_AMD64_INTEGER_ARGUMENT_REGISTERS ||
+        signature->argument_registers_used.sse_registers_used >
+            XB9_SYSV_AMD64_SSE_ARGUMENT_REGISTERS ||
+        !xb9_entry_is_power_of_two(signature->stack_area.alignment) ||
+        signature->stack_area.alignment < 16u)
         return XB9_SYSV_AMD64_ENTRY_CAPTURE_INVALID_SIGNATURE;
 
     if (!xb9_entry_is_supported_scalar_return(return_classification))
@@ -68,27 +113,88 @@ xb9_sysv_amd64_entry_capture_status xb9_sysv_amd64_entry_context_initialize(
         const xb9_sysv_amd64_classification *classification =
             &classifications[index];
         const xb9_sysv_amd64_argument_plan *plan = &argument_plans[index];
-        if (classification->type_size == 0u ||
-            classification->type_size >
-                XB9_SYSV_AMD64_ENTRY_MAX_ARGUMENT_BYTES ||
+        size_t slot;
+
+        if (!xb9_entry_classification_is_valid(classification) ||
             classification->eightbyte_count != plan->eightbyte_count ||
-            classification->is_memory > 1u ||
             plan->is_stack > 1u)
             return XB9_SYSV_AMD64_ENTRY_CAPTURE_UNSUPPORTED_ARGUMENT;
         if (value_kinds[index] < XB9_SYSV_AMD64_WIN64_VALUE_INTEGER ||
             value_kinds[index] > XB9_SYSV_AMD64_WIN64_VALUE_VECTOR)
             return XB9_SYSV_AMD64_ENTRY_CAPTURE_UNSUPPORTED_ARGUMENT;
+
+        if (plan->is_stack) {
+            ++expected_stack_count;
+            if (plan->stack_size < classification->type_size ||
+                !xb9_entry_is_power_of_two(plan->stack_alignment) ||
+                plan->stack_alignment < classification->type_alignment)
+                return XB9_SYSV_AMD64_ENTRY_CAPTURE_STACK_LAYOUT_INVALID;
+            continue;
+        }
+
+        if (classification->is_memory)
+            return XB9_SYSV_AMD64_ENTRY_CAPTURE_UNSUPPORTED_ARGUMENT;
+        for (slot = 0u; slot < classification->eightbyte_count; ++slot) {
+            const xb9_sysv_amd64_argument_location *location =
+                &plan->locations[slot];
+            xb9_sysv_amd64_eightbyte_class cls =
+                classification->eightbytes[slot];
+            if (cls == XB9_SYSV_AMD64_CLASS_NO_CLASS) {
+                if (location->kind != XB9_SYSV_AMD64_ARGUMENT_LOCATION_NONE)
+                    return XB9_SYSV_AMD64_ENTRY_CAPTURE_UNSUPPORTED_ARGUMENT;
+                continue;
+            }
+            if (location->kind != XB9_SYSV_AMD64_ARGUMENT_LOCATION_REGISTER ||
+                location->eightbyte_class != cls)
+                return XB9_SYSV_AMD64_ENTRY_CAPTURE_UNSUPPORTED_ARGUMENT;
+            if (cls == XB9_SYSV_AMD64_CLASS_INTEGER) {
+                if (location->bank != XB9_SYSV_AMD64_ARGUMENT_BANK_INTEGER ||
+                    location->register_index >=
+                        XB9_SYSV_AMD64_INTEGER_ARGUMENT_REGISTERS ||
+                    location->register_lane != 0u)
+                    return XB9_SYSV_AMD64_ENTRY_CAPTURE_UNSUPPORTED_ARGUMENT;
+            } else if (cls == XB9_SYSV_AMD64_CLASS_SSE ||
+                       cls == XB9_SYSV_AMD64_CLASS_SSEUP) {
+                if (location->bank != XB9_SYSV_AMD64_ARGUMENT_BANK_SSE ||
+                    location->register_index >=
+                        XB9_SYSV_AMD64_SSE_ARGUMENT_REGISTERS ||
+                    location->register_lane > 1u ||
+                    location->register_width_bytes > 16u)
+                    return XB9_SYSV_AMD64_ENTRY_CAPTURE_UNSUPPORTED_ARGUMENT;
+            } else {
+                return XB9_SYSV_AMD64_ENTRY_CAPTURE_UNSUPPORTED_ARGUMENT;
+            }
+        }
     }
 
+    if (expected_stack_count != stack_placement_count)
+        return XB9_SYSV_AMD64_ENTRY_CAPTURE_STACK_LAYOUT_INVALID;
+
     for (index = 0u; index < stack_placement_count; ++index) {
-        size_t prior;
+        size_t prior, end;
         const xb9_sysv_amd64_stack_argument_placement *placement =
             &stack_placements[index];
-        if (placement->argument_index >= argument_count ||
-            argument_plans[placement->argument_index].is_stack == 0u ||
-            placement->stack_alignment == 0u ||
-            (placement->stack_alignment & (placement->stack_alignment - 1u)) != 0u)
+        const xb9_sysv_amd64_argument_plan *plan;
+        const xb9_sysv_amd64_classification *classification;
+
+        if (placement->argument_index >= argument_count)
             return XB9_SYSV_AMD64_ENTRY_CAPTURE_STACK_LAYOUT_INVALID;
+        plan = &argument_plans[placement->argument_index];
+        classification = &classifications[placement->argument_index];
+        if (plan->is_stack == 0u ||
+            placement->stack_size != plan->stack_size ||
+            placement->stack_alignment != plan->stack_alignment ||
+            placement->stack_alignment < classification->type_alignment ||
+            !xb9_entry_is_power_of_two(placement->stack_alignment) ||
+            (placement->stack_offset &
+                (placement->stack_alignment - 1u)) != 0u ||
+            placement->stack_offset < previous_stack_end ||
+            placement->stack_offset > signature->stack_area.size ||
+            placement->stack_size >
+                signature->stack_area.size - placement->stack_offset)
+            return XB9_SYSV_AMD64_ENTRY_CAPTURE_STACK_LAYOUT_INVALID;
+        end = placement->stack_offset + placement->stack_size;
+        previous_stack_end = end;
         for (prior = 0u; prior < index; ++prior) {
             if (stack_placements[prior].argument_index ==
                 placement->argument_index)
