@@ -1,4 +1,5 @@
 #include "macho_runtime_dependency_mapping.h"
+#include "macho_chained_fixups.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -519,6 +520,38 @@ static int test_dependency_import_bridge_override(
     const uint8_t *classic_slot;
     const uint8_t *chained_slot;
     uint64_t classic_value = 0u, chained_value = 0u;
+
+    {
+        uint8_t validation_bytes[FIXTURE_FILE_SIZE];
+        xb_chained_segment_layout layouts[3];
+        xb_chained_fixups_summary summary;
+        xb_chained_fixups_status chain_status;
+        xb_macho_dylib_image_plan image_plan;
+        xb_macho_dylib_map_status image_status;
+        (void)build_dylib(
+            validation_bytes, "@rpath/libWidget.dylib",
+            "@loader_path/libCore.dylib", 2, 0, 1, 1, 0, 0, 0, 0);
+        memset(layouts, 0, sizeof(layouts));
+        layouts[0].vm_address = TEXT_VM;
+        layouts[0].vm_size = UINT64_C(0x1000);
+        layouts[0].file_offset = 0u;
+        layouts[0].file_size = UINT64_C(0x1000);
+        layouts[1].vm_address = TEXT_VM + UINT64_C(0x1000);
+        layouts[1].vm_size = UINT64_C(0x1000);
+        layouts[1].file_offset = UINT64_C(0x1000);
+        layouts[1].file_size = UINT64_C(0x1000);
+        layouts[2].vm_address = TEXT_VM + UINT64_C(0x2000);
+        layouts[2].vm_size = UINT64_C(0x1000);
+        layouts[2].file_offset = UINT64_C(0x2000);
+        layouts[2].file_size = UINT64_C(0x1000);
+        chain_status = xb_macho_validate_chained_fixups(
+            validation_bytes, sizeof(validation_bytes), UINT32_C(0x2800),
+            84u, layouts, 3u, TEXT_VM, 1u, &summary);
+        image_status = xb_macho_validate_dylib_image(
+            validation_bytes, sizeof(validation_bytes), &image_plan);
+        printf("XB9_85_DEBUG_CHAIN_STATUS=%d IMAGE_STATUS=%d\\n",
+            (int)chain_status, (int)image_status);
+    }
 
     if (!write_widget(widget_path, 2, 0) || !write_core(core_path)) {
         puts("XB9_85_DEBUG_FIXTURE_WRITE_FAILED");
