@@ -820,6 +820,11 @@ static int test_application_owned_heterogeneous_thunks(
     const char *provider_path,
     const char *core_path,
     const char *host_root) {
+    static const xb_macho_runtime_callback_binding invalid_binding = {
+        "_invalid_pointer_binary_symbol",
+        XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_BINARY,
+        { .pointer_binary = NULL }
+    };
     static const xb_macho_runtime_callback_binding bindings[] = {
         {
             "_root_symbol",
@@ -866,6 +871,14 @@ static int test_application_owned_heterogeneous_thunks(
     memset(&application, 0, sizeof(application));
     if (!build_nested_discovery(
             root_path, provider_path, core_path, host_root))
+        return 0;
+
+    status = xb_macho_map_discovered_application_with_callbacks(
+        &g_discovery, &invalid_binding, 1u, &application, &diagnostic);
+    if (status != XB_MACHO_RUNTIME_APPLICATION_INVALID_ARGUMENT ||
+        application.owned_import_thunk_count != 0u ||
+        application.ext80_import_thunk_count != 0u ||
+        application.pointer_unary_import_thunk_count != 0u)
         return 0;
 
     status = xb_macho_map_discovered_application_with_callbacks(
