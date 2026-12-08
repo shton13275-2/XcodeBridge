@@ -41,6 +41,26 @@ typedef struct xb_macho_runtime_pointer_unary_callback_binding {
     xb9_sysv_pointer_unary_win64_callback callback;
 } xb_macho_runtime_pointer_unary_callback_binding;
 
+/* One explicit callback binding for any currently supported bridge prototype. */
+typedef union xb_macho_runtime_callback_target {
+    xb9_long_double_win64_callback ext80_unary;
+    xb9_sysv_pointer_unary_win64_callback pointer_unary;
+    xb9_sysv_pointer_binary_win64_callback pointer_binary;
+    xb9_sysv_pointer_quad_win64_callback pointer_quad;
+} xb_macho_runtime_callback_target;
+
+typedef struct xb_macho_runtime_callback_binding {
+    const char *symbol_name;
+    xb_macho_import_bridge_signature signature;
+    xb_macho_runtime_callback_target callback;
+} xb_macho_runtime_callback_binding;
+
+/* Heterogeneous owned thunk record; all manager descriptors share this layout. */
+typedef struct xb_macho_runtime_owned_import_thunk {
+    xb9_long_double_sysv_ext80_thunk thunk;
+    xb_macho_import_bridge_signature signature;
+} xb_macho_runtime_owned_import_thunk;
+
 /*
  * Owns the root and dependency mappings plus every generated import thunk.
  * This object is move-only by convention: do not copy a live result.
@@ -56,6 +76,9 @@ typedef struct xb_macho_runtime_application_result {
     xb9_sysv_pointer_unary_thunk
         pointer_unary_import_thunks[XB_MACHO_IMPORT_BRIDGE_MAX_ENTRIES];
     size_t pointer_unary_import_thunk_count;
+    xb_macho_runtime_owned_import_thunk
+        owned_import_thunks[XB_MACHO_IMPORT_BRIDGE_MAX_ENTRIES];
+    size_t owned_import_thunk_count;
 } xb_macho_runtime_application_result;
 
 typedef struct xb_macho_runtime_application_diagnostic {
@@ -131,6 +154,19 @@ xb_macho_runtime_application_status
 xb_macho_map_discovered_application_with_pointer_unary_callbacks(
     const xb_macho_runtime_discovery_result *discovery,
     const xb_macho_runtime_pointer_unary_callback_binding *bindings,
+    size_t binding_count,
+    xb_macho_runtime_application_result *out_result,
+    xb_macho_runtime_application_diagnostic *diagnostic);
+
+/*
+ * Heterogeneous signature API. Each item declares its exact bridge signature
+ * and matching callback union member. One generated thunk is owned per entry
+ * and shared by root and dependency binds through the same registry.
+ */
+xb_macho_runtime_application_status
+xb_macho_map_discovered_application_with_callbacks(
+    const xb_macho_runtime_discovery_result *discovery,
+    const xb_macho_runtime_callback_binding *bindings,
     size_t binding_count,
     xb_macho_runtime_application_result *out_result,
     xb_macho_runtime_application_diagnostic *diagnostic);

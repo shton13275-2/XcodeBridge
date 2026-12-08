@@ -26,6 +26,7 @@ on:
       - "docs/architecture/xb9-86-owned-thunks-in-dependency-images.md"
       - "docs/architecture/xb9-87-sysv-pointer-unary-thunk.md"
       - "docs/architecture/xb9-88-owned-pointer-unary-application-thunks.md"
+      - "docs/architecture/xb9-91-heterogeneous-owned-import-thunks.md"
       - "runtime/windows/macho_runtime_application.c"
       - "runtime/windows/macho_runtime_application.h"
       - "tests/xb9/windows_macho_runtime_application_probe.c"
@@ -358,6 +359,12 @@ jobs:
           if (-not ($output -match "XB9_86_THUNK_RELEASE_FOLLOWS_ALL_IMAGE_UNMAP_OK")) { throw "XB9-86 full image-unmap thunk lifetime marker missing" }
           if (-not ($output -match "XB9_88_POINTER_UNARY_THUNK_OWNED_BY_APPLICATION_OK")) { throw "XB9-88 owned pointer-unary thunk marker missing" }
           if (-not ($output -match "XB9_88_POINTER_UNARY_THUNK_RELEASE_FOLLOWS_ALL_IMAGE_UNMAP_OK")) { throw "XB9-88 pointer-unary thunk release marker missing" }
+          if (-not ($output -match "XB9_91_HETEROGENEOUS_CALLBACK_BINDINGS_OK")) { throw "XB9-91 heterogeneous callback marker missing" }
+          if (-not ($output -match "XB9_91_MIXED_SIGNATURE_THUNK_OWNERSHIP_OK")) { throw "XB9-91 mixed signature ownership marker missing" }
+          if (-not ($output -match "XB9_91_MIXED_THUNK_RELEASE_AFTER_ALL_IMAGE_UNMAP_OK")) { throw "XB9-91 mixed thunk lifetime marker missing" }
+          if (-not ($output -match "XB9_91_HETEROGENEOUS_CALLBACK_BINDINGS_OK")) { throw "XB9-91 heterogeneous callback marker missing" }
+          if (-not ($output -match "XB9_91_MIXED_SIGNATURE_THUNK_OWNERSHIP_OK")) { throw "XB9-91 mixed signature ownership marker missing" }
+          if (-not ($output -match "XB9_91_MIXED_THUNK_RELEASE_AFTER_ALL_IMAGE_UNMAP_OK")) { throw "XB9-91 mixed thunk lifetime marker missing" }
       - name: Compile and execute real SysV ext80 to Windows callback thunk
         shell: pwsh
         run: |
