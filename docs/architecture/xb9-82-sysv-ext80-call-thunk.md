@@ -29,6 +29,11 @@ The adapter call itself follows SysV AMD64. The callback pointer has the
 Microsoft x64 ABI type, so the compiler-generated callback invocation uses
 the Windows register, stack, and return conventions.
 
+Both assembly entries carry Windows x64 SEH unwind annotations for their
+fixed prologues. This describes stack/register restoration for Windows
+unwinding; it does not translate language exceptions or unwind state across
+the guest/host ABI boundary.
+
 ## Scope
 
 The assembly entry is intentionally fixed to the linked
