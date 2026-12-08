@@ -174,3 +174,45 @@ xb9_test_call_sysv_ext80_unary_entry:
     xor eax, eax
     ret
 .seh_endproc
+
+/*
+ * XB9-87: pointer-sized integer unary SysV -> Win64 gateway.
+ *
+ * Guest entry: uintptr_t f(uintptr_t), first argument in RDI.
+ * Win64 callback: uintptr_t f(uintptr_t), first argument in RCX.
+ *
+ * The generated stub places its per-symbol callback address in R11 and
+ * jumps here. R10/R11 and RAX/RCX are volatile under both ABIs.
+ */
+.p2align 4
+.globl xb9_sysv_pointer_unary_gateway
+.seh_proc xb9_sysv_pointer_unary_gateway
+xb9_sysv_pointer_unary_gateway:
+    mov rcx, rdi                              /* SysV arg #1 -> Win64 RCX */
+    sub rsp, 40                               /* 32-byte shadow + alignment */
+    .seh_stackalloc 40
+    .seh_endprologue
+    call r11                                  /* configured Win64 callback */
+    add rsp, 40
+    ret
+.seh_endproc
+
+.p2align 4
+.globl xb9_test_call_sysv_pointer_unary_entry
+.seh_proc xb9_test_call_sysv_pointer_unary_entry
+xb9_test_call_sysv_pointer_unary_entry:
+    /*
+     * Test-only SysV caller:
+     *   RDI = generated guest entry point
+     *   RSI = uintptr_t argument
+     *   RAX = callback result
+     */
+    push rbx
+    .seh_pushreg rbx
+    .seh_endprologue
+    mov r11, rdi
+    mov rdi, rsi
+    call r11
+    pop rbx
+    ret
+.seh_endproc
