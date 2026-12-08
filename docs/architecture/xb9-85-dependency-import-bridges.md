@@ -36,17 +36,23 @@ the root executable or by any mapped dependency dylib.
 
 ## Validation
 
-The Windows dependency mapping fixture creates a root -> Widget -> Core
-dependency graph. Widget imports `_core_entry` from Core using both:
-- a classic regular pointer bind; and
-- a format-6 `DYLD_CHAINED_PTR_64_OFFSET` import with an inline pointer
-  addend of +3.
+The Windows dependency mapping probe creates a root -> Widget -> Core
+dependency graph and exercises two independent Widget fixtures. The bounded
+mapper intentionally rejects a dylib that combines a classic bind stream and
+chained-fixups metadata, so the probe keeps those supported forms separate:
 
-The probe registers an exact-symbol bridge address and verifies the classic
-slot receives that address and the chained slot receives that address +3.
-This confirms bridge selection takes place before chained addend application.
-The normal mapping fixture continues to verify direct binding with a NULL
-registry, so the legacy API path remains covered.
+- The classic fixture contains a regular pointer bind for `_core_entry`.
+  With the exact-symbol bridge registry enabled, the Widget import slot must
+  contain the selected bridge address.
+- The chained fixture contains a format-6
+  `DYLD_CHAINED_PTR_64_OFFSET` chain for `_core_entry`, with a preceding
+  valid rebase entry and an inline pointer addend of +3. The Widget import
+  slot must contain the selected bridge address +3.
+
+Each fixture uses its own dependency mapping transaction and releases its
+mapped images before the other fixture is written. The normal mapping fixture
+continues to verify direct binding with a NULL registry, so the legacy API
+path remains covered.
 
 ## Boundaries
 
