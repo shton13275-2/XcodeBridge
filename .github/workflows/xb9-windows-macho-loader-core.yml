@@ -25,6 +25,7 @@ on:
       - "docs/architecture/xb9-85-dependency-import-bridges.md"
       - "docs/architecture/xb9-86-owned-thunks-in-dependency-images.md"
       - "docs/architecture/xb9-87-sysv-pointer-unary-thunk.md"
+      - "docs/architecture/xb9-88-owned-pointer-unary-application-thunks.md"
       - "runtime/windows/macho_runtime_application.c"
       - "runtime/windows/macho_runtime_application.h"
       - "tests/xb9/windows_macho_runtime_application_probe.c"
@@ -355,6 +356,8 @@ jobs:
           if ($exitCode -ne 0) { throw "Root application runtime fixtures failed: $exitCode" }
           if (-not ($output -match "XB9_86_APPLICATION_OWNED_THUNK_USED_BY_DEPENDENCY_IMPORT_OK")) { throw "XB9-86 dependency thunk selection marker missing" }
           if (-not ($output -match "XB9_86_THUNK_RELEASE_FOLLOWS_ALL_IMAGE_UNMAP_OK")) { throw "XB9-86 full image-unmap thunk lifetime marker missing" }
+          if (-not ($output -match "XB9_88_POINTER_UNARY_THUNK_OWNED_BY_APPLICATION_OK")) { throw "XB9-88 owned pointer-unary thunk marker missing" }
+          if (-not ($output -match "XB9_88_POINTER_UNARY_THUNK_RELEASE_FOLLOWS_ALL_IMAGE_UNMAP_OK")) { throw "XB9-88 pointer-unary thunk release marker missing" }
       - name: Compile and execute real SysV ext80 to Windows callback thunk
         shell: pwsh
         run: |
