@@ -517,8 +517,10 @@ static int test_dependency_import_bridge_override(
     const uint8_t *chained_slot;
     uint64_t classic_value = 0u, chained_value = 0u;
 
-    if (!write_widget(widget_path, 2, 0) || !write_core(core_path))
+    if (!write_widget(widget_path, 2, 0) || !write_core(core_path)) {
+        puts("XB9_85_DEBUG_FIXTURE_WRITE_FAILED");
         return 0;
+    }
 
     status = xb_macho_map_discovered_dylib_images_with_import_bridges(
         &g_discovery, &registry, &g_mapping, &diagnostic);
@@ -526,8 +528,14 @@ static int test_dependency_import_bridge_override(
         diagnostic.status != XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_OK ||
         g_mapping.image_count != 2u ||
         g_mapping.transaction.status != XB_MACHO_RUNTIME_OK ||
-        g_mapping.transaction.bound_count != 2u)
+        g_mapping.transaction.bound_count != 2u) {
+        printf("XB9_85_DEBUG_MAP_FAILED status=%d diagnostic=%d transaction=%d images=%llu bound=%llu\\n",
+            (int)status, (int)diagnostic.status,
+            (int)g_mapping.transaction.status,
+            (unsigned long long)g_mapping.image_count,
+            (unsigned long long)g_mapping.transaction.bound_count);
         return 0;
+    }
 
     classic_slot = (const uint8_t *)xb_macho_dylib_vm_address_to_host(
         &g_mapping.images[0].runtime_image.mapped_image,
@@ -536,6 +544,7 @@ static int test_dependency_import_bridge_override(
         &g_mapping.images[0].runtime_image.mapped_image,
         TEXT_VM + UINT64_C(0x1088));
     if (classic_slot == NULL || chained_slot == NULL) {
+        puts("XB9_85_DEBUG_SLOT_LOOKUP_FAILED");
         (void)xb_macho_release_discovered_dylib_images(&g_mapping);
         return 0;
     }
@@ -546,6 +555,10 @@ static int test_dependency_import_bridge_override(
      * Chained imports retain the format-6 inline pointer addend (+3). */
     if (classic_value != bridge_entry.bridge_address ||
         chained_value != bridge_entry.bridge_address + UINT64_C(3)) {
+        printf("XB9_85_DEBUG_POINTERS classic=%llx chained=%llx expected=%llx\\n",
+            (unsigned long long)classic_value,
+            (unsigned long long)chained_value,
+            (unsigned long long)bridge_entry.bridge_address);
         (void)xb_macho_release_discovered_dylib_images(&g_mapping);
         return 0;
     }
