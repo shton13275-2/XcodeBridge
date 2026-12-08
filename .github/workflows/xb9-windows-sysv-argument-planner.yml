@@ -1,0 +1,53 @@
+name: XB9-99 Windows SysV AMD64 argument planner
+
+on:
+  pull_request:
+    paths:
+      - "runtime/windows/sysv_amd64_aggregate_classifier.h"
+      - "runtime/windows/sysv_amd64_aggregate_classifier.c"
+      - "runtime/windows/sysv_amd64_argument_planner.h"
+      - "runtime/windows/sysv_amd64_argument_planner.c"
+      - "tests/xb9/sysv_amd64_argument_planner_probe.c"
+      - "docs/architecture/xb9-99-sysv-argument-register-planner.md"
+      - ".github/workflows/xb9-windows-sysv-argument-planner.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  argument-planner:
+    name: Compile and execute SysV AMD64 argument allocation tests
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile classifier, planner, and probe with Clang
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/sysv-argument-planner"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $clang = (Get-Command clang.exe -ErrorAction Stop).Source
+          & $clang --version
+          & $clang -target x86_64-pc-windows-msvc -std=c11 -O2 -Wall -Wextra -Werror -Iruntime/windows runtime/windows/sysv_amd64_aggregate_classifier.c runtime/windows/sysv_amd64_argument_planner.c tests/xb9/sysv_amd64_argument_planner_probe.c -o (Join-Path $out "sysv_amd64_argument_planner_probe.exe")
+          if ($LASTEXITCODE -ne 0) { throw "SysV AMD64 argument planner compilation failed: $LASTEXITCODE" }
+      - name: Execute register allocation and rollback tests
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/sysv-argument-planner"
+          $exe = Join-Path $out "sysv_amd64_argument_planner_probe.exe"
+          $output = & $exe
+          $exitCode = $LASTEXITCODE
+          $output | Tee-Object -FilePath (Join-Path $out "execution.txt")
+          if ($exitCode -ne 0) { throw "SysV AMD64 argument planner tests failed: $exitCode" }
+          if (-not ($output -match "XB9_99_SYSV_ARGUMENT_REGISTER_PLANNER_OK")) { throw "XB9-99 planner marker missing" }
+          if (-not ($output -match "XB9_99_MIXED_INTEGER_SSE_BANK_ASSIGNMENT_OK")) { throw "XB9-99 mixed-bank marker missing" }
+          if (-not ($output -match "XB9_99_SSEUP_VECTOR_LANES_SHARE_ONE_REGISTER_OK")) { throw "XB9-99 vector-lane marker missing" }
+          if (-not ($output -match "XB9_99_AGGREGATE_SPILL_ROLLS_BACK_ALL_REGISTER_CLAIMS_OK")) { throw "XB9-99 rollback marker missing" }
+          if (-not ($output -match "XB9_99_INVALID_PLAN_INPUTS_ARE_TRANSACTIONAL_OK")) { throw "XB9-99 transactional error marker missing" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb9-99-sysv-argument-planner
+          path: build/xb9/sysv-argument-planner
+          if-no-files-found: warn
+          retention-days: 14
