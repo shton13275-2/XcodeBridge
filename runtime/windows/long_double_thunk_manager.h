@@ -11,10 +11,14 @@
 typedef double (__cdecl *xb9_long_double_win64_callback)(double value);
 typedef uintptr_t (__cdecl *xb9_sysv_pointer_unary_win64_callback)(
     uintptr_t value);
+typedef uintptr_t (__cdecl *xb9_sysv_pointer_binary_win64_callback)(
+    uintptr_t first, uintptr_t second);
 #else
 #include "long_double_callback_bridge.h"
 typedef uintptr_t (XB9_WIN64_ABI *xb9_sysv_pointer_unary_win64_callback)(
     uintptr_t value);
+typedef uintptr_t (XB9_WIN64_ABI *xb9_sysv_pointer_binary_win64_callback)(
+    uintptr_t first, uintptr_t second);
 #endif
 
 #ifdef __cplusplus
@@ -43,6 +47,7 @@ typedef struct xb9_long_double_sysv_ext80_thunk {
 /* Same owned page descriptor, used for SysV uintptr_t(uintptr_t) guest
  * entry points which dispatch to Win64 uintptr_t(uintptr_t) callbacks. */
 typedef xb9_long_double_sysv_ext80_thunk xb9_sysv_pointer_unary_thunk;
+typedef xb9_long_double_sysv_ext80_thunk xb9_sysv_pointer_binary_thunk;
 
 /* Create a SysV ext80 long double(long double) guest entry point that calls
  * exactly the supplied Win64 double(double) callback. The generated stub is
@@ -63,6 +68,17 @@ xb9_sysv_pointer_unary_thunk_create(
 xb9_long_double_thunk_status
 xb9_sysv_pointer_unary_thunk_destroy(
     xb9_sysv_pointer_unary_thunk *thunk);
+
+/* SysV AMD64 uintptr_t(uintptr_t, uintptr_t) -> Win64 callback thunk.
+ * Guest RDI/RSI are translated to Win64 RCX/RDX. */
+xb9_long_double_thunk_status
+xb9_sysv_pointer_binary_thunk_create(
+    xb9_sysv_pointer_binary_win64_callback callback,
+    xb9_sysv_pointer_binary_thunk *out_thunk);
+
+xb9_long_double_thunk_status
+xb9_sysv_pointer_binary_thunk_destroy(
+    xb9_sysv_pointer_binary_thunk *thunk);
 
 /* Release the generated code page. An all-zero descriptor is accepted and
  * remains all-zero, making cleanup paths safely repeatable. */
