@@ -37,6 +37,7 @@ static int plan_signature(
     xb9_sysv_amd64_argument_plan *plans,
     xb9_sysv_amd64_signature_plan *signature) {
     size_t index, stack_count = 0u;
+    xb9_sysv_amd64_stack_argument_placement placements[XB9_SYSV_AMD64_WIN64_MAX_ARGUMENTS];
     for (index = 0u; index < count; ++index) {
         uint32_t features = types[index] == &t_vec256
             ? XB9_SYSV_AMD64_FEATURE_AVX : 0u;
@@ -44,8 +45,9 @@ static int plan_signature(
             return 0;
     }
     return xb9_sysv_amd64_plan_signature(
-        classifications, count, NULL, plans, count, NULL, 0u,
-        &stack_count, signature) == XB9_SYSV_AMD64_SIGNATURE_PLANNER_OK;
+        classifications, count, NULL, plans, count, placements,
+        XB9_SYSV_AMD64_WIN64_MAX_ARGUMENTS, &stack_count, signature) ==
+        XB9_SYSV_AMD64_SIGNATURE_PLANNER_OK;
 }
 
 static int test_positional_register_materialization(void) {
