@@ -6,9 +6,16 @@
 #if defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
 #include <windows.h>
 
-typedef void (XB9_SYSV_ABI *xb9_sysv_ext80_entry_point)(void);
+#if defined(__clang__) || defined(__GNUC__)
+#define XB9_THUNK_SYSV_ABI __attribute__((sysv_abi))
+#else
+/* MSVC only takes this symbol's address; generated code enters it with SysV. */
+#define XB9_THUNK_SYSV_ABI
+#endif
 
-extern void XB9_SYSV_ABI xb9_sysv_ext80_unary_double_gateway(void);
+typedef void (XB9_THUNK_SYSV_ABI *xb9_sysv_ext80_entry_point)(void);
+
+extern void XB9_THUNK_SYSV_ABI xb9_sysv_ext80_unary_double_gateway(void);
 
 _Static_assert(sizeof(xb9_long_double_win64_callback) == sizeof(uint64_t),
                "Win64 callback pointers must be 64-bit");

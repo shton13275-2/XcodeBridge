@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <windows.h>
 
 #define MACH_HEADER_SIZE 32u
 #define ROOT_FILE_SIZE 0x3000u
@@ -24,6 +25,15 @@
 #define DYLIB_VM UINT64_C(0x400000000)
 #define PROVIDER_NAME "@rpath/libRootProvider.dylib"
 #define PROVIDER_RPATH "@executable_path/../Frameworks"
+
+/* The shared XB9-82 assembly object contains the fixed-target legacy thunk. */
+double __cdecl xb9_windows_double_callback(double value) {
+    return value;
+}
+
+static double __cdecl xb9_root_symbol_binary64_callback(double value) {
+    return value * 2.0 + 0.25;
+}
 
 static xb_macho_runtime_discovery_result g_discovery;
 static xb_macho_runtime_application_result g_application;
@@ -460,6 +470,67 @@ static int test_application_import_bridge_override(
     return xb_macho_release_discovered_application(&application);
 }
 
+static int test_application_owned_dynamic_ext80_thunks(
+    const char *root_path, const char *provider_path) {
+    static const xb_macho_runtime_ext80_callback_binding bindings[] = {
+        { "_root_symbol", xb9_root_symbol_binary64_callback }
+    };
+    xb_macho_runtime_application_result application;
+    xb_macho_runtime_application_diagnostic diagnostic;
+    xb_macho_runtime_application_status status;
+    void *classic_slot, *chained_slot;
+    uint64_t classic_value = 0u, chained_value = 0u;
+    void *saved_thunk = NULL;
+    MEMORY_BASIC_INFORMATION memory_info;
+
+    memset(&application, 0, sizeof(application));
+    if (!write_root(root_path, PROVIDER_NAME, UINT64_C(0x400)) ||
+        !write_provider(provider_path))
+        return 0;
+
+    status = xb_macho_map_discovered_application_with_ext80_callbacks(
+        &g_discovery, bindings, 1u, &application, &diagnostic);
+    if (status != XB_MACHO_RUNTIME_APPLICATION_OK ||
+        diagnostic.status != XB_MACHO_RUNTIME_APPLICATION_OK ||
+        application.ext80_import_thunk_count != 1u ||
+        application.ext80_import_thunks[0].entry_point == NULL ||
+        application.root_image.allocation == NULL ||
+        application.dylibs.image_count != 1u)
+        return 0;
+
+    saved_thunk = application.ext80_import_thunks[0].entry_point;
+    if (VirtualQuery(saved_thunk, &memory_info, sizeof(memory_info)) == 0u ||
+        memory_info.State != MEM_COMMIT ||
+        memory_info.Protect != PAGE_EXECUTE_READ)
+        return 0;
+
+    classic_slot = xb_macho_vm_address_to_host(
+        &application.root_image, ROOT_VM + UINT64_C(0x1020));
+    chained_slot = xb_macho_vm_address_to_host(
+        &application.root_image, ROOT_VM + UINT64_C(0x1088));
+    if (classic_slot == NULL || chained_slot == NULL) return 0;
+    memcpy(&classic_value, classic_slot, sizeof(classic_value));
+    memcpy(&chained_value, chained_slot, sizeof(chained_value));
+
+    /* Classic bind stores the thunk itself; chained bind adds its +3 addend. */
+    if (classic_value != (uint64_t)(uintptr_t)saved_thunk ||
+        chained_value != (uint64_t)(uintptr_t)saved_thunk + UINT64_C(3))
+        return 0;
+
+    if (!xb_macho_release_discovered_application(&application) ||
+        application.ext80_import_thunk_count != 0u ||
+        application.root_image.allocation != NULL ||
+        application.dylibs.image_count != 0u)
+        return 0;
+
+    /* Release of the application result must also release the thunk page. */
+    if (VirtualQuery(saved_thunk, &memory_info, sizeof(memory_info)) == 0u ||
+        memory_info.State != MEM_FREE)
+        return 0;
+
+    return 1;
+}
+
 static int test_duplicate_import_bridge_registry_rejected(void) {
     static const xb_macho_import_bridge_entry entries[] = {
         {
@@ -612,8 +683,14 @@ int main(int argc, char **argv) {
     if (!test_application_import_bridge_override(
             root_path, provider_path))
         return 7;
+    if (!test_application_owned_dynamic_ext80_thunks(
+            root_path, provider_path))
+        return 8;
 
     puts("XB9_81_ROOT_IMPORT_BRIDGE_OK");
+    puts("XB9_84_APPLICATION_OWNED_EXT80_THUNKS_OK");
+    puts("XB9_84_ROOT_IMPORTS_USE_OWNED_THUNK_OK");
+    puts("XB9_84_THUNK_RELEASE_FOLLOWS_IMAGE_UNMAP_OK");
     puts("XB9_71_ROOT_CLASSIC_IMPORT_BIND_OK");
     return 0;
 }

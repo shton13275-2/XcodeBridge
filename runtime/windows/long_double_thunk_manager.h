@@ -1,9 +1,16 @@
 #ifndef XB9_LONG_DOUBLE_THUNK_MANAGER_H
 #define XB9_LONG_DOUBLE_THUNK_MANAGER_H
 
-#include "long_double_callback_bridge.h"
-
 #include <stddef.h>
+
+/* The manager only stores and embeds the callback address in generated
+ * machine code. On MSVC x64, __cdecl denotes the native Microsoft x64 ABI.
+ * Clang/GCC builds retain the explicit ms_abi type used by the adapter. */
+#if defined(_MSC_VER) && !defined(__clang__)
+typedef double (__cdecl *xb9_long_double_win64_callback)(double value);
+#else
+#include "long_double_callback_bridge.h"
+#endif
 
 #ifdef __cplusplus
 extern "C" {
