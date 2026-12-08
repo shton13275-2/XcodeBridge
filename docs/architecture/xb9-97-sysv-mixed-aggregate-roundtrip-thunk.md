@@ -47,3 +47,13 @@ Copy XMM0 and RDI into the input temporary, pass the result temporary in RCX and
 ## Explicit exclusions
 
 No arbitrary aggregate layouts, nested/packed/union/vector aggregates, variadic calls, more than one aggregate argument, retained stack-backed pointers, cross-ABI exception translation, or general unwind translation. Mach-O bind records still do not carry C prototypes; callers must declare the exact signature explicitly. Tests use synthetic fixtures and do not load or execute genuine Xcode binaries or Apple runtimes.
+
+
+## Return-buffer ownership detail
+
+The result buffer is allocated by the gateway and remains valid for the full
+duration of the Win64 callback. The callback's hidden-result pointer return
+in RAX is not exposed to the SysV caller; after the callback returns, the
+gateway reads the two result fields from its own output temporary. The input
+and output buffers are disjoint, so the callback cannot overwrite its input
+through the sret pointer.
