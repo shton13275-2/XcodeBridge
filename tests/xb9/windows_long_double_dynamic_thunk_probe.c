@@ -56,11 +56,11 @@ static int run_entry(xb9_long_double_sysv_ext80_thunk *thunk,
 static int test_two_distinct_callbacks_and_registry(void) {
     xb9_long_double_sysv_ext80_thunk thunk_a = {0};
     xb9_long_double_sysv_ext80_thunk thunk_b = {0};
-    xb9_macho_import_bridge_entry entries[2];
-    xb9_macho_import_bridge_registry registry;
+    xb_macho_import_bridge_entry entries[2];
+    xb_macho_import_bridge_registry registry;
     xb9_sysv_ext80_entry_point entry_a = NULL, entry_b = NULL;
     uint64_t selected_a = 0u, selected_b = 0u;
-    xb9_macho_import_bridge_signature signature =
+    xb_macho_import_bridge_signature signature =
         XB_MACHO_IMPORT_BRIDGE_SIGNATURE_INVALID;
     int ok = 0;
 
