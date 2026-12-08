@@ -2324,10 +2324,10 @@ static int test_application_owned_generic_sysv_memory_sret_thunk(
         signature.result.has_hidden_result_pointer == 0u ||
         signature.result.hidden_result_pointer_return_register_is_rax == 0u ||
         signature.hidden_result_pointer_argument_register_index != 0u ||
-        argument_plans[0].is_stack != 0u &&
-            argument_plans[0].locations[0].register_index != 1u ||
-        argument_plans[0].is_stack == 0u &&
-            argument_plans[0].locations[0].register_index != 1u)
+        argument_plans[0].is_stack != 0u ||
+        argument_plans[0].locations[0].bank !=
+            XB9_SYSV_AMD64_ARGUMENT_BANK_INTEGER ||
+        argument_plans[0].locations[0].register_index != 1u)
         return 0;
 
     memset(&entry_binding, 0, sizeof(entry_binding));
