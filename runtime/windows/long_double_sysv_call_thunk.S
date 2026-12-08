@@ -567,3 +567,64 @@ xb9_test_call_sysv_mixed_aggregate_return_entry_win64:
     xor rax, rdx
     ret
 .seh_endproc
+
+
+/*
+ * XB9-97: one exact mixed-class aggregate argument AND return.
+ *
+ * SysV guest:
+ *   struct { double floating; uintptr_t integer }
+ *   argument: SSE eightbyte in XMM0, INTEGER eightbyte in RDI
+ *   result: SSE eightbyte in XMM0, INTEGER eightbyte in RAX
+ *
+ * Win64 callback:
+ *   hidden structure-return pointer in RCX
+ *   16-byte aggregate argument is passed indirectly in RDX
+ *
+ * The 72-byte frame provides 32-byte shadow space, a 16-byte input temporary
+ * at [RSP+32], a 16-byte output temporary at [RSP+48], and 8 bytes of padding.
+ * Entry RSP is 8 mod 16, so subtracting 72 aligns the Win64 call site.
+ */
+.p2align 4
+.globl xb9_sysv_mixed_aggregate_roundtrip_gateway
+.seh_proc xb9_sysv_mixed_aggregate_roundtrip_gateway
+xb9_sysv_mixed_aggregate_roundtrip_gateway:
+    sub rsp, 72
+    .seh_stackalloc 72
+    .seh_endprologue
+
+    movsd qword ptr [rsp + 32], xmm0          /* input SSE eightbyte */
+    mov qword ptr [rsp + 40], rdi             /* input INTEGER eightbyte */
+    lea rcx, [rsp + 48]                       /* hidden aggregate return buffer */
+    lea rdx, [rsp + 32]                       /* Win64 indirect aggregate argument */
+    call r11                                  /* configured Win64 callback */
+
+    movsd xmm0, qword ptr [rsp + 48]          /* SysV SSE result */
+    mov rax, qword ptr [rsp + 56]             /* SysV INTEGER result */
+    add rsp, 72
+    ret
+.seh_endproc
+
+/*
+ * Test-only Win64 wrapper issuing a SysV mixed-aggregate round-trip call.
+ * Win64 args: RCX=entry, XMM1=input floating field, R8=input integer field.
+ * Return a scalar fingerprint containing both SysV result eightbytes.
+ */
+.p2align 4
+.globl xb9_test_call_sysv_mixed_aggregate_roundtrip_entry_win64
+.seh_proc xb9_test_call_sysv_mixed_aggregate_roundtrip_entry_win64
+xb9_test_call_sysv_mixed_aggregate_roundtrip_entry_win64:
+    push rdi
+    .seh_pushreg rdi
+    .seh_endprologue
+
+    mov r11, rcx
+    movsd xmm0, xmm1
+    mov rdi, r8
+    call r11
+
+    movq rdx, xmm0
+    xor rax, rdx
+    pop rdi
+    ret
+.seh_endproc
