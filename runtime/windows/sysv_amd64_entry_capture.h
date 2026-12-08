@@ -44,6 +44,10 @@ typedef enum xb9_sysv_amd64_entry_capture_status {
  *
  * Each source argument is limited to 256 bytes. XMM/YMM values wider than
  * 128 bits are rejected in this first live-capture milestone. */
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable: 4324)
+#endif
 typedef struct xb9_sysv_amd64_entry_context {
     xb9_sysv_amd64_entry_register_snapshot incoming;
     xb9_sysv_amd64_win64_target target;
@@ -62,6 +66,9 @@ typedef struct xb9_sysv_amd64_entry_context {
     xb9_sysv_amd64_win64_return_snapshot result;
     xb9_sysv_amd64_entry_capture_status status;
 } xb9_sysv_amd64_entry_context;
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 
 /* Immutable, caller-owned per-symbol ABI metadata. Every pointer in this
  * descriptor must remain valid until its generated entry thunk is destroyed.
