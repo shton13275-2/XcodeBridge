@@ -1,0 +1,55 @@
+name: XB9-101 Windows SysV AMD64 function signature planner
+
+on:
+  pull_request:
+    paths:
+      - "runtime/windows/sysv_amd64_aggregate_classifier.h"
+      - "runtime/windows/sysv_amd64_aggregate_classifier.c"
+      - "runtime/windows/sysv_amd64_argument_planner.h"
+      - "runtime/windows/sysv_amd64_argument_planner.c"
+      - "runtime/windows/sysv_amd64_stack_area.h"
+      - "runtime/windows/sysv_amd64_stack_area.c"
+      - "runtime/windows/sysv_amd64_signature_planner.h"
+      - "runtime/windows/sysv_amd64_signature_planner.c"
+      - "tests/xb9/sysv_amd64_signature_planner_probe.c"
+      - "docs/architecture/xb9-101-sysv-function-signature-plan.md"
+      - ".github/workflows/xb9-windows-sysv-signature-planner.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  signature-planner:
+    name: Compile and execute complete signature planning tests
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile classifier and all signature planning layers
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/sysv-signature-planner"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $clang = (Get-Command clang.exe -ErrorAction Stop).Source
+          & $clang --version
+          & $clang -target x86_64-pc-windows-msvc -std=c11 -O2 -Wall -Wextra -Werror -Iruntime/windows runtime/windows/sysv_amd64_aggregate_classifier.c runtime/windows/sysv_amd64_argument_planner.c runtime/windows/sysv_amd64_stack_area.c runtime/windows/sysv_amd64_signature_planner.c tests/xb9/sysv_amd64_signature_planner_probe.c -o (Join-Path $out "sysv_amd64_signature_planner_probe.exe")
+          if ($LASTEXITCODE -ne 0) { throw "SysV AMD64 signature planner compilation failed: $LASTEXITCODE" }
+      - name: Execute composed signature and return-register tests
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/sysv-signature-planner"
+          $exe = Join-Path $out "sysv_amd64_signature_planner_probe.exe"
+          $output = & $exe
+          $exitCode = $LASTEXITCODE
+          $output | Tee-Object -FilePath (Join-Path $out "execution.txt")
+          if ($exitCode -ne 0) { throw "SysV AMD64 signature planner tests failed: $exitCode" }
+          if (-not ($output -match "XB9_101_SYSV_FUNCTION_SIGNATURE_PLAN_OK")) { throw "XB9-101 signature planner marker missing" }
+          if (-not ($output -match "XB9_101_REGISTER_STACK_AND_MIXED_BANK_LAYOUT_COMPOSED_OK")) { throw "XB9-101 argument layout marker missing" }
+          if (-not ($output -match "XB9_101_HIDDEN_SRET_RDI_RESERVATION_AND_RAX_ECHO_OK")) { throw "XB9-101 hidden result marker missing" }
+          if (-not ($output -match "XB9_101_INTEGER_SSE_VECTOR_RETURN_REGISTERS_OK")) { throw "XB9-101 return registers marker missing" }
+          if (-not ($output -match "XB9_101_SIGNATURE_OUTPUTS_ARE_TRANSACTIONAL_OK")) { throw "XB9-101 transactional marker missing" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb9-101-sysv-signature-planner
+          path: build/xb9/sysv-signature-planner
+          if-no-files-found: warn
+          retention-days: 14
