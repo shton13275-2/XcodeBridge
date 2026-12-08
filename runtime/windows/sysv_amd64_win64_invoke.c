@@ -1,6 +1,7 @@
 #include "sysv_amd64_win64_invoke.h"
 
 #include <stddef.h>
+#include <string.h>
 
 _Static_assert(sizeof(uintptr_t) == 8u,
                "XB9 Win64 dispatcher requires 64-bit pointers");
