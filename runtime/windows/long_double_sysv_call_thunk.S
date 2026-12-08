@@ -283,3 +283,52 @@ xb9_test_call_sysv_pointer_binary_entry:
     add rsp, 8
     ret
 .seh_endproc
+
+/*
+ * XB9-90: four-argument SysV -> Win64 integer/pointer gateway.
+ *
+ * Guest argument registers: RDI, RSI, RDX, RCX.
+ * Win64 argument registers: RCX, RDX, R8, R9.
+ *
+ * RDX and RCX are sources for later Windows argument registers, so preserve
+ * them before overwriting either destination. R10 is volatile scratch;
+ * R11 retains the generated stub's callback target.
+ */
+.p2align 4
+.globl xb9_sysv_pointer_quad_gateway
+.seh_proc xb9_sysv_pointer_quad_gateway
+xb9_sysv_pointer_quad_gateway:
+    mov r10, rdx                              /* preserve guest arg #3 */
+    mov r9, rcx                               /* guest arg #4 -> Win64 R9 */
+    mov rcx, rdi                              /* guest arg #1 -> Win64 RCX */
+    mov rdx, rsi                              /* guest arg #2 -> Win64 RDX */
+    mov r8, r10                               /* guest arg #3 -> Win64 R8 */
+    sub rsp, 40                               /* shadow space + alignment */
+    .seh_stackalloc 40
+    .seh_endprologue
+    call r11
+    add rsp, 40
+    ret
+.seh_endproc
+
+.p2align 4
+.globl xb9_test_call_sysv_pointer_quad_entry
+.seh_proc xb9_test_call_sysv_pointer_quad_entry
+xb9_test_call_sysv_pointer_quad_entry:
+    /*
+     * Test-only SysV caller:
+     *   RDI = generated entry point
+     *   RSI/RDX/RCX/R8 = four uintptr_t guest arguments
+     */
+    sub rsp, 8
+    .seh_stackalloc 8
+    .seh_endprologue
+    mov r11, rdi
+    mov rdi, rsi
+    mov rsi, rdx
+    mov rdx, rcx
+    mov rcx, r8
+    call r11
+    add rsp, 8
+    ret
+.seh_endproc
