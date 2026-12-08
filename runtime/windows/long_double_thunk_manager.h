@@ -31,6 +31,9 @@ typedef uintptr_t (__cdecl *xb9_sysv_mixed_aggregate_win64_callback)(
     xb9_sysv_mixed_aggregate_argument value);
 typedef xb9_sysv_mixed_aggregate_argument (__cdecl
     *xb9_sysv_mixed_aggregate_return_win64_callback)(void);
+typedef xb9_sysv_mixed_aggregate_argument (__cdecl
+    *xb9_sysv_mixed_aggregate_roundtrip_win64_callback)(
+        xb9_sysv_mixed_aggregate_argument value);
 #else
 #include "long_double_callback_bridge.h"
 typedef uintptr_t (XB9_WIN64_ABI *xb9_sysv_pointer_unary_win64_callback)(
@@ -48,6 +51,9 @@ typedef uintptr_t (XB9_WIN64_ABI *xb9_sysv_mixed_aggregate_win64_callback)(
     xb9_sysv_mixed_aggregate_argument value);
 typedef xb9_sysv_mixed_aggregate_argument (XB9_WIN64_ABI
     *xb9_sysv_mixed_aggregate_return_win64_callback)(void);
+typedef xb9_sysv_mixed_aggregate_argument (XB9_WIN64_ABI
+    *xb9_sysv_mixed_aggregate_roundtrip_win64_callback)(
+        xb9_sysv_mixed_aggregate_argument value);
 #endif
 
 #ifdef __cplusplus
@@ -83,6 +89,8 @@ typedef xb9_long_double_sysv_ext80_thunk xb9_sysv_pointer_double_pointer_thunk;
 typedef xb9_long_double_sysv_ext80_thunk xb9_sysv_mixed_aggregate_thunk;
 typedef xb9_long_double_sysv_ext80_thunk
     xb9_sysv_mixed_aggregate_return_thunk;
+typedef xb9_long_double_sysv_ext80_thunk
+    xb9_sysv_mixed_aggregate_roundtrip_thunk;
 
 /* Create a SysV ext80 long double(long double) guest entry point that calls
  * exactly the supplied Win64 double(double) callback. The generated stub is
@@ -173,6 +181,19 @@ xb9_sysv_mixed_aggregate_return_thunk_create(
 xb9_long_double_thunk_status
 xb9_sysv_mixed_aggregate_return_thunk_destroy(
     xb9_sysv_mixed_aggregate_return_thunk *thunk);
+
+/* XB9-97: one exact 16-byte SSE+INTEGER aggregate argument and return.
+ * SysV passes the argument in XMM0+RDI and returns in XMM0+RAX. The Win64
+ * callback receives an indirect argument pointer in RDX and hidden result
+ * pointer in RCX; both call-scoped buffers are owned by the gateway frame. */
+xb9_long_double_thunk_status
+xb9_sysv_mixed_aggregate_roundtrip_thunk_create(
+    xb9_sysv_mixed_aggregate_roundtrip_win64_callback callback,
+    xb9_sysv_mixed_aggregate_roundtrip_thunk *out_thunk);
+
+xb9_long_double_thunk_status
+xb9_sysv_mixed_aggregate_roundtrip_thunk_destroy(
+    xb9_sysv_mixed_aggregate_roundtrip_thunk *thunk);
 
 /* Release the generated code page. An all-zero descriptor is accepted and
  * remains all-zero, making cleanup paths safely repeatable. */

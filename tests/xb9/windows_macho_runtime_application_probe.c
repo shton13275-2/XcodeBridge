@@ -134,6 +134,24 @@ xb9_heterogeneous_mixed_aggregate_return_callback(void) {
 extern uintptr_t __cdecl
 xb9_test_call_sysv_mixed_aggregate_return_entry_win64(void *entry_point);
 
+static volatile unsigned g_mixed_aggregate_roundtrip_callback_calls = 0u;
+static xb9_sysv_mixed_aggregate_argument g_mixed_aggregate_roundtrip_last_input;
+
+static xb9_sysv_mixed_aggregate_argument __cdecl
+xb9_heterogeneous_mixed_aggregate_roundtrip_callback(
+    xb9_sysv_mixed_aggregate_argument value) {
+    xb9_sysv_mixed_aggregate_argument result;
+    ++g_mixed_aggregate_roundtrip_callback_calls;
+    g_mixed_aggregate_roundtrip_last_input = value;
+    result.floating = value.floating + 1.5;
+    result.integer = value.integer ^ (uintptr_t)UINT64_C(0xC3D2E1F08796A5B4);
+    return result;
+}
+
+extern uintptr_t __cdecl
+xb9_test_call_sysv_mixed_aggregate_roundtrip_entry_win64(
+    void *entry_point, double floating, uintptr_t integer);
+
 static xb_macho_runtime_discovery_result g_discovery;
 static xb_macho_runtime_application_result g_application;
 static xb_macho_runtime_application_result g_unchanged;
@@ -1534,6 +1552,120 @@ static int test_application_owned_mixed_aggregate_return_thunks(
     return 1;
 }
 
+static int test_application_owned_mixed_aggregate_roundtrip_thunks(
+    const char *root_path,
+    const char *provider_path,
+    const char *core_path,
+    const char *host_root) {
+    static const xb_macho_runtime_callback_binding invalid_binding = {
+        "_invalid_mixed_aggregate_roundtrip_symbol",
+        XB_MACHO_IMPORT_BRIDGE_SIGNATURE_MIXED_AGGREGATE_ROUNDTRIP,
+        { .mixed_aggregate_roundtrip = NULL }
+    };
+    static const xb_macho_runtime_callback_binding bindings[] = {
+        {
+            "_root_symbol",
+            XB_MACHO_IMPORT_BRIDGE_SIGNATURE_MIXED_AGGREGATE_ROUNDTRIP,
+            { .mixed_aggregate_roundtrip =
+                  xb9_heterogeneous_mixed_aggregate_roundtrip_callback }
+        }
+    };
+    xb_macho_runtime_application_result application;
+    xb_macho_runtime_application_diagnostic diagnostic;
+    xb_macho_runtime_application_status status;
+    void *classic_slot, *chained_slot, *provider_import_slot = NULL;
+    uint64_t classic_value = 0u, chained_value = 0u;
+    uint64_t provider_import_value = 0u, floating_bits = 0u;
+    void *saved_thunk = NULL;
+    size_t i;
+    int provider_found = 0;
+    const double input_floating = 21.5;
+    const double expected_floating = 23.0;
+    const uintptr_t input_integer =
+        (uintptr_t)UINT64_C(0x123456789ABCDEF0);
+    const uintptr_t expected_integer =
+        input_integer ^ (uintptr_t)UINT64_C(0xC3D2E1F08796A5B4);
+    uintptr_t expected;
+    MEMORY_BASIC_INFORMATION memory_info;
+
+    memcpy(&floating_bits, &expected_floating, sizeof(floating_bits));
+    expected = (uintptr_t)floating_bits ^ expected_integer;
+
+    memset(&application, 0, sizeof(application));
+    if (!build_nested_discovery(
+            root_path, provider_path, core_path, host_root))
+        return 0;
+
+    status = xb_macho_map_discovered_application_with_callbacks(
+        &g_discovery, &invalid_binding, 1u, &application, &diagnostic);
+    if (status != XB_MACHO_RUNTIME_APPLICATION_INVALID_ARGUMENT ||
+        application.owned_import_thunk_count != 0u)
+        return 0;
+
+    status = xb_macho_map_discovered_application_with_callbacks(
+        &g_discovery, bindings, 1u, &application, &diagnostic);
+    if (status != XB_MACHO_RUNTIME_APPLICATION_OK ||
+        diagnostic.status != XB_MACHO_RUNTIME_APPLICATION_OK ||
+        application.owned_import_thunk_count != 1u ||
+        application.root_image.allocation == NULL ||
+        application.dylibs.image_count != 2u)
+        return 0;
+
+    if (application.owned_import_thunks[0].signature !=
+            XB_MACHO_IMPORT_BRIDGE_SIGNATURE_MIXED_AGGREGATE_ROUNDTRIP ||
+        application.owned_import_thunks[0].thunk.entry_point == NULL)
+        return 0;
+    saved_thunk = application.owned_import_thunks[0].thunk.entry_point;
+    if (VirtualQuery(saved_thunk, &memory_info, sizeof(memory_info)) == 0u ||
+        memory_info.State != MEM_COMMIT ||
+        memory_info.Protect != PAGE_EXECUTE_READ)
+        return 0;
+
+    classic_slot = xb_macho_vm_address_to_host(
+        &application.root_image, ROOT_VM + UINT64_C(0x1020));
+    chained_slot = xb_macho_vm_address_to_host(
+        &application.root_image, ROOT_VM + UINT64_C(0x1088));
+    if (classic_slot == NULL || chained_slot == NULL) return 0;
+    memcpy(&classic_value, classic_slot, sizeof(classic_value));
+    memcpy(&chained_value, chained_slot, sizeof(chained_value));
+    if (classic_value != (uint64_t)(uintptr_t)saved_thunk ||
+        chained_value != (uint64_t)(uintptr_t)saved_thunk + UINT64_C(3))
+        return 0;
+
+    for (i = 0u; i < application.dylibs.image_count; ++i) {
+        if (application.dylibs.discovery_image_indices[i] == 1u) {
+            provider_found = 1;
+            provider_import_slot = xb_macho_dylib_vm_address_to_host(
+                &application.dylibs.images[i].runtime_image.mapped_image,
+                DYLIB_VM + UINT64_C(0x1020));
+            break;
+        }
+    }
+    if (!provider_found || provider_import_slot == NULL) return 0;
+    memcpy(&provider_import_value, provider_import_slot,
+           sizeof(provider_import_value));
+    if (provider_import_value != (uint64_t)(uintptr_t)saved_thunk)
+        return 0;
+
+    g_mixed_aggregate_roundtrip_callback_calls = 0u;
+    if (xb9_test_call_sysv_mixed_aggregate_roundtrip_entry_win64(
+            saved_thunk, input_floating, input_integer) != expected ||
+        g_mixed_aggregate_roundtrip_callback_calls != 1u ||
+        g_mixed_aggregate_roundtrip_last_input.floating != input_floating ||
+        g_mixed_aggregate_roundtrip_last_input.integer != input_integer)
+        return 0;
+
+    if (!xb_macho_release_discovered_application(&application) ||
+        application.owned_import_thunk_count != 0u ||
+        application.root_image.allocation != NULL ||
+        application.dylibs.image_count != 0u)
+        return 0;
+    if (VirtualQuery(saved_thunk, &memory_info, sizeof(memory_info)) == 0u ||
+        memory_info.State != MEM_FREE)
+        return 0;
+    return 1;
+}
+
 int main(int argc, char **argv) {
     char root_path[XB_MACHO_RUNTIME_DISCOVERY_PATH_CAPACITY];
     char provider_path[XB_MACHO_RUNTIME_DISCOVERY_PATH_CAPACITY];
@@ -1581,6 +1713,9 @@ int main(int argc, char **argv) {
     if (!test_application_owned_mixed_aggregate_return_thunks(
             root_path, provider_path, core_path, argv[1]))
         return 15;
+    if (!test_application_owned_mixed_aggregate_roundtrip_thunks(
+            root_path, provider_path, core_path, argv[1]))
+        return 16;
 
     puts("XB9_81_ROOT_IMPORT_BRIDGE_OK");
     puts("XB9_84_APPLICATION_OWNED_EXT80_THUNKS_OK");
@@ -1605,6 +1740,9 @@ int main(int argc, char **argv) {
     puts("XB9_96_MIXED_AGGREGATE_RETURN_IMPORT_SIGNATURE_OK");
     puts("XB9_96_ROOT_CLASSIC_CHAINED_PROVIDER_BINDS_SHARE_RETURN_THUNK_OK");
     puts("XB9_96_RETURN_THUNK_RELEASE_AFTER_ALL_IMAGE_UNMAP_OK");
+    puts("XB9_97_MIXED_AGGREGATE_ROUNDTRIP_IMPORT_SIGNATURE_OK");
+    puts("XB9_97_ROOT_CLASSIC_CHAINED_PROVIDER_BINDS_SHARE_ROUNDTRIP_THUNK_OK");
+    puts("XB9_97_ROUNDTRIP_THUNK_RELEASE_AFTER_ALL_IMAGE_UNMAP_OK");
     puts("XB9_71_ROOT_CLASSIC_IMPORT_BIND_OK");
     return 0;
 }

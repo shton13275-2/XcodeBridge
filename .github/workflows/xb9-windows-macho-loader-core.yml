@@ -31,6 +31,8 @@ on:
       - "docs/architecture/xb9-94-sysv-mixed-integer-fp-argument-thunk.md"
       - "docs/architecture/xb9-95-sysv-mixed-aggregate-argument-thunk.md"
       - "docs/architecture/xb9-96-sysv-mixed-aggregate-return-thunk.md"
+      - "docs/architecture/xb9-97-sysv-mixed-aggregate-roundtrip-thunk.md"
+      - "tests/xb9/windows_sysv_mixed_aggregate_roundtrip_thunk_probe.c"
       - "runtime/windows/macho_runtime_application.c"
       - "runtime/windows/macho_runtime_application.h"
       - "tests/xb9/windows_macho_runtime_application_probe.c"
@@ -378,6 +380,9 @@ jobs:
           if (-not ($output -match "XB9_96_MIXED_AGGREGATE_RETURN_IMPORT_SIGNATURE_OK")) { throw "XB9-96 aggregate-return signature marker missing" }
           if (-not ($output -match "XB9_96_ROOT_CLASSIC_CHAINED_PROVIDER_BINDS_SHARE_RETURN_THUNK_OK")) { throw "XB9-96 root/dependency aggregate-return import marker missing" }
           if (-not ($output -match "XB9_96_RETURN_THUNK_RELEASE_AFTER_ALL_IMAGE_UNMAP_OK")) { throw "XB9-96 aggregate-return thunk release marker missing" }
+          if (-not ($output -match "XB9_97_MIXED_AGGREGATE_ROUNDTRIP_IMPORT_SIGNATURE_OK")) { throw "XB9-97 round-trip signature marker missing" }
+          if (-not ($output -match "XB9_97_ROOT_CLASSIC_CHAINED_PROVIDER_BINDS_SHARE_ROUNDTRIP_THUNK_OK")) { throw "XB9-97 root/dependency round-trip import marker missing" }
+          if (-not ($output -match "XB9_97_ROUNDTRIP_THUNK_RELEASE_AFTER_ALL_IMAGE_UNMAP_OK")) { throw "XB9-97 round-trip thunk release marker missing" }
           if (-not ($output -match "XB9_91_HETEROGENEOUS_CALLBACK_BINDINGS_OK")) { throw "XB9-91 heterogeneous callback marker missing" }
           if (-not ($output -match "XB9_91_MIXED_SIGNATURE_THUNK_OWNERSHIP_OK")) { throw "XB9-91 mixed signature ownership marker missing" }
           if (-not ($output -match "XB9_91_MIXED_THUNK_RELEASE_AFTER_ALL_IMAGE_UNMAP_OK")) { throw "XB9-91 mixed thunk lifetime marker missing" }

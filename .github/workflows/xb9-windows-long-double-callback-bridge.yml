@@ -22,7 +22,9 @@ on:
       - "tests/xb9/windows_sysv_pointer_double_pointer_thunk_probe.c"
       - "tests/xb9/windows_sysv_mixed_aggregate_thunk_probe.c"
       - "tests/xb9/windows_sysv_mixed_aggregate_return_thunk_probe.c"
+      - "tests/xb9/windows_sysv_mixed_aggregate_roundtrip_thunk_probe.c"
       - "docs/architecture/xb9-96-sysv-mixed-aggregate-return-thunk.md"
+      - "docs/architecture/xb9-97-sysv-mixed-aggregate-roundtrip-thunk.md"
       - "docs/architecture/xb9-95-sysv-mixed-aggregate-argument-thunk.md"
       - "docs/architecture/xb9-94-sysv-mixed-integer-fp-argument-thunk.md"
       - "docs/architecture/xb9-92-sysv-stack-argument-thunk.md"
@@ -200,6 +202,22 @@ jobs:
           if (-not ($output -match "XB9_96_MIXED_AGGREGATE_RETURN_THUNK_OK")) { throw "XB9-96 aggregate return marker missing" }
           if (-not ($output -match "XB9_96_WIN64_SRET_TO_SYSV_XMM0_RAX_RETURN_OK")) { throw "XB9-96 return register translation marker missing" }
           if (-not ($output -match "XB9_96_WIN64_AND_SYSV_CALLERS_PER_SYMBOL_DISPATCH_OK")) { throw "XB9-96 call-context dispatch marker missing" }
+      - name: Compile and execute mixed aggregate SysV argument and return round-trip thunk
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/long-double-callback-bridge"
+          $exe = Join-Path $out "sysv_mixed_aggregate_roundtrip_thunk_probe.exe"
+          $clang = (Get-Command clang.exe -ErrorAction Stop).Source
+          & $clang -target x86_64-pc-windows-msvc -std=c11 -O2 -Wall -Wextra -Werror -Iruntime/windows runtime/windows/long_double_convert.c runtime/windows/long_double_callback_bridge.c runtime/windows/macho_import_bridge.c runtime/windows/long_double_thunk_manager.c runtime/windows/long_double_sysv_call_thunk.S tests/xb9/windows_sysv_mixed_aggregate_roundtrip_thunk_probe.c -o $exe
+          if ($LASTEXITCODE -ne 0) { throw "SysV mixed aggregate round-trip thunk compilation failed: $LASTEXITCODE" }
+          $output = & $exe
+          $exitCode = $LASTEXITCODE
+          $output | Tee-Object -FilePath (Join-Path $out "sysv-mixed-aggregate-roundtrip-thunk-execution.txt")
+          if ($exitCode -ne 0) { throw "SysV mixed aggregate round-trip thunk tests failed: $exitCode" }
+          if (-not ($output -match "XB9_97_MIXED_AGGREGATE_ROUNDTRIP_THUNK_OK")) { throw "XB9-97 round-trip thunk marker missing" }
+          if (-not ($output -match "XB9_97_SYSV_XMM0_RDI_TO_WIN64_RDX_AND_RCXSRET_OK")) { throw "XB9-97 argument/return register translation marker missing" }
+          if (-not ($output -match "XB9_97_WIN64_AND_SYSV_CALLERS_PER_SYMBOL_DISPATCH_OK")) { throw "XB9-97 call-context dispatch marker missing" }
+          if (-not ($output -match "XB9_97_WX_PAGE_RELEASE_OK")) { throw "XB9-97 W^X and release marker missing" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
