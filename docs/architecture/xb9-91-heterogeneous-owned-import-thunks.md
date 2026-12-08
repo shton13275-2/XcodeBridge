@@ -48,7 +48,8 @@ bindings in one call: an active pointer-unary `_root_symbol`, plus
 ext80-unary, pointer-binary, and pointer-quad symbols not imported by this
 fixture.
 
-The probe verifies:
+The probe first verifies that a NULL callback member for a supported signature
+is rejected before any thunk is allocated. It then verifies:
 - the application owns four records with the expected signature IDs;
 - every generated page is committed and PAGE_EXECUTE_READ;
 - root classic, root chained (+3), and Provider classic imports point to the
