@@ -411,6 +411,9 @@ jobs:
           if (-not ($output -match "XB9_107_GENERIC_MIXED_AGGREGATE_IMPORT_THUNK_OK")) { throw "XB9-107 mixed aggregate generic thunk marker missing" }
           if (-not ($output -match "XB9_107_GENERIC_MIXED_AGGREGATE_PASSED_BY_REFERENCE_OK")) { throw "XB9-107 mixed aggregate by-reference marker missing" }
           if (-not ($output -match "XB9_107_GENERIC_HETEROGENEOUS_THUNKS_RELEASE_AFTER_UNMAP_OK")) { throw "XB9-107 heterogeneous thunk release marker missing" }
+          if (-not ($output -match "XB9_108_GENERIC_SYSV_SEVENTH_ARGUMENT_CAPTURED_FROM_STACK_OK")) { throw "XB9-108 SysV stack capture marker missing" }
+          if (-not ($output -match "XB9_108_GENERIC_WIN64_OUTGOING_STACK_ARGUMENT_DISPATCHED_OK")) { throw "XB9-108 Win64 outgoing stack dispatch marker missing" }
+          if (-not ($output -match "XB9_108_GENERIC_SEVENTH_ARGUMENT_THUNK_RELEASE_AFTER_UNMAP_OK")) { throw "XB9-108 generic stack thunk release marker missing" }
           if (-not ($output -match "XB9_86_APPLICATION_OWNED_THUNK_USED_BY_DEPENDENCY_IMPORT_OK")) { throw "XB9-86 dependency thunk selection marker missing" }
           if (-not ($output -match "XB9_86_THUNK_RELEASE_FOLLOWS_ALL_IMAGE_UNMAP_OK")) { throw "XB9-86 full image-unmap thunk lifetime marker missing" }
           if (-not ($output -match "XB9_88_POINTER_UNARY_THUNK_OWNED_BY_APPLICATION_OK")) { throw "XB9-88 owned pointer-unary thunk marker missing" }
