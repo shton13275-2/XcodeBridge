@@ -368,3 +368,42 @@ xb9_test_call_sysv_pointer_quad_entry:
     add rsp, 8
     ret
 .seh_endproc
+
+/*
+ * XB9-93 test caller: Win64 wrapper for a seven-argument SysV entry point.
+ * RCX=entry, RDX/R8/R9=guest args 1-3, [entry RSP+40..+64]=guest args 4-7.
+ * RDI/RSI are preserved for Win64; the outgoing SysV seventh argument is
+ * placed at the caller's [RSP] slot before CALL.
+ */
+.p2align 4
+.globl xb9_test_call_sysv_pointer_septenary_entry_win64
+.seh_proc xb9_test_call_sysv_pointer_septenary_entry_win64
+xb9_test_call_sysv_pointer_septenary_entry_win64:
+    push rdi
+    .seh_pushreg rdi
+    push rsi
+    .seh_pushreg rsi
+    sub rsp, 24
+    .seh_stackalloc 24
+    .seh_endprologue
+
+    mov r11, rcx                              /* generated SysV entry */
+    mov r10, qword ptr [rsp + 104]           /* guest arg #7 */
+    mov qword ptr [rsp], r10                 /* SysV caller stack arg #7 */
+    mov r10, qword ptr [rsp + 80]            /* guest arg #4 */
+    mov rax, qword ptr [rsp + 88]            /* guest arg #5 */
+    mov rcx, qword ptr [rsp + 96]            /* guest arg #6 */
+
+    mov rdi, rdx                              /* guest arg #1 */
+    mov rsi, r8                               /* guest arg #2 */
+    mov rdx, r9                               /* guest arg #3 */
+    mov r9, rcx                               /* guest arg #6 */
+    mov rcx, r10                              /* guest arg #4 */
+    mov r8, rax                               /* guest arg #5 */
+    call r11
+
+    add rsp, 24
+    pop rsi
+    pop rdi
+    ret
+.seh_endproc
