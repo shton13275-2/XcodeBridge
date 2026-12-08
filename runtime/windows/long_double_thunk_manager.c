@@ -24,7 +24,8 @@ extern void XB9_THUNK_SYSV_ABI xb9_sysv_pointer_double_pointer_gateway(void);
 extern void XB9_THUNK_SYSV_ABI xb9_sysv_mixed_aggregate_gateway(void);
 extern void XB9_THUNK_SYSV_ABI xb9_sysv_mixed_aggregate_return_gateway(void);
 extern void XB9_THUNK_SYSV_ABI xb9_sysv_mixed_aggregate_roundtrip_gateway(void);
-extern void XB9_THUNK_SYSV_ABI xb9_sysv_amd64_sysv_tls_entry_gateway(void);
+extern uintptr_t XB9_THUNK_SYSV_ABI
+xb9_sysv_amd64_sysv_tls_entry_gateway(void);
 
 _Static_assert(sizeof(xb9_long_double_win64_callback) == sizeof(uint64_t),
                "Win64 callback pointers must be 64-bit");
@@ -130,7 +131,8 @@ static xb9_long_double_thunk_status xb9_create_bound_entry_thunk(
         0, 0, 0, 0, 0, 0, 0, 0,
         0x41u, 0xFFu, 0xE3u /* jmp r11 */
     };
-    xb9_sysv_gateway_entry gateway = xb9_sysv_amd64_sysv_tls_entry_gateway;
+    xb9_sysv_gateway_entry gateway =
+        (xb9_sysv_gateway_entry)xb9_sysv_amd64_sysv_tls_entry_gateway;
     uint64_t gateway_bits = 0u;
     void *allocation;
     DWORD previous_protection = 0u;
