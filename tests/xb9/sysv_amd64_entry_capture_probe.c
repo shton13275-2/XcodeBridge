@@ -36,9 +36,7 @@ extern uintptr_t xb9_test_call_sysv_capture_mixed(
 
 extern uintptr_t xb9_test_call_sysv_capture_nine(
     void *entry, xb9_sysv_amd64_entry_context *context,
-    uintptr_t first, uintptr_t second, uintptr_t third, uintptr_t fourth,
-    uintptr_t fifth, uintptr_t sixth, uintptr_t seventh, uintptr_t eighth,
-    uintptr_t ninth);
+    const uintptr_t arguments[9]);
 
 static XB9_NOINLINE uintptr_t xb9_host_mixed_callback(
     uintptr_t first, double second,
@@ -161,9 +159,7 @@ static int test_live_stack_argument_capture(void) {
         XB9_SYSV_AMD64_ENTRY_CAPTURE_OK);
 
     observed = xb9_test_call_sysv_capture_nine(
-        (void *)xb9_sysv_amd64_sysv_entry_gateway, &context,
-        args[0], args[1], args[2], args[3], args[4],
-        args[5], args[6], args[7], args[8]);
+        (void *)xb9_sysv_amd64_sysv_entry_gateway, &context, args);
     expected = args[0] + 2u * args[1] + 3u * args[2] +
         4u * args[3] + 5u * args[4] + 6u * args[5] +
         7u * args[6] + 8u * args[7] + 9u * args[8];
