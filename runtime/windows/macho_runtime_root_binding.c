@@ -74,10 +74,11 @@ static int xb_root_restore_protections(
     return success;
 }
 
-xb_macho_root_bind_status xb_macho_bind_root_classic_imports(
+xb_macho_root_bind_status xb_macho_bind_root_classic_imports_with_bridges(
     const xb_macho_runtime_discovery_result *discovery,
     xb_macho_loaded_image *root_image,
-    const xb_macho_runtime_dependency_mapping_result *dylibs) {
+    const xb_macho_runtime_dependency_mapping_result *dylibs,
+    const xb_macho_import_bridge_registry *bridge_registry) {
     xb_bind_resolved_intent resolved_intents[XB_BIND_MAX_INTENTS];
     uint64_t resolved_addresses[XB_BIND_MAX_INTENTS];
     xb_bind_segment segments[XB_MACHO_MAX_SEGMENTS];
@@ -92,6 +93,9 @@ xb_macho_root_bind_status xb_macho_bind_root_classic_imports(
         discovery->image_count > XB_MACHO_RUNTIME_DISCOVERY_MAX_IMAGES ||
         dylibs->image_count > XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_MAX_IMAGES)
         return XB_MACHO_ROOT_BIND_INVALID_ARGUMENT;
+    if (xb_macho_validate_import_bridge_registry(bridge_registry) !=
+        XB_MACHO_IMPORT_BRIDGE_OK)
+        return XB_MACHO_ROOT_BIND_INVALID_BRIDGE_REGISTRY;
 
     root = &discovery->images[0];
     if (root->is_root == 0u ||
@@ -150,6 +154,10 @@ xb_macho_root_bind_status xb_macho_bind_root_classic_imports(
             target, intent->symbol, &symbol_address);
         if (symbol_status != 1)
             return XB_MACHO_ROOT_BIND_SYMBOL_UNRESOLVED;
+        if (xb_macho_select_import_bridge(
+                bridge_registry, intent->symbol, symbol_address,
+                &symbol_address, NULL) != XB_MACHO_IMPORT_BRIDGE_OK)
+            return XB_MACHO_ROOT_BIND_INVALID_BRIDGE_REGISTRY;
 
         resolved_intents[i].segment_index = intent->segment_index;
         resolved_intents[i].segment_offset = intent->segment_offset;
@@ -221,12 +229,13 @@ static int xb_root_add_signed(
     return 1;
 }
 
-xb_macho_root_bind_status xb_macho_bind_root_chained_imports(
+xb_macho_root_bind_status xb_macho_bind_root_chained_imports_with_bridges(
     const xb_macho_runtime_discovery_result *discovery,
     xb_macho_loaded_image *root_image,
     const uint8_t *root_file_bytes,
     size_t root_file_size,
-    const xb_macho_runtime_dependency_mapping_result *dylibs) {
+    const xb_macho_runtime_dependency_mapping_result *dylibs,
+    const xb_macho_import_bridge_registry *bridge_registry) {
     xb_chained_segment_layout layouts[XB_CHAINED_FIXUPS_MAX_SEGMENTS];
     xb_chained_fixup_intent *intents = NULL;
     xb_bind_resolved_intent *resolved_intents = NULL;
@@ -245,6 +254,9 @@ xb_macho_root_bind_status xb_macho_bind_root_chained_imports(
         discovery->image_count == 0u ||
         discovery->image_count > XB_MACHO_RUNTIME_DISCOVERY_MAX_IMAGES)
         return XB_MACHO_ROOT_BIND_INVALID_ARGUMENT;
+    if (xb_macho_validate_import_bridge_registry(bridge_registry) !=
+        XB_MACHO_IMPORT_BRIDGE_OK)
+        return XB_MACHO_ROOT_BIND_INVALID_BRIDGE_REGISTRY;
     root = &discovery->images[0];
     if (root->is_root == 0u ||
         root_image->allocation == NULL ||
@@ -391,8 +403,17 @@ xb_macho_root_bind_status xb_macho_bind_root_chained_imports(
             root_file_bytes + (size_t)name_offset);
         symbol_status = xb_macho_find_runtime_export(
             target, symbol_name, &symbol_address);
-        if (symbol_status != 1 ||
-            !xb_root_add_signed(
+        if (symbol_status != 1) {
+            status = XB_MACHO_ROOT_BIND_SYMBOL_UNRESOLVED;
+            goto cleanup;
+        }
+        if (xb_macho_select_import_bridge(
+                bridge_registry, symbol_name, symbol_address,
+                &symbol_address, NULL) != XB_MACHO_IMPORT_BRIDGE_OK) {
+            status = XB_MACHO_ROOT_BIND_INVALID_BRIDGE_REGISTRY;
+            goto cleanup;
+        }
+        if (!xb_root_add_signed(
                 symbol_address, intent->import_addend,
                 &base_with_import_addend)) {
             status = XB_MACHO_ROOT_BIND_SYMBOL_UNRESOLVED;
@@ -465,6 +486,24 @@ cleanup:
     return status;
 }
 
+xb_macho_root_bind_status xb_macho_bind_root_classic_imports(
+    const xb_macho_runtime_discovery_result *discovery,
+    xb_macho_loaded_image *root_image,
+    const xb_macho_runtime_dependency_mapping_result *dylibs) {
+    return xb_macho_bind_root_classic_imports_with_bridges(
+        discovery, root_image, dylibs, NULL);
+}
+
+xb_macho_root_bind_status xb_macho_bind_root_chained_imports(
+    const xb_macho_runtime_discovery_result *discovery,
+    xb_macho_loaded_image *root_image,
+    const uint8_t *root_file_bytes,
+    size_t root_file_size,
+    const xb_macho_runtime_dependency_mapping_result *dylibs) {
+    return xb_macho_bind_root_chained_imports_with_bridges(
+        discovery, root_image, root_file_bytes, root_file_size, dylibs, NULL);
+}
+
 const char *xb_macho_root_bind_status_name(
     xb_macho_root_bind_status status) {
     switch (status) {
@@ -476,6 +515,8 @@ const char *xb_macho_root_bind_status_name(
     case XB_MACHO_ROOT_BIND_SYMBOL_UNRESOLVED: return "symbol_unresolved";
     case XB_MACHO_ROOT_BIND_APPLY_FAILED: return "apply_failed";
     case XB_MACHO_ROOT_BIND_PROTECTION_FAILED: return "protection_failed";
+    case XB_MACHO_ROOT_BIND_INVALID_BRIDGE_REGISTRY:
+        return "invalid_bridge_registry";
     default: return "unknown";
     }
 }
