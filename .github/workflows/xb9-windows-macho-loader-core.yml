@@ -30,6 +30,7 @@ on:
       - "docs/architecture/xb9-93-application-owned-septenary-import-thunks.md"
       - "docs/architecture/xb9-94-sysv-mixed-integer-fp-argument-thunk.md"
       - "docs/architecture/xb9-95-sysv-mixed-aggregate-argument-thunk.md"
+      - "docs/architecture/xb9-96-sysv-mixed-aggregate-return-thunk.md"
       - "runtime/windows/macho_runtime_application.c"
       - "runtime/windows/macho_runtime_application.h"
       - "tests/xb9/windows_macho_runtime_application_probe.c"
@@ -371,6 +372,12 @@ jobs:
           if (-not ($output -match "XB9_94_MIXED_INTEGER_SSE_CALLBACK_SIGNATURE_OK")) { throw "XB9-94 mixed signature marker missing" }
           if (-not ($output -match "XB9_94_SYSV_RDI_XMM0_RSI_TO_WIN64_RCX_XMM1_R8_OK")) { throw "XB9-94 mixed register translation marker missing" }
           if (-not ($output -match "XB9_94_MIXED_FP_THUNK_RELEASE_AFTER_ALL_IMAGE_UNMAP_OK")) { throw "XB9-94 mixed thunk release marker missing" }
+          if (-not ($output -match "XB9_95_MIXED_AGGREGATE_IMPORT_SIGNATURE_OK")) { throw "XB9-95 aggregate signature marker missing" }
+          if (-not ($output -match "XB9_95_ROOT_CLASSIC_CHAINED_PROVIDER_BINDS_SHARE_AGGREGATE_THUNK_OK")) { throw "XB9-95 root/dependency aggregate import marker missing" }
+          if (-not ($output -match "XB9_95_AGGREGATE_THUNK_RELEASE_AFTER_ALL_IMAGE_UNMAP_OK")) { throw "XB9-95 aggregate thunk release marker missing" }
+          if (-not ($output -match "XB9_96_MIXED_AGGREGATE_RETURN_IMPORT_SIGNATURE_OK")) { throw "XB9-96 aggregate-return signature marker missing" }
+          if (-not ($output -match "XB9_96_ROOT_CLASSIC_CHAINED_PROVIDER_BINDS_SHARE_RETURN_THUNK_OK")) { throw "XB9-96 root/dependency aggregate-return import marker missing" }
+          if (-not ($output -match "XB9_96_RETURN_THUNK_RELEASE_AFTER_ALL_IMAGE_UNMAP_OK")) { throw "XB9-96 aggregate-return thunk release marker missing" }
           if (-not ($output -match "XB9_91_HETEROGENEOUS_CALLBACK_BINDINGS_OK")) { throw "XB9-91 heterogeneous callback marker missing" }
           if (-not ($output -match "XB9_91_MIXED_SIGNATURE_THUNK_OWNERSHIP_OK")) { throw "XB9-91 mixed signature ownership marker missing" }
           if (-not ($output -match "XB9_91_MIXED_THUNK_RELEASE_AFTER_ALL_IMAGE_UNMAP_OK")) { throw "XB9-91 mixed thunk lifetime marker missing" }
