@@ -64,8 +64,11 @@ typedef struct xb9_sysv_amd64_entry_context {
         [XB9_SYSV_AMD64_ENTRY_MAX_ARGUMENT_BYTES];
     _Alignas(32) xb9_sysv_amd64_win64_call_frame win64_frame;
     xb9_sysv_amd64_win64_return_snapshot result;
-    _Alignas(16) unsigned char win64_return_storage[16u];
+    /* Up to 256-byte SysV MEMORY-class return copied from Win64 hidden sret. */
+    _Alignas(32) unsigned char win64_return_storage[
+        XB9_SYSV_AMD64_ENTRY_MAX_ARGUMENT_BYTES];
     uint8_t win64_uses_hidden_result_pointer;
+    uint8_t sysv_uses_hidden_result_pointer;
     xb9_sysv_amd64_entry_capture_status status;
 } xb9_sysv_amd64_entry_context;
 #if defined(_MSC_VER)
