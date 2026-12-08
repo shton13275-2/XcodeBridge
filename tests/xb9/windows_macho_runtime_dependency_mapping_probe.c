@@ -198,7 +198,7 @@ static void build_widget_chained_import_payload(uint8_t *payload) {
     put64(payload, 52u, UINT64_C(0x1000));
     put32(payload, 60u, 0u);
     put16(payload, 64u, 1u);      /* one page */
-    put16(payload, 66u, UINT16_C(0x88)); /* one bind at __DATA+0x88 */
+    put16(payload, 66u, UINT16_C(0x80)); /* rebase at +0x80, bind at +0x88 */
     put32(payload, 68u, 1u);      /* library ordinal 1, import addend 0 */
     memcpy(payload + 72u, symbol, sizeof(symbol));
 }
@@ -312,7 +312,10 @@ static size_t build_dylib(
         write_export_trie(bytes);
     if (add_chained_fixups == 2) {
         build_widget_chained_import_payload(bytes + 0x2800u);
-        /* Bind bit + inline pointer addend 3 + import index 0. */
+        /* Match the already-validated root chain shape: a rebase with
+         * next=1 followed by the +3 import bind at the next 8-byte slot. */
+        put64(bytes, 0x1080u,
+              (UINT64_C(1) << 51u) | UINT64_C(0x400));
         put64(bytes, 0x1088u,
               (UINT64_C(1) << 63u) | (UINT64_C(3) << 24u));
     }
