@@ -407,3 +407,59 @@ xb9_test_call_sysv_pointer_septenary_entry_win64:
     pop rdi
     ret
 .seh_endproc
+
+/*
+ * XB9-94: Mixed SysV integer/SSE arguments -> Win64 positional registers.
+ *
+ * Guest prototype: uintptr_t f(uintptr_t, double, uintptr_t)
+ *   SysV: RDI, XMM0, RSI (integer and SSE register classes allocate separately).
+ *   Win64: RCX, XMM1, R8 (registers follow argument position).
+ *
+ * The return value is an integer in RAX in both ABIs. The gateway allocates
+ * 32-byte Win64 shadow space plus 8 bytes of alignment padding.
+ */
+.p2align 4
+.globl xb9_sysv_pointer_double_pointer_gateway
+.seh_proc xb9_sysv_pointer_double_pointer_gateway
+xb9_sysv_pointer_double_pointer_gateway:
+    sub rsp, 40
+    .seh_stackalloc 40
+    .seh_endprologue
+
+    mov rcx, rdi                              /* guest arg #1 -> Win64 RCX */
+    movsd xmm1, xmm0                          /* guest arg #2 -> Win64 XMM1 */
+    mov r8, rsi                               /* guest arg #3 -> Win64 R8 */
+    call r11
+
+    add rsp, 40
+    ret
+.seh_endproc
+
+/*
+ * XB9-94 test caller: Win64 wrapper that issues a SysV mixed-register call.
+ * Win64 wrapper args: RCX=entry, RDX=first, XMM2=double, R9=third.
+ * SysV target args: RDI=first, XMM0=double, RSI=third.
+ */
+.p2align 4
+.globl xb9_test_call_sysv_pointer_double_pointer_entry_win64
+.seh_proc xb9_test_call_sysv_pointer_double_pointer_entry_win64
+xb9_test_call_sysv_pointer_double_pointer_entry_win64:
+    push rdi
+    .seh_pushreg rdi
+    push rsi
+    .seh_pushreg rsi
+    sub rsp, 8
+    .seh_stackalloc 8
+    .seh_endprologue
+
+    mov r11, rcx
+    mov rdi, rdx
+    movsd xmm0, xmm2
+    mov rsi, r9
+    call r11
+
+    add rsp, 8
+    pop rsi
+    pop rdi
+    ret
+.seh_endproc
