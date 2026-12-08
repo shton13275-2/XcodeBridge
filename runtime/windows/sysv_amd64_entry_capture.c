@@ -14,9 +14,9 @@ _Static_assert(offsetof(xb9_sysv_amd64_entry_register_snapshot,
 _Static_assert(offsetof(xb9_sysv_amd64_entry_register_snapshot,
                         incoming_stack_arguments) == 176u,
                "SysV stack snapshot offset changed");
-_Static_assert(offsetof(xb9_sysv_amd64_entry_context, win64_frame) == 4352u,
+_Static_assert(offsetof(xb9_sysv_amd64_entry_context, win64_frame) == 4384u,
                "Win64 staging frame offset changed");
-_Static_assert(offsetof(xb9_sysv_amd64_entry_context, result) == 6656u,
+_Static_assert(offsetof(xb9_sysv_amd64_entry_context, result) == 6688u,
                "Win64 result snapshot offset changed");
 
 static int xb9_entry_is_supported_scalar_return(
