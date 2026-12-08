@@ -55,6 +55,7 @@ jobs:
           if (-not ($output -match "XB9_104_LIVE_SYSV_GP_AND_XMM_ENTRY_CAPTURE_OK")) { throw "XB9-104 GP/XMM capture marker missing" }
           if (-not ($output -match "XB9_104_MIXED_AGGREGATE_EIGHTBYTE_RECONSTRUCTION_OK")) { throw "XB9-104 aggregate marker missing" }
           if (-not ($output -match "XB9_104_REAL_SYSV_STACK_ARGUMENTS_TO_WIN64_TARGET_OK")) { throw "XB9-104 stack capture marker missing" }
+          if (-not ($output -match "XB9_104_SCALAR_FLOAT_RETURN_XMM0_PROPAGATION_OK")) { throw "XB9-104 floating return marker missing" }
           if (-not ($output -match "XB9_104_RETURN_BOUNDARY_AND_SIGNATURE_VALIDATION_OK")) { throw "XB9-104 return marker missing" }
       - uses: actions/upload-artifact@v4
         if: always()
