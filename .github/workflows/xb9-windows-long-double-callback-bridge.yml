@@ -6,14 +6,18 @@ on:
       - "runtime/windows/long_double_callback_bridge.h"
       - "runtime/windows/long_double_callback_bridge.c"
       - "runtime/windows/long_double_sysv_call_thunk.S"
+      - "runtime/windows/long_double_thunk_manager.h"
+      - "runtime/windows/long_double_thunk_manager.c"
       - "runtime/windows/macho_import_bridge.h"
       - "runtime/windows/macho_import_bridge.c"
       - "runtime/windows/long_double_convert.h"
       - "runtime/windows/long_double_convert.c"
       - "tests/xb9/windows_long_double_callback_bridge_probe.c"
       - "tests/xb9/windows_long_double_call_thunk_probe.c"
+      - "tests/xb9/windows_long_double_dynamic_thunk_probe.c"
       - "docs/architecture/xb9-80-long-double-callback-bridge.md"
       - "docs/architecture/xb9-82-sysv-ext80-call-thunk.md"
+      - "docs/architecture/xb9-83-dynamic-ext80-thunk-manager.md"
       - ".github/workflows/xb9-windows-long-double-callback-bridge.yml"
   workflow_dispatch:
 
@@ -62,6 +66,20 @@ jobs:
           $output | Tee-Object -FilePath (Join-Path $out "sysv-ext80-call-thunk-execution.txt")
           if ($exitCode -ne 0) { throw "SysV ext80 call thunk tests failed: $exitCode" }
           if (-not ($output -match "XB9_82_SYSV_EXT80_CALL_THUNK_OK")) { throw "Expected XB9-82 success marker was not emitted" }
+      - name: Compile and execute per-symbol dynamic ext80 thunk manager
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/long-double-callback-bridge"
+          $exe = Join-Path $out "dynamic_ext80_thunk_probe.exe"
+          $clang = (Get-Command clang.exe -ErrorAction Stop).Source
+          & $clang -target x86_64-pc-windows-msvc -std=c11 -O2 -Wall -Wextra -Werror -Iruntime/windows runtime/windows/long_double_convert.c runtime/windows/long_double_callback_bridge.c runtime/windows/macho_import_bridge.c runtime/windows/long_double_thunk_manager.c runtime/windows/long_double_sysv_call_thunk.S tests/xb9/windows_long_double_dynamic_thunk_probe.c -o $exe
+          if ($LASTEXITCODE -ne 0) { throw "Dynamic ext80 thunk compilation failed: $LASTEXITCODE" }
+          $output = & $exe
+          $exitCode = $LASTEXITCODE
+          $output | Tee-Object -FilePath (Join-Path $out "dynamic-ext80-thunk-execution.txt")
+          if ($exitCode -ne 0) { throw "Dynamic ext80 thunk tests failed: $exitCode" }
+          if (-not ($output -match "XB9_83_DYNAMIC_EXT80_THUNK_MANAGER_OK")) { throw "XB9-83 manager success marker missing" }
+          if (-not ($output -match "XB9_83_PER_SYMBOL_CALLBACK_DISPATCH_OK")) { throw "XB9-83 dispatch success marker missing" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
