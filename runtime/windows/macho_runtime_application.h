@@ -35,6 +35,12 @@ typedef struct xb_macho_runtime_ext80_callback_binding {
     xb9_long_double_win64_callback callback;
 } xb_macho_runtime_ext80_callback_binding;
 
+/* One explicit Win64 implementation for a SysV uintptr_t(uintptr_t) import. */
+typedef struct xb_macho_runtime_pointer_unary_callback_binding {
+    const char *symbol_name;
+    xb9_sysv_pointer_unary_win64_callback callback;
+} xb_macho_runtime_pointer_unary_callback_binding;
+
 /*
  * Owns the root and dependency mappings plus every generated import thunk.
  * This object is move-only by convention: do not copy a live result.
@@ -47,6 +53,9 @@ typedef struct xb_macho_runtime_application_result {
     xb9_long_double_sysv_ext80_thunk
         ext80_import_thunks[XB_MACHO_IMPORT_BRIDGE_MAX_ENTRIES];
     size_t ext80_import_thunk_count;
+    xb9_sysv_pointer_unary_thunk
+        pointer_unary_import_thunks[XB_MACHO_IMPORT_BRIDGE_MAX_ENTRIES];
+    size_t pointer_unary_import_thunk_count;
 } xb_macho_runtime_application_result;
 
 typedef struct xb_macho_runtime_application_diagnostic {
@@ -108,6 +117,20 @@ xb_macho_runtime_application_status
 xb_macho_map_discovered_application_with_ext80_callbacks(
     const xb_macho_runtime_discovery_result *discovery,
     const xb_macho_runtime_ext80_callback_binding *bindings,
+    size_t binding_count,
+    xb_macho_runtime_application_result *out_result,
+    xb_macho_runtime_application_diagnostic *diagnostic);
+
+/*
+ * Create and own one SysV uintptr_t(uintptr_t) -> Win64 callback thunk per
+ * supplied symbol and reuse the generated registry entries for root and
+ * dependency import binding. Thunk ownership transfers to out_result and is
+ * released only after all mapped images have been unmapped.
+ */
+xb_macho_runtime_application_status
+xb_macho_map_discovered_application_with_pointer_unary_callbacks(
+    const xb_macho_runtime_discovery_result *discovery,
+    const xb_macho_runtime_pointer_unary_callback_binding *bindings,
     size_t binding_count,
     xb_macho_runtime_application_result *out_result,
     xb_macho_runtime_application_diagnostic *diagnostic);
