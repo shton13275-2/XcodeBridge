@@ -3,6 +3,12 @@
 
 #include "sysv_amd64_win64_invoke.h"
 
+#if defined(__clang__) || defined(__GNUC__)
+#define XB9_SYSV_ABI __attribute__((sysv_abi))
+#else
+#define XB9_SYSV_ABI
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
