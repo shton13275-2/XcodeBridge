@@ -463,3 +463,55 @@ xb9_test_call_sysv_pointer_double_pointer_entry_win64:
     pop rdi
     ret
 .seh_endproc
+
+
+/*
+ * XB9-95: one exact mixed-class 16-byte aggregate argument.
+ *
+ * SysV guest: uintptr_t f(struct { double floating; uintptr_t integer; })
+ *   aggregate eightbytes are classified SSE + INTEGER, passed in XMM0 + RDI.
+ * Win64 callback: the 16-byte aggregate is passed indirectly; RCX points to
+ *   a caller-owned, 16-byte-aligned temporary.
+ *
+ * The 56-byte frame gives 32 bytes of shadow space, a 16-byte temporary at
+ * [RSP+32], and 8 bytes of alignment padding. The temporary exists only for
+ * the callback duration. RAX is the integer result in both ABIs.
+ */
+.p2align 4
+.globl xb9_sysv_mixed_aggregate_gateway
+.seh_proc xb9_sysv_mixed_aggregate_gateway
+xb9_sysv_mixed_aggregate_gateway:
+    sub rsp, 56
+    .seh_stackalloc 56
+    .seh_endprologue
+
+    movsd qword ptr [rsp + 32], xmm0          /* aggregate SSE eightbyte */
+    mov qword ptr [rsp + 40], rdi             /* aggregate INTEGER eightbyte */
+    lea rcx, [rsp + 32]                        /* Win64 by-reference aggregate */
+    call r11
+
+    add rsp, 56
+    ret
+.seh_endproc
+
+/*
+ * Test-only Win64 wrapper issuing a SysV aggregate call.
+ * Win64 wrapper args: RCX=entry, XMM1=floating, R8=integer.
+ * SysV guest aggregate: XMM0=floating, RDI=integer.
+ */
+.p2align 4
+.globl xb9_test_call_sysv_mixed_aggregate_entry_win64
+.seh_proc xb9_test_call_sysv_mixed_aggregate_entry_win64
+xb9_test_call_sysv_mixed_aggregate_entry_win64:
+    push rdi
+    .seh_pushreg rdi
+    .seh_endprologue
+
+    mov r11, rcx
+    movsd xmm0, xmm1
+    mov rdi, r8
+    call r11
+
+    pop rdi
+    ret
+.seh_endproc
