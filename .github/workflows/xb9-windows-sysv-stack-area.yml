@@ -1,0 +1,55 @@
+name: XB9-100 Windows SysV AMD64 stack argument area
+
+on:
+  pull_request:
+    paths:
+      - "runtime/windows/sysv_amd64_aggregate_classifier.h"
+      - "runtime/windows/sysv_amd64_aggregate_classifier.c"
+      - "runtime/windows/sysv_amd64_argument_planner.h"
+      - "runtime/windows/sysv_amd64_argument_planner.c"
+      - "runtime/windows/sysv_amd64_stack_area.h"
+      - "runtime/windows/sysv_amd64_stack_area.c"
+      - "tests/xb9/sysv_amd64_stack_area_probe.c"
+      - "docs/architecture/xb9-100-sysv-stack-argument-area.md"
+      - ".github/workflows/xb9-windows-sysv-stack-area.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stack-area:
+    name: Compile and execute SysV AMD64 stack layout tests
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile classifier, register planner, stack layout, and probe
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/sysv-stack-area"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $clang = (Get-Command clang.exe -ErrorAction Stop).Source
+          & $clang --version
+          & $clang -target x86_64-pc-windows-msvc -std=c11 -O2 -Wall -Wextra -Werror -Iruntime/windows runtime/windows/sysv_amd64_aggregate_classifier.c runtime/windows/sysv_amd64_argument_planner.c runtime/windows/sysv_amd64_stack_area.c tests/xb9/sysv_amd64_stack_area_probe.c -o (Join-Path $out "sysv_amd64_stack_area_probe.exe")
+          if ($LASTEXITCODE -ne 0) { throw "SysV AMD64 stack-area compilation failed: $LASTEXITCODE" }
+      - name: Execute stack placement and boundary tests
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/sysv-stack-area"
+          $exe = Join-Path $out "sysv_amd64_stack_area_probe.exe"
+          $output = & $exe
+          $exitCode = $LASTEXITCODE
+          $output | Tee-Object -FilePath (Join-Path $out "execution.txt")
+          if ($exitCode -ne 0) { throw "SysV AMD64 stack-area tests failed: $exitCode" }
+          if (-not ($output -match "XB9_100_SYSV_STACK_ARGUMENT_AREA_LAYOUT_OK")) { throw "XB9-100 stack-area marker missing" }
+          if (-not ($output -match "XB9_100_REGISTER_AND_STACK_ARGUMENTS_PRESERVE_DECLARATION_ORDER_OK")) { throw "XB9-100 argument-order marker missing" }
+          if (-not ($output -match "XB9_100_32_BYTE_VECTOR_STACK_ALIGNMENT_AND_PADDING_OK")) { throw "XB9-100 vector-alignment marker missing" }
+          if (-not ($output -match "XB9_100_EMPTY_AND_CAPACITY_BOUNDARIES_OK")) { throw "XB9-100 capacity marker missing" }
+          if (-not ($output -match "XB9_100_OVERFLOW_AND_INVALID_PLAN_REJECTION_TRANSACTIONAL_OK")) { throw "XB9-100 transactional error marker missing" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb9-100-sysv-stack-area
+          path: build/xb9/sysv-stack-area
+          if-no-files-found: warn
+          retention-days: 14
