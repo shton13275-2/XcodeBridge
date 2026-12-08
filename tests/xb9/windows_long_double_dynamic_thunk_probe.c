@@ -9,6 +9,12 @@
 static volatile unsigned callback_a_calls = 0u;
 static volatile unsigned callback_b_calls = 0u;
 
+/* Satisfies the legacy XB9-82 fixed thunk symbol in the shared assembly
+ * object; this dynamic-manager probe calls only generated per-target stubs. */
+double XB9_WIN64_ABI xb9_windows_double_callback(double value) {
+    return value;
+}
+
 double XB9_WIN64_ABI xb9_dynamic_callback_a(double value) {
     ++callback_a_calls;
     return value * 2.0 + 0.25;
