@@ -51,6 +51,7 @@ typedef union xb_macho_runtime_callback_target {
     xb9_sysv_pointer_double_pointer_win64_callback pointer_double_pointer;
     xb9_sysv_mixed_aggregate_win64_callback mixed_aggregate;
     xb9_sysv_mixed_aggregate_return_win64_callback mixed_aggregate_return;
+    xb9_sysv_mixed_aggregate_roundtrip_win64_callback mixed_aggregate_roundtrip;
 } xb_macho_runtime_callback_target;
 
 typedef struct xb_macho_runtime_callback_binding {
@@ -167,7 +168,8 @@ xb_macho_map_discovered_application_with_pointer_unary_callbacks(
  * and matching callback union member. One generated thunk is owned per entry
  * and shared by root and dependency binds through the same registry. The
  * supported set includes the fixed seven-pointer-argument, mixed scalar and
- * one exact 16-byte mixed aggregate argument and return SysV -> Win64 forms.
+ * one exact 16-byte mixed aggregate argument, return, and combined
+ * argument/return SysV -> Win64 forms.
  */
 xb_macho_runtime_application_status
 xb_macho_map_discovered_application_with_callbacks(
