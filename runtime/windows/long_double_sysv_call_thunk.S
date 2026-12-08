@@ -216,3 +216,25 @@ xb9_test_call_sysv_pointer_unary_entry:
     pop rbx
     ret
 .seh_endproc
+
+.p2align 4
+.globl xb9_test_call_sysv_pointer_unary_entry_win64
+.seh_proc xb9_test_call_sysv_pointer_unary_entry_win64
+xb9_test_call_sysv_pointer_unary_entry_win64:
+    /*
+     * Test-only Windows ABI wrapper:
+     *   RCX = generated SysV entry point
+     *   RDX = uintptr_t guest argument
+     *
+     * Save RDI because it is nonvolatile in the Windows x64 ABI, then call
+     * the generated guest entry with its first argument in SysV RDI.
+     */
+    push rdi
+    .seh_pushreg rdi
+    .seh_endprologue
+    mov r11, rcx
+    mov rdi, rdx
+    call r11
+    pop rdi
+    ret
+.seh_endproc
