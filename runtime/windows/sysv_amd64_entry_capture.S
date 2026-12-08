@@ -65,17 +65,17 @@ xb9_sysv_amd64_sysv_entry_gateway:
 /*
  * XB9-105: Reentrant SysV entry gateway with per-thread context acquisition.
  *
- * R10 points to an immutable xb9_sysv_amd64_entry_binding. The gateway first
- * creates a private stack snapshot of the incoming SysV registers and stack
- * pointer, then asks the Win64 C helper to borrow a TLS context slot. The
- * output snapshot is kept in this stack frame so nested calls cannot overwrite
- * an outer call's return values.
+ * R10 points to immutable binding metadata. Layout after the prologue:
+ *   [RSP + 0..31]    Win64 helper shadow space
+ *   [RSP + 32..79]   six SysV GP argument registers
+ *   [RSP + 80..207]  XMM0..XMM7 (low 128 bits)
+ *   [RSP + 208..215] incoming SysV stack-argument pointer
+ *   [RSP + 216..223] padding
+ *   [RSP + 224..255] raw Win64 return snapshot
  *
- * Layout after push RBX and subtract 224:
- *   [RSP + 0..183]   SysV entry register snapshot
- *   [RSP + 184..191] alignment padding
- *   [RSP + 192..223] raw Win64 return snapshot
- * Original incoming stack argument base is [RSP + 240].
+ * SysV entry RSP is 8 mod 16. PUSH RBX and SUB 256 leave RSP 16-byte aligned
+ * at the Win64 helper call. The snapshot does not overlap the 32-byte shadow
+ * space, so the helper may spill its register parameters normally.
  */
 .p2align 4
 .globl xb9_sysv_amd64_sysv_tls_entry_gateway
@@ -83,42 +83,42 @@ xb9_sysv_amd64_sysv_entry_gateway:
 xb9_sysv_amd64_sysv_tls_entry_gateway:
     push rbx
     .seh_pushreg rbx
-    sub rsp, 224
-    .seh_stackalloc 224
+    sub rsp, 256
+    .seh_stackalloc 256
     .seh_endprologue
 
     mov rbx, r10
 
     /* Capture all incoming SysV INTEGER registers before helper calls. */
-    mov qword ptr [rsp], rdi
-    mov qword ptr [rsp + 8], rsi
-    mov qword ptr [rsp + 16], rdx
-    mov qword ptr [rsp + 24], rcx
-    mov qword ptr [rsp + 32], r8
-    mov qword ptr [rsp + 40], r9
+    mov qword ptr [rsp + 32], rdi
+    mov qword ptr [rsp + 40], rsi
+    mov qword ptr [rsp + 48], rdx
+    mov qword ptr [rsp + 56], rcx
+    mov qword ptr [rsp + 64], r8
+    mov qword ptr [rsp + 72], r9
 
     /* Capture low 128 bits of XMM0..XMM7. */
-    movdqu xmmword ptr [rsp + 48], xmm0
-    movdqu xmmword ptr [rsp + 64], xmm1
-    movdqu xmmword ptr [rsp + 80], xmm2
-    movdqu xmmword ptr [rsp + 96], xmm3
-    movdqu xmmword ptr [rsp + 112], xmm4
-    movdqu xmmword ptr [rsp + 128], xmm5
-    movdqu xmmword ptr [rsp + 144], xmm6
-    movdqu xmmword ptr [rsp + 160], xmm7
+    movdqu xmmword ptr [rsp + 80], xmm0
+    movdqu xmmword ptr [rsp + 96], xmm1
+    movdqu xmmword ptr [rsp + 112], xmm2
+    movdqu xmmword ptr [rsp + 128], xmm3
+    movdqu xmmword ptr [rsp + 144], xmm4
+    movdqu xmmword ptr [rsp + 160], xmm5
+    movdqu xmmword ptr [rsp + 176], xmm6
+    movdqu xmmword ptr [rsp + 192], xmm7
 
-    lea rax, [rsp + 240]
-    mov qword ptr [rsp + 176], rax
+    lea rax, [rsp + 272]
+    mov qword ptr [rsp + 208], rax
 
     mov rcx, rbx
-    lea rdx, [rsp]
-    lea r8, [rsp + 192]
+    lea rdx, [rsp + 32]
+    lea r8, [rsp + 224]
     call xb9_sysv_amd64_tls_capture_and_invoke
 
-    mov rax, qword ptr [rsp + 192]
-    movdqu xmm0, xmmword ptr [rsp + 208]
+    mov rax, qword ptr [rsp + 224]
+    movdqu xmm0, xmmword ptr [rsp + 240]
 
-    add rsp, 224
+    add rsp, 256
     pop rbx
     ret
 .seh_endproc
