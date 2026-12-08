@@ -214,8 +214,9 @@ static void xb_mapping_copy_result_and_rebase_handles(
 }
 
 xb_macho_runtime_dependency_mapping_status
-xb_macho_map_discovered_dylib_images(
+xb_macho_map_discovered_dylib_images_with_import_bridges(
     const xb_macho_runtime_discovery_result *discovery,
+    const xb_macho_import_bridge_registry *bridge_registry,
     xb_macho_runtime_dependency_mapping_result *out_result,
     xb_macho_runtime_dependency_mapping_diagnostic *diagnostic) {
     xb_macho_runtime_dependency_mapping_result *staged;
@@ -237,6 +238,9 @@ xb_macho_map_discovered_dylib_images(
         XB_MACHO_RUNTIME_DISCOVERY_NO_IMAGE);
 
     if (discovery == NULL || out_result == NULL)
+        return XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_INVALID_ARGUMENT;
+    if (xb_macho_validate_import_bridge_registry(bridge_registry) !=
+        XB_MACHO_IMPORT_BRIDGE_OK)
         return XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_INVALID_ARGUMENT;
     if (!xb_mapping_validate_discovery(discovery))
         return XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_MALFORMED_DISCOVERY;
@@ -420,6 +424,7 @@ xb_macho_map_discovered_dylib_images(
     }
     binding_context.images = binding_images;
     binding_context.image_count = image_count;
+    binding_context.bridge_registry = bridge_registry;
 
     {
         const xb_macho_runtime_ops *ops =
@@ -462,6 +467,15 @@ xb_macho_map_discovered_dylib_images(
         XB_MACHO_RUNTIME_DISCOVERY_NO_IMAGE);
     free(staged);
     return XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_OK;
+}
+
+xb_macho_runtime_dependency_mapping_status
+xb_macho_map_discovered_dylib_images(
+    const xb_macho_runtime_discovery_result *discovery,
+    xb_macho_runtime_dependency_mapping_result *out_result,
+    xb_macho_runtime_dependency_mapping_diagnostic *diagnostic) {
+    return xb_macho_map_discovered_dylib_images_with_import_bridges(
+        discovery, NULL, out_result, diagnostic);
 }
 
 int xb_macho_release_discovered_dylib_images(
