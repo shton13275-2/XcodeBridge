@@ -173,6 +173,31 @@ static size_t build_root(uint8_t *bytes) {
     return 0x1000u;
 }
 
+static void build_widget_chained_import_payload(uint8_t *payload) {
+    static const char symbol[] = "_core_entry";
+    memset(payload, 0, 84u);
+    put32(payload, 0u, 0u);       /* fixups version */
+    put32(payload, 4u, 28u);      /* starts_offset */
+    put32(payload, 8u, 68u);      /* imports_offset */
+    put32(payload, 12u, 72u);     /* symbols_offset */
+    put32(payload, 16u, 1u);      /* imports_count */
+    put32(payload, 20u, 1u);      /* DYLD_CHAINED_IMPORT */
+    put32(payload, 24u, 0u);      /* uncompressed symbols */
+    put32(payload, 28u, 3u);      /* three segment starts records */
+    put32(payload, 32u, 0u);
+    put32(payload, 36u, 16u);     /* __DATA starts-in-segment record */
+    put32(payload, 40u, 0u);
+    put32(payload, 44u, 24u);     /* starts-in-segment size */
+    put16(payload, 48u, 4096u);
+    put16(payload, 50u, 6u);      /* DYLD_CHAINED_PTR_64_OFFSET */
+    put64(payload, 52u, UINT64_C(0x1000));
+    put32(payload, 60u, 0u);
+    put16(payload, 64u, 1u);      /* one page */
+    put16(payload, 66u, UINT16_C(0x88)); /* one bind at __DATA+0x88 */
+    put32(payload, 68u, 1u);      /* library ordinal 1, import addend 0 */
+    memcpy(payload + 72u, symbol, sizeof(symbol));
+}
+
 static size_t build_dylib(
     uint8_t *bytes,
     const char *install_name,
@@ -243,7 +268,8 @@ static size_t build_dylib(
         put32(bytes, cursor, LC_DYLD_CHAINED_FIXUPS);
         put32(bytes, cursor + 4u, 16u);
         put32(bytes, cursor + 8u, UINT32_C(0x2800));
-        put32(bytes, cursor + 12u, 4u);
+        put32(bytes, cursor + 12u,
+              add_chained_fixups == 2 ? 84u : 4u);
         cursor += 16u;
         ++command_count;
     }
@@ -279,6 +305,12 @@ static size_t build_dylib(
     }
     if (add_export_trie || add_export_trie_via_dyld_info)
         write_export_trie(bytes);
+    if (add_chained_fixups == 2) {
+        build_widget_chained_import_payload(bytes + 0x2800u);
+        /* Bind bit + inline pointer addend 3 + import index 0. */
+        put64(bytes, 0x1088u,
+              (UINT64_C(1) << 63u) | (UINT64_C(3) << 24u));
+    }
     return FIXTURE_FILE_SIZE;
 }
 
@@ -463,6 +495,59 @@ static int test_mapping_success(void) {
     return 1;
 }
 
+static int test_dependency_import_bridge_override(
+    const char *widget_path,
+    const char *core_path) {
+    static const xb_macho_import_bridge_entry bridge_entry = {
+        "_core_entry",
+        XB_MACHO_IMPORT_BRIDGE_SIGNATURE_EXT80_UNARY_TO_BINARY64_UNARY,
+        XB_MACHO_IMPORT_BRIDGE_ABI_SYSV_AMD64,
+        XB_MACHO_IMPORT_BRIDGE_ABI_WINDOWS_X64,
+        UINT64_C(0x12345000)
+    };
+    const xb_macho_import_bridge_registry registry = { &bridge_entry, 1u };
+    xb_macho_runtime_dependency_mapping_diagnostic diagnostic;
+    xb_macho_runtime_dependency_mapping_status status;
+    const uint8_t *classic_slot;
+    const uint8_t *chained_slot;
+    uint64_t classic_value = 0u, chained_value = 0u;
+
+    if (!write_widget(widget_path, 2, 0) || !write_core(core_path))
+        return 0;
+
+    status = xb_macho_map_discovered_dylib_images_with_import_bridges(
+        &g_discovery, &registry, &g_mapping, &diagnostic);
+    if (status != XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_OK ||
+        diagnostic.status != XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_OK ||
+        g_mapping.image_count != 2u ||
+        g_mapping.transaction.status != XB_MACHO_RUNTIME_OK ||
+        g_mapping.transaction.bound_count != 2u)
+        return 0;
+
+    classic_slot = (const uint8_t *)xb_macho_dylib_vm_address_to_host(
+        &g_mapping.images[0].runtime_image.mapped_image,
+        TEXT_VM + UINT64_C(0x1100));
+    chained_slot = (const uint8_t *)xb_macho_dylib_vm_address_to_host(
+        &g_mapping.images[0].runtime_image.mapped_image,
+        TEXT_VM + UINT64_C(0x1088));
+    if (classic_slot == NULL || chained_slot == NULL) {
+        (void)xb_macho_release_discovered_dylib_images(&g_mapping);
+        return 0;
+    }
+    memcpy(&classic_value, classic_slot, sizeof(classic_value));
+    memcpy(&chained_value, chained_slot, sizeof(chained_value));
+
+    /* The same exact-symbol override is selected by both bind formats.
+     * Chained imports retain the format-6 inline pointer addend (+3). */
+    if (classic_value != bridge_entry.bridge_address ||
+        chained_value != bridge_entry.bridge_address + UINT64_C(3)) {
+        (void)xb_macho_release_discovered_dylib_images(&g_mapping);
+        return 0;
+    }
+
+    return xb_macho_release_discovered_dylib_images(&g_mapping);
+}
+
 static int test_stale_dependency_metadata(
     const char *widget_path,
     const char *core_path) {
@@ -605,6 +690,8 @@ int main(int argc, char **argv) {
     if (!build_discovery(root_path, widget_path, core_path, argv[1]))
         return 12;
     if (!test_mapping_success()) return 1;
+    if (!test_dependency_import_bridge_override(widget_path, core_path))
+        return 8;
     if (!test_mapper_rejects_bad_rebase_target(widget_path, core_path)) return 2;
     if (!test_stale_dependency_metadata(widget_path, core_path)) return 3;
     if (!test_mapper_rejects_unhandled_fixups(widget_path, core_path)) return 4;
@@ -614,6 +701,8 @@ int main(int argc, char **argv) {
     if (!test_export_trie_binding(root_path, widget_path, core_path,
                                   argv[1], 1)) return 7;
 
+    puts("XB9_85_DEPENDENCY_CLASSIC_IMPORT_BRIDGE_OK");
+    puts("XB9_85_DEPENDENCY_CHAINED_IMPORT_BRIDGE_OK");
     puts("XB9_66_CLASSIC_REBASE_BINDING_OK");
     return 0;
 }
