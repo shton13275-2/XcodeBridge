@@ -23,6 +23,7 @@ extern void XB9_THUNK_SYSV_ABI xb9_sysv_pointer_septenary_gateway(void);
 extern void XB9_THUNK_SYSV_ABI xb9_sysv_pointer_double_pointer_gateway(void);
 extern void XB9_THUNK_SYSV_ABI xb9_sysv_mixed_aggregate_gateway(void);
 extern void XB9_THUNK_SYSV_ABI xb9_sysv_mixed_aggregate_return_gateway(void);
+extern void XB9_THUNK_SYSV_ABI xb9_sysv_mixed_aggregate_roundtrip_gateway(void);
 
 _Static_assert(sizeof(xb9_long_double_win64_callback) == sizeof(uint64_t),
                "Win64 callback pointers must be 64-bit");
@@ -45,6 +46,9 @@ _Static_assert(sizeof(xb9_sysv_mixed_aggregate_win64_callback) == sizeof(uint64_
 _Static_assert(sizeof(xb9_sysv_mixed_aggregate_return_win64_callback) ==
                    sizeof(uint64_t),
                "Win64 aggregate-return callback pointers must be 64-bit");
+_Static_assert(sizeof(xb9_sysv_mixed_aggregate_roundtrip_win64_callback) ==
+                   sizeof(uint64_t),
+               "Win64 aggregate round-trip callback pointers must be 64-bit");
 _Static_assert(sizeof(xb9_sysv_gateway_entry) == sizeof(uint64_t),
                "SysV gateway pointers must be 64-bit");
 
@@ -433,6 +437,27 @@ xb9_sysv_mixed_aggregate_return_thunk_create(
 xb9_long_double_thunk_status
 xb9_sysv_mixed_aggregate_return_thunk_destroy(
     xb9_sysv_mixed_aggregate_return_thunk *thunk) {
+    if (thunk == NULL) return XB9_LONG_DOUBLE_THUNK_INVALID_ARGUMENT;
+    if (thunk->entry_point == NULL && thunk->allocation_base == NULL &&
+        thunk->allocation_size == 0u)
+        return XB9_LONG_DOUBLE_THUNK_OK;
+    return XB9_LONG_DOUBLE_THUNK_UNSUPPORTED_PLATFORM;
+}
+
+xb9_long_double_thunk_status
+xb9_sysv_mixed_aggregate_roundtrip_thunk_create(
+    xb9_sysv_mixed_aggregate_roundtrip_win64_callback callback,
+    xb9_sysv_mixed_aggregate_roundtrip_thunk *out_thunk) {
+    (void)callback;
+    if (out_thunk != NULL) memset(out_thunk, 0, sizeof(*out_thunk));
+    return out_thunk == NULL
+        ? XB9_LONG_DOUBLE_THUNK_INVALID_ARGUMENT
+        : XB9_LONG_DOUBLE_THUNK_UNSUPPORTED_PLATFORM;
+}
+
+xb9_long_double_thunk_status
+xb9_sysv_mixed_aggregate_roundtrip_thunk_destroy(
+    xb9_sysv_mixed_aggregate_roundtrip_thunk *thunk) {
     if (thunk == NULL) return XB9_LONG_DOUBLE_THUNK_INVALID_ARGUMENT;
     if (thunk->entry_point == NULL && thunk->allocation_base == NULL &&
         thunk->allocation_size == 0u)
