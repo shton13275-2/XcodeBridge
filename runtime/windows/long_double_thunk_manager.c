@@ -22,6 +22,7 @@ extern void XB9_THUNK_SYSV_ABI xb9_sysv_pointer_quad_gateway(void);
 extern void XB9_THUNK_SYSV_ABI xb9_sysv_pointer_septenary_gateway(void);
 extern void XB9_THUNK_SYSV_ABI xb9_sysv_pointer_double_pointer_gateway(void);
 extern void XB9_THUNK_SYSV_ABI xb9_sysv_mixed_aggregate_gateway(void);
+extern void XB9_THUNK_SYSV_ABI xb9_sysv_mixed_aggregate_return_gateway(void);
 
 _Static_assert(sizeof(xb9_long_double_win64_callback) == sizeof(uint64_t),
                "Win64 callback pointers must be 64-bit");
@@ -41,6 +42,9 @@ _Static_assert(offsetof(xb9_sysv_mixed_aggregate_argument, integer) == 8u,
                "XB9-95 INTEGER field must occupy the second eightbyte");
 _Static_assert(sizeof(xb9_sysv_mixed_aggregate_win64_callback) == sizeof(uint64_t),
                "Win64 aggregate callback pointers must be 64-bit");
+_Static_assert(sizeof(xb9_sysv_mixed_aggregate_return_win64_callback) ==
+                   sizeof(uint64_t),
+               "Win64 aggregate-return callback pointers must be 64-bit");
 _Static_assert(sizeof(xb9_sysv_gateway_entry) == sizeof(uint64_t),
                "SysV gateway pointers must be 64-bit");
 
@@ -192,6 +196,25 @@ xb9_sysv_mixed_aggregate_thunk_create(
         return XB9_LONG_DOUBLE_THUNK_INVALID_ARGUMENT;
     memcpy(&callback_bits, &callback, sizeof(callback_bits));
     return xb9_create_dynamic_thunk(callback_bits, gateway, out_thunk);
+}
+
+xb9_long_double_thunk_status
+xb9_sysv_mixed_aggregate_return_thunk_create(
+    xb9_sysv_mixed_aggregate_return_win64_callback callback,
+    xb9_sysv_mixed_aggregate_return_thunk *out_thunk) {
+    uint64_t callback_bits = 0u;
+    xb9_sysv_gateway_entry gateway =
+        xb9_sysv_mixed_aggregate_return_gateway;
+    if (out_thunk == NULL || callback == NULL)
+        return XB9_LONG_DOUBLE_THUNK_INVALID_ARGUMENT;
+    memcpy(&callback_bits, &callback, sizeof(callback_bits));
+    return xb9_create_dynamic_thunk(callback_bits, gateway, out_thunk);
+}
+
+xb9_long_double_thunk_status
+xb9_sysv_mixed_aggregate_return_thunk_destroy(
+    xb9_sysv_mixed_aggregate_return_thunk *thunk) {
+    return xb9_long_double_sysv_ext80_thunk_destroy(thunk);
 }
 
 xb9_long_double_thunk_status
@@ -389,6 +412,27 @@ xb9_sysv_mixed_aggregate_thunk_create(
 xb9_long_double_thunk_status
 xb9_sysv_mixed_aggregate_thunk_destroy(
     xb9_sysv_mixed_aggregate_thunk *thunk) {
+    if (thunk == NULL) return XB9_LONG_DOUBLE_THUNK_INVALID_ARGUMENT;
+    if (thunk->entry_point == NULL && thunk->allocation_base == NULL &&
+        thunk->allocation_size == 0u)
+        return XB9_LONG_DOUBLE_THUNK_OK;
+    return XB9_LONG_DOUBLE_THUNK_UNSUPPORTED_PLATFORM;
+}
+
+xb9_long_double_thunk_status
+xb9_sysv_mixed_aggregate_return_thunk_create(
+    xb9_sysv_mixed_aggregate_return_win64_callback callback,
+    xb9_sysv_mixed_aggregate_return_thunk *out_thunk) {
+    (void)callback;
+    if (out_thunk != NULL) memset(out_thunk, 0, sizeof(*out_thunk));
+    return out_thunk == NULL
+        ? XB9_LONG_DOUBLE_THUNK_INVALID_ARGUMENT
+        : XB9_LONG_DOUBLE_THUNK_UNSUPPORTED_PLATFORM;
+}
+
+xb9_long_double_thunk_status
+xb9_sysv_mixed_aggregate_return_thunk_destroy(
+    xb9_sysv_mixed_aggregate_return_thunk *thunk) {
     if (thunk == NULL) return XB9_LONG_DOUBLE_THUNK_INVALID_ARGUMENT;
     if (thunk->entry_point == NULL && thunk->allocation_base == NULL &&
         thunk->allocation_size == 0u)
