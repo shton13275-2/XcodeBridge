@@ -209,8 +209,7 @@ static int test_scalar_floating_return_capture(void) {
     expected = value * 1.5 + 0.75;
     CHECK(observed == expected);
     CHECK(context.status == XB9_SYSV_AMD64_ENTRY_CAPTURE_OK);
-    CHECK(context.argument_bytes[0][0] ==
-          ((const unsigned char *)&value)[0]);
+    CHECK(memcmp(context.argument_bytes[0], &value, sizeof(value)) == 0);
     return 0;
 }
 
@@ -222,6 +221,7 @@ static int test_unsupported_return_rejected(void) {
     CHECK(xb9_sysv_amd64_classify_type(
         &t_pointer, 0u, &classification) == XB9_SYSV_AMD64_CLASSIFIER_OK);
     memset(&signature, 0, sizeof(signature));
+    signature.stack_area.alignment = 16u;
     CHECK(xb9_sysv_amd64_entry_context_initialize(
         &context, (xb9_sysv_amd64_win64_target)xb9_host_nine_callback,
         NULL, NULL, NULL, 0u, &signature,
