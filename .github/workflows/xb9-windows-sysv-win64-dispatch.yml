@@ -1,0 +1,61 @@
+name: XB9-103 Windows SysV to Win64 frame dispatcher
+
+on:
+  pull_request:
+    paths:
+      - "runtime/windows/sysv_amd64_aggregate_classifier.h"
+      - "runtime/windows/sysv_amd64_aggregate_classifier.c"
+      - "runtime/windows/sysv_amd64_argument_planner.h"
+      - "runtime/windows/sysv_amd64_argument_planner.c"
+      - "runtime/windows/sysv_amd64_stack_area.h"
+      - "runtime/windows/sysv_amd64_stack_area.c"
+      - "runtime/windows/sysv_amd64_signature_planner.h"
+      - "runtime/windows/sysv_amd64_signature_planner.c"
+      - "runtime/windows/sysv_amd64_win64_call_frame.h"
+      - "runtime/windows/sysv_amd64_win64_call_frame.c"
+      - "runtime/windows/sysv_amd64_invoke.h"
+      - "runtime/windows/sysv_amd64_win64_invoke.c"
+      - "runtime/windows/sysv_amd64_win64_invoke.S"
+      - "tests/xb9/sysv_amd64_win64_dispatch_probe.c"
+      - "docs/architecture/xb9-103-win64-frame-dispatch.md"
+      - ".github/workflows/xb9-windows-sysv-win64-dispatch.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  win64-frame-dispatch:
+    name: Execute real Win64 target calls from staged frames
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile ABI planners, materializer, and assembly dispatcher
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/sysv-win64-dispatch"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $clang = (Get-Command clang.exe -ErrorAction Stop).Source
+          & $clang --version
+          & $clang -target x86_64-pc-windows-msvc -std=c11 -O2 -Wall -Wextra -Werror -Iruntime/windows runtime/windows/sysv_amd64_aggregate_classifier.c runtime/windows/sysv_amd64_argument_planner.c runtime/windows/sysv_amd64_stack_area.c runtime/windows/sysv_amd64_signature_planner.c runtime/windows/sysv_amd64_win64_call_frame.c runtime/windows/sysv_amd64_win64_invoke.c runtime/windows/sysv_amd64_win64_invoke.S tests/xb9/sysv_amd64_win64_dispatch_probe.c -o (Join-Path $out "sysv_amd64_win64_dispatch_probe.exe")
+          if ($LASTEXITCODE -ne 0) { throw "Win64 frame dispatcher compilation failed: $LASTEXITCODE" }
+      - name: Execute real callback calls and return capture tests
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/sysv-win64-dispatch"
+          $exe = Join-Path $out "sysv_amd64_win64_dispatch_probe.exe"
+          $output = & $exe
+          $exitCode = $LASTEXITCODE
+          $output | Tee-Object -FilePath (Join-Path $out "execution.txt")
+          if ($exitCode -ne 0) { throw "Win64 frame dispatcher tests failed: $exitCode" }
+          if (-not ($output -match "XB9_103_WIN64_FRAME_DISPATCH_EXECUTES_TARGET_OK")) { throw "XB9-103 dispatch marker missing" }
+          if (-not ($output -match "XB9_103_SHADOW_SPACE_STACK_SLOTS_AND_POSITIONAL_REGISTERS_OK")) { throw "XB9-103 ABI frame marker missing" }
+          if (-not ($output -match "XB9_103_RAX_AND_XMM0_RETURN_SNAPSHOTS_OK")) { throw "XB9-103 return marker missing" }
+          if (-not ($output -match "XB9_103_UNWIND_ALIGNED_FRAME_AND_VALIDATION_OK")) { throw "XB9-103 unwind marker missing" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb9-103-sysv-win64-frame-dispatch
+          path: build/xb9/sysv-win64-dispatch
+          if-no-files-found: warn
+          retention-days: 14
