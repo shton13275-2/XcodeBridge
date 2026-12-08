@@ -4,6 +4,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* Exact 16-byte aggregate used by XB9-95. The field order is part of the ABI:
+ * SysV classifies the first eightbyte as SSE and the second as INTEGER. */
+typedef struct xb9_sysv_mixed_aggregate_argument {
+    double floating;
+    uintptr_t integer;
+} xb9_sysv_mixed_aggregate_argument;
+
 /* The manager only stores and embeds the callback address in generated
  * machine code. On MSVC x64, __cdecl denotes the native Microsoft x64 ABI.
  * Clang/GCC builds retain the explicit ms_abi type used by the adapter. */
@@ -20,6 +27,8 @@ typedef uintptr_t (__cdecl *xb9_sysv_pointer_septenary_win64_callback)(
     uintptr_t fifth, uintptr_t sixth, uintptr_t seventh);
 typedef uintptr_t (__cdecl *xb9_sysv_pointer_double_pointer_win64_callback)(
     uintptr_t first, double second, uintptr_t third);
+typedef uintptr_t (__cdecl *xb9_sysv_mixed_aggregate_win64_callback)(
+    xb9_sysv_mixed_aggregate_argument value);
 #else
 #include "long_double_callback_bridge.h"
 typedef uintptr_t (XB9_WIN64_ABI *xb9_sysv_pointer_unary_win64_callback)(
@@ -33,6 +42,8 @@ typedef uintptr_t (XB9_WIN64_ABI *xb9_sysv_pointer_septenary_win64_callback)(
     uintptr_t fifth, uintptr_t sixth, uintptr_t seventh);
 typedef uintptr_t (XB9_WIN64_ABI *xb9_sysv_pointer_double_pointer_win64_callback)(
     uintptr_t first, double second, uintptr_t third);
+typedef uintptr_t (XB9_WIN64_ABI *xb9_sysv_mixed_aggregate_win64_callback)(
+    xb9_sysv_mixed_aggregate_argument value);
 #endif
 
 #ifdef __cplusplus
@@ -65,6 +76,7 @@ typedef xb9_long_double_sysv_ext80_thunk xb9_sysv_pointer_binary_thunk;
 typedef xb9_long_double_sysv_ext80_thunk xb9_sysv_pointer_quad_thunk;
 typedef xb9_long_double_sysv_ext80_thunk xb9_sysv_pointer_septenary_thunk;
 typedef xb9_long_double_sysv_ext80_thunk xb9_sysv_pointer_double_pointer_thunk;
+typedef xb9_long_double_sysv_ext80_thunk xb9_sysv_mixed_aggregate_thunk;
 
 /* Create a SysV ext80 long double(long double) guest entry point that calls
  * exactly the supplied Win64 double(double) callback. The generated stub is
@@ -129,6 +141,19 @@ xb9_sysv_pointer_double_pointer_thunk_create(
 xb9_long_double_thunk_status
 xb9_sysv_pointer_double_pointer_thunk_destroy(
     xb9_sysv_pointer_double_pointer_thunk *thunk);
+
+/* XB9-95: uintptr_t(struct { double floating; uintptr_t integer; }) callback.
+ * SysV passes the aggregate in XMM0 + RDI (SSE/INTEGER classes); Win64 passes
+ * this 16-byte aggregate indirectly. The gateway builds a 16-byte-aligned,
+ * call-scoped Win64 temporary and passes its address in RCX. */
+xb9_long_double_thunk_status
+xb9_sysv_mixed_aggregate_thunk_create(
+    xb9_sysv_mixed_aggregate_win64_callback callback,
+    xb9_sysv_mixed_aggregate_thunk *out_thunk);
+
+xb9_long_double_thunk_status
+xb9_sysv_mixed_aggregate_thunk_destroy(
+    xb9_sysv_mixed_aggregate_thunk *thunk);
 
 /* Release the generated code page. An all-zero descriptor is accepted and
  * remains all-zero, making cleanup paths safely repeatable. */
