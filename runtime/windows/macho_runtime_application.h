@@ -60,11 +60,24 @@ typedef struct xb_macho_runtime_callback_binding {
     xb_macho_runtime_callback_target callback;
 } xb_macho_runtime_callback_binding;
 
+/* Generic fixed-signature SysV -> Win64 entry metadata. The binding object
+ * and every array it references are caller-owned and must remain immutable
+ * and alive until the application result is released. */
+typedef struct xb_macho_runtime_sysv_entry_binding {
+    const char *symbol_name;
+    const xb9_sysv_amd64_entry_binding *binding;
+} xb_macho_runtime_sysv_entry_binding;
+
 /* Heterogeneous owned thunk record; all manager descriptors share this layout. */
 typedef struct xb_macho_runtime_owned_import_thunk {
     xb9_long_double_sysv_ext80_thunk thunk;
     xb_macho_import_bridge_signature signature;
 } xb_macho_runtime_owned_import_thunk;
+
+typedef struct xb_macho_runtime_owned_sysv_entry_thunk {
+    xb9_sysv_amd64_entry_thunk thunk;
+    const xb9_sysv_amd64_entry_binding *binding;
+} xb_macho_runtime_owned_sysv_entry_thunk;
 
 /*
  * Owns the root and dependency mappings plus every generated import thunk.
@@ -84,6 +97,9 @@ typedef struct xb_macho_runtime_application_result {
     xb_macho_runtime_owned_import_thunk
         owned_import_thunks[XB_MACHO_IMPORT_BRIDGE_MAX_ENTRIES];
     size_t owned_import_thunk_count;
+    xb_macho_runtime_owned_sysv_entry_thunk
+        sysv_entry_import_thunks[XB_MACHO_IMPORT_BRIDGE_MAX_ENTRIES];
+    size_t sysv_entry_import_thunk_count;
 } xb_macho_runtime_application_result;
 
 typedef struct xb_macho_runtime_application_diagnostic {
@@ -175,6 +191,22 @@ xb_macho_runtime_application_status
 xb_macho_map_discovered_application_with_callbacks(
     const xb_macho_runtime_discovery_result *discovery,
     const xb_macho_runtime_callback_binding *bindings,
+    size_t binding_count,
+    xb_macho_runtime_application_result *out_result,
+    xb_macho_runtime_application_diagnostic *diagnostic);
+
+/*
+ * Create one descriptor-driven SysV -> Win64 entry thunk per supplied
+ * symbol, then route matching root and dependency imports through the same
+ * bridge registry. The entry binding and all metadata it references remain
+ * caller-owned and must outlive the returned application result. The result
+ * owns the generated code pages and releases them only after every mapped
+ * image has been unmapped.
+ */
+xb_macho_runtime_application_status
+xb_macho_map_discovered_application_with_sysv_entry_bindings(
+    const xb_macho_runtime_discovery_result *discovery,
+    const xb_macho_runtime_sysv_entry_binding *bindings,
     size_t binding_count,
     xb_macho_runtime_application_result *out_result,
     xb_macho_runtime_application_diagnostic *diagnostic);

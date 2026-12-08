@@ -35,6 +35,24 @@ on:
       - "tests/xb9/windows_sysv_mixed_aggregate_roundtrip_thunk_probe.c"
       - "runtime/windows/macho_runtime_application.c"
       - "runtime/windows/macho_runtime_application.h"
+      - "runtime/windows/sysv_amd64_aggregate_classifier.c"
+      - "runtime/windows/sysv_amd64_aggregate_classifier.h"
+      - "runtime/windows/sysv_amd64_argument_planner.c"
+      - "runtime/windows/sysv_amd64_argument_planner.h"
+      - "runtime/windows/sysv_amd64_stack_area.c"
+      - "runtime/windows/sysv_amd64_stack_area.h"
+      - "runtime/windows/sysv_amd64_signature_planner.c"
+      - "runtime/windows/sysv_amd64_signature_planner.h"
+      - "runtime/windows/sysv_amd64_win64_call_frame.c"
+      - "runtime/windows/sysv_amd64_win64_call_frame.h"
+      - "runtime/windows/sysv_amd64_win64_invoke.c"
+      - "runtime/windows/sysv_amd64_win64_invoke.h"
+      - "runtime/windows/sysv_amd64_win64_invoke.S"
+      - "runtime/windows/sysv_amd64_entry_capture.c"
+      - "runtime/windows/sysv_amd64_entry_capture.h"
+      - "runtime/windows/sysv_amd64_entry_capture.S"
+      - "runtime/windows/sysv_amd64_entry_thunk_manager.c"
+      - "docs/architecture/xb9-106-generic-sysv-import-thunk-ownership.md"
       - "tests/xb9/windows_macho_runtime_application_probe.c"
       - "docs/architecture/xb9-70-root-executable-dependency-transaction.md"
       - "docs/architecture/xb9-71-root-classic-import-binding.md"
@@ -354,8 +372,33 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Long double thunk manager object compilation failed: $LASTEXITCODE" }
           & $clang -target x86_64-pc-windows-msvc -c runtime/windows/long_double_sysv_call_thunk.S -o (Join-Path $objDir "long_double_sysv_call_thunk.obj")
           if ($LASTEXITCODE -ne 0) { throw "Long double SysV gateway object compilation failed: $LASTEXITCODE" }
+
+          $sysvSources = @(
+            "sysv_amd64_aggregate_classifier.c",
+            "sysv_amd64_argument_planner.c",
+            "sysv_amd64_stack_area.c",
+            "sysv_amd64_signature_planner.c",
+            "sysv_amd64_win64_call_frame.c",
+            "sysv_amd64_win64_invoke.c",
+            "sysv_amd64_entry_capture.c",
+            "sysv_amd64_entry_thunk_manager.c"
+          )
+          foreach ($source in $sysvSources) {
+            $name = [System.IO.Path]::GetFileNameWithoutExtension($source)
+            & $clang -target x86_64-pc-windows-msvc -std=c11 -O2 -Wall -Wextra -Werror -Iruntime/windows -c ("runtime/windows/" + $source) -o (Join-Path $objDir ($name + ".obj"))
+            if ($LASTEXITCODE -ne 0) { throw "SysV ABI source compilation failed: $source" }
+          }
+          $sysvAssemblySources = @(
+            "sysv_amd64_win64_invoke.S",
+            "sysv_amd64_entry_capture.S"
+          )
+          foreach ($source in $sysvAssemblySources) {
+            $name = [System.IO.Path]::GetFileNameWithoutExtension($source)
+            & $clang -target x86_64-pc-windows-msvc -c ("runtime/windows/" + $source) -o (Join-Path $objDir ($name + ".obj"))
+            if ($LASTEXITCODE -ne 0) { throw "SysV ABI assembly compilation failed: $source" }
+          }
           $exe = Join-Path $out "windows_macho_runtime_application_probe.exe"
-          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_loader_core.c runtime/windows/macho_import_bridge.c runtime/windows/macho_runtime_root_binding.c runtime/windows/macho_runtime_application.c runtime/windows/macho_runtime_dependency_mapping.c runtime/windows/macho_runtime_dependency_discovery.c runtime/windows/macho_dylib_runtime_adapter.c runtime/windows/macho_runtime_chained_rebase.c runtime/windows/macho_runtime_chained_binding.c runtime/windows/macho_runtime_classic_binding.c runtime/windows/macho_bind_stream.c runtime/windows/macho_bind_apply.c runtime/windows/macho_export_trie.c runtime/windows/macho_rebase_stream.c runtime/windows/macho_runtime_classic_rebase.c runtime/windows/macho_chained_fixups.c runtime/windows/macho_dylib_image_mapper.c runtime/windows/macho_runtime_transaction.c runtime/windows/macho_image_lifecycle.c runtime/windows/macho_dependency_graph.c runtime/windows/macho_dylib_metadata.c runtime/windows/macho_file_reader.c runtime/windows/macho_dylib_path_resolver.c runtime/windows/macho_dylib_file_resolver.c runtime/windows/macho_path_namespace.c tests/xb9/windows_macho_runtime_application_probe.c "/Fe:$exe" /link (Join-Path $objDir "long_double_convert.obj") (Join-Path $objDir "long_double_callback_bridge.obj") (Join-Path $objDir "long_double_thunk_manager.obj") (Join-Path $objDir "long_double_sysv_call_thunk.obj")
+          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_loader_core.c runtime/windows/macho_import_bridge.c runtime/windows/macho_runtime_root_binding.c runtime/windows/macho_runtime_application.c runtime/windows/macho_runtime_dependency_mapping.c runtime/windows/macho_runtime_dependency_discovery.c runtime/windows/macho_dylib_runtime_adapter.c runtime/windows/macho_runtime_chained_rebase.c runtime/windows/macho_runtime_chained_binding.c runtime/windows/macho_runtime_classic_binding.c runtime/windows/macho_bind_stream.c runtime/windows/macho_bind_apply.c runtime/windows/macho_export_trie.c runtime/windows/macho_rebase_stream.c runtime/windows/macho_runtime_classic_rebase.c runtime/windows/macho_chained_fixups.c runtime/windows/macho_dylib_image_mapper.c runtime/windows/macho_runtime_transaction.c runtime/windows/macho_image_lifecycle.c runtime/windows/macho_dependency_graph.c runtime/windows/macho_dylib_metadata.c runtime/windows/macho_file_reader.c runtime/windows/macho_dylib_path_resolver.c runtime/windows/macho_dylib_file_resolver.c runtime/windows/macho_path_namespace.c tests/xb9/windows_macho_runtime_application_probe.c "/Fe:$exe" /link (Join-Path $objDir "long_double_convert.obj") (Join-Path $objDir "long_double_callback_bridge.obj") (Join-Path $objDir "long_double_thunk_manager.obj") (Join-Path $objDir "long_double_sysv_call_thunk.obj") (Join-Path $objDir "sysv_amd64_aggregate_classifier.obj") (Join-Path $objDir "sysv_amd64_argument_planner.obj") (Join-Path $objDir "sysv_amd64_stack_area.obj") (Join-Path $objDir "sysv_amd64_signature_planner.obj") (Join-Path $objDir "sysv_amd64_win64_call_frame.obj") (Join-Path $objDir "sysv_amd64_win64_invoke.obj") (Join-Path $objDir "sysv_amd64_entry_capture.obj") (Join-Path $objDir "sysv_amd64_entry_thunk_manager.obj")
           if ($LASTEXITCODE -ne 0) { throw "Root application runtime compilation failed: $LASTEXITCODE" }
           $output = & $exe $macRoot
           $exitCode = $LASTEXITCODE
