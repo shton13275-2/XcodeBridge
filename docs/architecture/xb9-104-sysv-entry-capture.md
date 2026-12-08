@@ -14,7 +14,7 @@ The entry context pointer is supplied in R10. A future generated per-symbol entr
 - SysV INTEGER registers and low 128-bit SSE register lanes; aggregate eightbytes can be reconstructed across independent GP and XMM banks.
 - SysV stack arguments are copied from the original incoming RSP+8 using XB9-100 stack placement offsets.
 - Win64 dispatch supports the default Windows x64 calling convention and the existing bounded staging-frame capacities.
-- Scalar integer and scalar binary floating-point returns up to eight bytes are returned in RAX or XMM0 respectively.
+- Scalar integer and scalar binary floating-point returns up to eight bytes are returned in RAX or XMM0 respectively. Both return banks are exercised by live-entry tests.
 - AVX/YMM live capture, x87 returns, hidden structure returns, vectorcall, variadic AL semantics, and cross-ABI exception propagation are excluded.
 
 ## Validation
