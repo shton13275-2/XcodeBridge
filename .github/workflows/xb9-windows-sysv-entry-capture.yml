@@ -1,0 +1,66 @@
+name: XB9-104 Windows live SysV entry capture
+
+on:
+  pull_request:
+    paths:
+      - "runtime/windows/sysv_amd64_aggregate_classifier.h"
+      - "runtime/windows/sysv_amd64_aggregate_classifier.c"
+      - "runtime/windows/sysv_amd64_argument_planner.h"
+      - "runtime/windows/sysv_amd64_argument_planner.c"
+      - "runtime/windows/sysv_amd64_stack_area.h"
+      - "runtime/windows/sysv_amd64_stack_area.c"
+      - "runtime/windows/sysv_amd64_signature_planner.h"
+      - "runtime/windows/sysv_amd64_signature_planner.c"
+      - "runtime/windows/sysv_amd64_win64_call_frame.h"
+      - "runtime/windows/sysv_amd64_win64_call_frame.c"
+      - "runtime/windows/sysv_amd64_invoke.h"
+      - "runtime/windows/sysv_amd64_win64_invoke.c"
+      - "runtime/windows/sysv_amd64_win64_invoke.S"
+      - "runtime/windows/sysv_amd64_entry_capture.h"
+      - "runtime/windows/sysv_amd64_entry_capture.c"
+      - "runtime/windows/sysv_amd64_entry_capture.S"
+      - "tests/xb9/sysv_amd64_entry_capture_probe.c"
+      - "tests/xb9/sysv_amd64_entry_capture_test.S"
+      - "docs/architecture/xb9-104-sysv-entry-capture.md"
+      - ".github/workflows/xb9-windows-sysv-entry-capture.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live-sysv-entry-capture:
+    name: Capture real SysV arguments and dispatch to Win64 targets
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile ABI planning, dispatch, and live-entry assembly
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/sysv-entry-capture"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $clang = (Get-Command clang.exe -ErrorAction Stop).Source
+          & $clang --version
+          & $clang -target x86_64-pc-windows-msvc -std=c11 -O2 -Wall -Wextra -Werror -Iruntime/windows runtime/windows/sysv_amd64_aggregate_classifier.c runtime/windows/sysv_amd64_argument_planner.c runtime/windows/sysv_amd64_stack_area.c runtime/windows/sysv_amd64_signature_planner.c runtime/windows/sysv_amd64_win64_call_frame.c runtime/windows/sysv_amd64_win64_invoke.c runtime/windows/sysv_amd64_entry_capture.c runtime/windows/sysv_amd64_win64_invoke.S runtime/windows/sysv_amd64_entry_capture.S tests/xb9/sysv_amd64_entry_capture_test.S tests/xb9/sysv_amd64_entry_capture_probe.c -o (Join-Path $out "sysv_amd64_entry_capture_probe.exe")
+          if ($LASTEXITCODE -ne 0) { throw "Live SysV entry capture compilation failed: $LASTEXITCODE" }
+      - name: Execute mixed-register and incoming-stack capture tests
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/sysv-entry-capture"
+          $exe = Join-Path $out "sysv_amd64_entry_capture_probe.exe"
+          $output = & $exe
+          $exitCode = $LASTEXITCODE
+          $output | Tee-Object -FilePath (Join-Path $out "execution.txt")
+          if ($exitCode -ne 0) { throw "Live SysV entry capture probe failed: $exitCode" }
+          if (-not ($output -match "XB9_104_LIVE_SYSV_GP_AND_XMM_ENTRY_CAPTURE_OK")) { throw "XB9-104 GP/XMM capture marker missing" }
+          if (-not ($output -match "XB9_104_MIXED_AGGREGATE_EIGHTBYTE_RECONSTRUCTION_OK")) { throw "XB9-104 aggregate marker missing" }
+          if (-not ($output -match "XB9_104_REAL_SYSV_STACK_ARGUMENTS_TO_WIN64_TARGET_OK")) { throw "XB9-104 stack capture marker missing" }
+          if (-not ($output -match "XB9_104_SCALAR_FLOAT_RETURN_XMM0_PROPAGATION_OK")) { throw "XB9-104 floating return marker missing" }
+          if (-not ($output -match "XB9_104_RETURN_BOUNDARY_AND_SIGNATURE_VALIDATION_OK")) { throw "XB9-104 return marker missing" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb9-104-sysv-entry-capture
+          path: build/xb9/sysv-entry-capture
+          if-no-files-found: warn
+          retention-days: 14
