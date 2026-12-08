@@ -311,6 +311,42 @@ xb9_sysv_pointer_quad_gateway:
     ret
 .seh_endproc
 
+/*
+ * XB9-92: seven-pointer-argument SysV -> Win64 gateway.
+ *
+ * SysV guest: args 1-6 in RDI/RSI/RDX/RCX/R8/R9, arg 7 at entry RSP+8.
+ * Win64 host: args 1-4 in RCX/RDX/R8/R9, args 5-7 on the outgoing stack.
+ *
+ * The 56-byte frame is exactly 32 bytes of Win64 shadow space plus three
+ * 8-byte stack arguments. Entry RSP is 8 mod 16; subtracting 56 aligns the
+ * outgoing call site to 16 bytes. After allocation, incoming arg 7 is at
+ * [RSP+64] and the Win64 outgoing arg slots are [RSP+32], +40 and +48.
+ */
+.p2align 4
+.globl xb9_sysv_pointer_septenary_gateway
+.seh_proc xb9_sysv_pointer_septenary_gateway
+xb9_sysv_pointer_septenary_gateway:
+    sub rsp, 56
+    .seh_stackalloc 56
+    .seh_endprologue
+
+    /* Copy the incoming SysV stack argument before reusing scratch registers. */
+    mov r10, qword ptr [rsp + 64]
+    mov qword ptr [rsp + 48], r10             /* Win64 arg #7 */
+    mov qword ptr [rsp + 40], r9              /* SysV arg #6 -> Win64 stack */
+    mov qword ptr [rsp + 32], r8              /* SysV arg #5 -> Win64 stack */
+
+    mov r10, rdx                              /* preserve SysV arg #3 */
+    mov r9, rcx                               /* SysV arg #4 -> Win64 R9 */
+    mov rcx, rdi                              /* SysV arg #1 -> Win64 RCX */
+    mov rdx, rsi                              /* SysV arg #2 -> Win64 RDX */
+    mov r8, r10                               /* SysV arg #3 -> Win64 R8 */
+    call r11
+
+    add rsp, 56
+    ret
+.seh_endproc
+
 .p2align 4
 .globl xb9_test_call_sysv_pointer_quad_entry
 .seh_proc xb9_test_call_sysv_pointer_quad_entry
