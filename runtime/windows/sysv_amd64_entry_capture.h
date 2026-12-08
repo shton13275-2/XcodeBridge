@@ -14,6 +14,7 @@ extern "C" {
 #endif
 
 #define XB9_SYSV_AMD64_ENTRY_MAX_ARGUMENT_BYTES 256u
+#define XB9_SYSV_AMD64_ENTRY_TLS_NESTING_LIMIT 8u
 
 typedef struct xb9_sysv_amd64_entry_register_snapshot {
     /* SysV order: RDI, RSI, RDX, RCX, R8, R9. */
@@ -62,6 +63,22 @@ typedef struct xb9_sysv_amd64_entry_context {
     xb9_sysv_amd64_entry_capture_status status;
 } xb9_sysv_amd64_entry_context;
 
+/* Immutable, caller-owned per-symbol ABI metadata. Every pointer in this
+ * descriptor must remain valid until its generated entry thunk is destroyed.
+ * The live gateway uses a per-thread context stack, so one binding and one
+ * thunk may be called concurrently and recursively. */
+typedef struct xb9_sysv_amd64_entry_binding {
+    xb9_sysv_amd64_win64_target target;
+    const xb9_sysv_amd64_classification *classifications;
+    const xb9_sysv_amd64_argument_plan *argument_plans;
+    const xb9_sysv_amd64_stack_argument_placement *stack_placements;
+    size_t stack_placement_count;
+    const xb9_sysv_amd64_signature_plan *signature;
+    const xb9_sysv_amd64_classification *return_classification;
+    const xb9_sysv_amd64_win64_value_kind *value_kinds;
+    size_t argument_count;
+} xb9_sysv_amd64_entry_binding;
+
 /* Initialize a context for one fixed guest signature and Win64 target.
  * stack_placements contains the compact XB9-100 placements for stack args.
  * A NULL return classification means void; this stage supports only scalar
@@ -82,6 +99,22 @@ xb9_sysv_amd64_entry_capture_status xb9_sysv_amd64_entry_context_initialize(
  * SysV argument registers and incoming stack slots are captured before any
  * helper call. The function returns the scalar result in RAX or XMM0. */
 uintptr_t XB9_SYSV_ABI xb9_sysv_amd64_sysv_entry_gateway(void);
+
+/* Validate immutable metadata before embedding its address in a thunk stub. */
+xb9_sysv_amd64_entry_capture_status xb9_sysv_amd64_entry_binding_validate(
+    const xb9_sysv_amd64_entry_binding *binding);
+
+/* Called by the TLS-backed assembly gateway. Each thread receives up to
+ * XB9_SYSV_AMD64_ENTRY_TLS_NESTING_LIMIT independent contexts. */
+void xb9_sysv_amd64_tls_capture_and_invoke(
+    const xb9_sysv_amd64_entry_binding *binding,
+    const xb9_sysv_amd64_entry_register_snapshot *incoming,
+    xb9_sysv_amd64_win64_return_snapshot *out_result);
+
+/* SysV entry contract: R10 points to an immutable entry binding. The gateway
+ * captures live arguments, borrows a thread-local reentrant context, invokes
+ * the Win64 target, and returns scalar results in RAX or XMM0. */
+uintptr_t XB9_SYSV_ABI xb9_sysv_amd64_sysv_tls_entry_gateway(void);
 
 const char *xb9_sysv_amd64_entry_capture_status_name(
     xb9_sysv_amd64_entry_capture_status status);
