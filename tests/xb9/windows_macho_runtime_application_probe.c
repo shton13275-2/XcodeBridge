@@ -63,6 +63,30 @@ static uintptr_t __cdecl xb9_heterogeneous_pointer_quad_callback(
            third * UINT64_C(5) + fourth * UINT64_C(7);
 }
 
+static volatile unsigned g_pointer_septenary_callback_calls = 0u;
+
+static uintptr_t xb9_septenary_result(
+    uintptr_t first, uintptr_t second, uintptr_t third, uintptr_t fourth,
+    uintptr_t fifth, uintptr_t sixth, uintptr_t seventh) {
+    return (first ^ UINT64_C(0x1122334455667788)) +
+           second * UINT64_C(3) + third * UINT64_C(5) +
+           fourth * UINT64_C(7) + fifth * UINT64_C(11) +
+           sixth * UINT64_C(13) + seventh * UINT64_C(17);
+}
+
+static uintptr_t __cdecl xb9_heterogeneous_pointer_septenary_callback(
+    uintptr_t first, uintptr_t second, uintptr_t third, uintptr_t fourth,
+    uintptr_t fifth, uintptr_t sixth, uintptr_t seventh) {
+    ++g_pointer_septenary_callback_calls;
+    return xb9_septenary_result(first, second, third, fourth,
+                                fifth, sixth, seventh);
+}
+
+extern uintptr_t __cdecl xb9_test_call_sysv_pointer_septenary_entry_win64(
+    void *entry_point,
+    uintptr_t first, uintptr_t second, uintptr_t third, uintptr_t fourth,
+    uintptr_t fifth, uintptr_t sixth, uintptr_t seventh);
+
 static xb_macho_runtime_discovery_result g_discovery;
 static xb_macho_runtime_application_result g_application;
 static xb_macho_runtime_application_result g_unchanged;
@@ -820,14 +844,24 @@ static int test_application_owned_heterogeneous_thunks(
     const char *provider_path,
     const char *core_path,
     const char *host_root) {
-    static const xb_macho_runtime_callback_binding invalid_binding = {
+    static const xb_macho_runtime_callback_binding invalid_binary_binding = {
         "_invalid_pointer_binary_symbol",
         XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_BINARY,
         { .pointer_binary = NULL }
     };
+    static const xb_macho_runtime_callback_binding invalid_septenary_binding = {
+        "_invalid_pointer_septenary_symbol",
+        XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_SEPTENARY,
+        { .pointer_septenary = NULL }
+    };
     static const xb_macho_runtime_callback_binding bindings[] = {
         {
             "_root_symbol",
+            XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_SEPTENARY,
+            { .pointer_septenary = xb9_heterogeneous_pointer_septenary_callback }
+        },
+        {
+            "_unused_pointer_unary_symbol",
             XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_UNARY,
             { .pointer_unary = xb9_root_symbol_pointer_callback }
         },
@@ -848,6 +882,7 @@ static int test_application_owned_heterogeneous_thunks(
         }
     };
     static const xb_macho_import_bridge_signature expected_signatures[] = {
+        XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_SEPTENARY,
         XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_UNARY,
         XB_MACHO_IMPORT_BRIDGE_SIGNATURE_EXT80_UNARY_TO_BINARY64_UNARY,
         XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_BINARY,
@@ -859,13 +894,18 @@ static int test_application_owned_heterogeneous_thunks(
     void *classic_slot, *chained_slot, *provider_import_slot;
     uint64_t classic_value = 0u, chained_value = 0u;
     uint64_t provider_import_value = 0u;
-    void *saved_entries[4] = { NULL, NULL, NULL, NULL };
-    size_t i, pointer_unary_index = 0u;
+    void *saved_entries[5] = { NULL, NULL, NULL, NULL, NULL };
+    size_t i, septenary_index = 0u;
     int provider_found = 0;
-    const uintptr_t input = UINT64_C(0x1122334455667788);
-    const uintptr_t expected =
-        (input ^ UINT64_C(0xA5A55A5AF00F0FF0)) +
-        UINT64_C(0x0000000000010203);
+    const uintptr_t first = UINT64_C(0x0123456789ABCDEF);
+    const uintptr_t second = UINT64_C(0xFEDCBA9876543210);
+    const uintptr_t third = UINT64_C(0x0F1E2D3C4B5A6978);
+    const uintptr_t fourth = UINT64_C(0x78695A4B3C2D1E0F);
+    const uintptr_t fifth = UINT64_C(0x13579BDF2468ACE0);
+    const uintptr_t sixth = UINT64_C(0x02468ACE13579BDF);
+    const uintptr_t seventh = UINT64_C(0xA5A55A5AF0F00F0F);
+    const uintptr_t expected = xb9_septenary_result(
+        first, second, third, fourth, fifth, sixth, seventh);
     MEMORY_BASIC_INFORMATION memory_info;
 
     memset(&application, 0, sizeof(application));
@@ -874,11 +914,18 @@ static int test_application_owned_heterogeneous_thunks(
         return 0;
 
     status = xb_macho_map_discovered_application_with_callbacks(
-        &g_discovery, &invalid_binding, 1u, &application, &diagnostic);
+        &g_discovery, &invalid_binary_binding, 1u, &application, &diagnostic);
     if (status != XB_MACHO_RUNTIME_APPLICATION_INVALID_ARGUMENT ||
         application.owned_import_thunk_count != 0u ||
         application.ext80_import_thunk_count != 0u ||
         application.pointer_unary_import_thunk_count != 0u)
+        return 0;
+
+    status = xb_macho_map_discovered_application_with_callbacks(
+        &g_discovery, &invalid_septenary_binding, 1u,
+        &application, &diagnostic);
+    if (status != XB_MACHO_RUNTIME_APPLICATION_INVALID_ARGUMENT ||
+        application.owned_import_thunk_count != 0u)
         return 0;
 
     status = xb_macho_map_discovered_application_with_callbacks(
@@ -889,12 +936,12 @@ static int test_application_owned_heterogeneous_thunks(
         diagnostic.status != XB_MACHO_RUNTIME_APPLICATION_OK ||
         application.ext80_import_thunk_count != 0u ||
         application.pointer_unary_import_thunk_count != 0u ||
-        application.owned_import_thunk_count != 4u ||
+        application.owned_import_thunk_count != 5u ||
         application.root_image.allocation == NULL ||
         application.dylibs.image_count != 2u)
         return 0;
 
-    for (i = 0u; i < 4u; ++i) {
+    for (i = 0u; i < 5u; ++i) {
         xb_macho_runtime_owned_import_thunk *owned =
             &application.owned_import_thunks[i];
         if (owned->signature != expected_signatures[i] ||
@@ -907,10 +954,12 @@ static int test_application_owned_heterogeneous_thunks(
             memory_info.Protect != PAGE_EXECUTE_READ)
             return 0;
         if (owned->signature ==
-            XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_UNARY)
-            pointer_unary_index = i;
+            XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_SEPTENARY)
+            septenary_index = i;
     }
 
+    /* Root classic, root chained and Provider classic imports select the
+     * same app-owned seven-argument thunk. The chained +3 addend is preserved. */
     classic_slot = xb_macho_vm_address_to_host(
         &application.root_image, ROOT_VM + UINT64_C(0x1020));
     chained_slot = xb_macho_vm_address_to_host(
@@ -918,9 +967,9 @@ static int test_application_owned_heterogeneous_thunks(
     if (classic_slot == NULL || chained_slot == NULL) return 0;
     memcpy(&classic_value, classic_slot, sizeof(classic_value));
     memcpy(&chained_value, chained_slot, sizeof(chained_value));
-    if (classic_value != (uint64_t)(uintptr_t)saved_entries[pointer_unary_index] ||
+    if (classic_value != (uint64_t)(uintptr_t)saved_entries[septenary_index] ||
         chained_value !=
-            (uint64_t)(uintptr_t)saved_entries[pointer_unary_index] +
+            (uint64_t)(uintptr_t)saved_entries[septenary_index] +
                 UINT64_C(3))
         return 0;
 
@@ -938,13 +987,16 @@ static int test_application_owned_heterogeneous_thunks(
     memcpy(&provider_import_value, provider_import_slot,
            sizeof(provider_import_value));
     if (provider_import_value !=
-        (uint64_t)(uintptr_t)saved_entries[pointer_unary_index])
+        (uint64_t)(uintptr_t)saved_entries[septenary_index])
         return 0;
 
-    g_pointer_unary_callback_calls = 0u;
-    if (xb9_test_call_sysv_pointer_unary_entry_win64(
-            saved_entries[pointer_unary_index], input) != expected ||
-        g_pointer_unary_callback_calls != 1u)
+    /* Call the exact owned entry through a Win64 wrapper that issues a SysV
+     * call using six argument registers and the seventh stack argument. */
+    g_pointer_septenary_callback_calls = 0u;
+    if (xb9_test_call_sysv_pointer_septenary_entry_win64(
+            saved_entries[septenary_index],
+            first, second, third, fourth, fifth, sixth, seventh) != expected ||
+        g_pointer_septenary_callback_calls != 1u)
         return 0;
 
     if (!xb_macho_release_discovered_application(&application) ||
@@ -955,7 +1007,7 @@ static int test_application_owned_heterogeneous_thunks(
         application.dylibs.image_count != 0u)
         return 0;
 
-    for (i = 0u; i < 4u; ++i) {
+    for (i = 0u; i < 5u; ++i) {
         if (VirtualQuery(saved_entries[i], &memory_info,
                          sizeof(memory_info)) == 0u ||
             memory_info.State != MEM_FREE)
@@ -1141,6 +1193,9 @@ int main(int argc, char **argv) {
     puts("XB9_91_HETEROGENEOUS_CALLBACK_BINDINGS_OK");
     puts("XB9_91_MIXED_SIGNATURE_THUNK_OWNERSHIP_OK");
     puts("XB9_91_MIXED_THUNK_RELEASE_AFTER_ALL_IMAGE_UNMAP_OK");
+    puts("XB9_93_SEPTENARY_SIGNATURE_ACCEPTED_BY_IMPORT_REGISTRY_OK");
+    puts("XB9_93_ROOT_CLASSIC_CHAINED_AND_PROVIDER_BINDS_USE_OWNED_SEPTENARY_THUNK_OK");
+    puts("XB9_93_SEPTENARY_THUNK_RELEASE_AFTER_ALL_IMAGE_UNMAP_OK");
     puts("XB9_71_ROOT_CLASSIC_IMPORT_BIND_OK");
     return 0;
 }
