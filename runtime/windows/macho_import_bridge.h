@@ -39,7 +39,10 @@ typedef enum xb_macho_import_bridge_signature {
     /* uintptr_t({double, uintptr_t}): SysV XMM0+RDI -> Win64 indirect RCX. */
     XB_MACHO_IMPORT_BRIDGE_SIGNATURE_MIXED_AGGREGATE = 8,
     /* {double, uintptr_t} return: Win64 hidden RCX result -> SysV XMM0+RAX. */
-    XB_MACHO_IMPORT_BRIDGE_SIGNATURE_MIXED_AGGREGATE_RETURN = 9
+    XB_MACHO_IMPORT_BRIDGE_SIGNATURE_MIXED_AGGREGATE_RETURN = 9,
+    /* {double, uintptr_t} -> same aggregate: SysV XMM0+RDI to Win64 RDX
+     * indirect input plus RCX hidden return buffer, back to XMM0+RAX. */
+    XB_MACHO_IMPORT_BRIDGE_SIGNATURE_MIXED_AGGREGATE_ROUNDTRIP = 10
 } xb_macho_import_bridge_signature;
 
 typedef enum xb_macho_import_bridge_status {
