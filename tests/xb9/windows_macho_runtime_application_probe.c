@@ -1186,7 +1186,8 @@ static int test_application_owned_pointer_double_pointer_thunks(
     xb_macho_runtime_application_result application;
     xb_macho_runtime_application_diagnostic diagnostic;
     xb_macho_runtime_application_status status;
-    void *classic_slot, *chained_slot, *provider_import_slot;
+    void *classic_slot, *chained_slot;
+    void *provider_import_slot = NULL;
     uint64_t classic_value = 0u, chained_value = 0u;
     uint64_t provider_import_value = 0u;
     void *saved_mixed = NULL, *saved_septenary = NULL;
