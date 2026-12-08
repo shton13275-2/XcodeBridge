@@ -53,8 +53,8 @@ xb9_sysv_amd64_sysv_entry_gateway:
     call xb9_sysv_amd64_capture_and_invoke
 
     /* Return the supported scalar in the ABI-mandated register bank. */
-    mov rax, qword ptr [rbx + 6656]
-    movdqu xmm0, xmmword ptr [rbx + 6672]
+    mov rax, qword ptr [rbx + 6688]
+    movdqu xmm0, xmmword ptr [rbx + 6704]
 
     add rsp, 32
     pop rbx
