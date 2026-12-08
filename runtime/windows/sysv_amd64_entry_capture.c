@@ -332,6 +332,69 @@ void xb9_sysv_amd64_capture_and_invoke(xb9_sysv_amd64_entry_context *context) {
         context->status = XB9_SYSV_AMD64_ENTRY_CAPTURE_DISPATCH_FAILED;
 }
 
+typedef struct xb9_sysv_amd64_entry_tls_pool {
+    size_t depth;
+    xb9_sysv_amd64_entry_context contexts
+        [XB9_SYSV_AMD64_ENTRY_TLS_NESTING_LIMIT];
+} xb9_sysv_amd64_entry_tls_pool;
+
+#if defined(_MSC_VER) && !defined(__clang__)
+#define XB9_ENTRY_THREAD_LOCAL __declspec(thread)
+#else
+#define XB9_ENTRY_THREAD_LOCAL _Thread_local
+#endif
+
+static XB9_ENTRY_THREAD_LOCAL xb9_sysv_amd64_entry_tls_pool
+    xb9_entry_tls_context_pool;
+
+xb9_sysv_amd64_entry_capture_status xb9_sysv_amd64_entry_binding_validate(
+    const xb9_sysv_amd64_entry_binding *binding) {
+    xb9_sysv_amd64_entry_context validation_context;
+    if (binding == NULL)
+        return XB9_SYSV_AMD64_ENTRY_CAPTURE_INVALID_ARGUMENT;
+    return xb9_sysv_amd64_entry_context_initialize(
+        &validation_context, binding->target, binding->classifications,
+        binding->argument_plans, binding->stack_placements,
+        binding->stack_placement_count, binding->signature,
+        binding->return_classification, binding->value_kinds,
+        binding->argument_count);
+}
+
+void xb9_sysv_amd64_tls_capture_and_invoke(
+    const xb9_sysv_amd64_entry_binding *binding,
+    const xb9_sysv_amd64_entry_register_snapshot *incoming,
+    xb9_sysv_amd64_win64_return_snapshot *out_result) {
+    xb9_sysv_amd64_entry_context *context;
+    xb9_sysv_amd64_entry_capture_status status;
+
+    if (out_result == NULL) return;
+    memset(out_result, 0, sizeof(*out_result));
+    if (binding == NULL || incoming == NULL) return;
+
+    /* A separate slot per active call supports same-thread callback recursion
+     * and simultaneous calls from unrelated OS threads. */
+    if (xb9_entry_tls_context_pool.depth >=
+        XB9_SYSV_AMD64_ENTRY_TLS_NESTING_LIMIT)
+        return;
+
+    context = &xb9_entry_tls_context_pool.contexts[
+        xb9_entry_tls_context_pool.depth++];
+    status = xb9_sysv_amd64_entry_context_initialize(
+        context, binding->target, binding->classifications,
+        binding->argument_plans, binding->stack_placements,
+        binding->stack_placement_count, binding->signature,
+        binding->return_classification, binding->value_kinds,
+        binding->argument_count);
+    if (status == XB9_SYSV_AMD64_ENTRY_CAPTURE_OK) {
+        context->incoming = *incoming;
+        xb9_sysv_amd64_capture_and_invoke(context);
+        *out_result = context->result;
+    }
+    --xb9_entry_tls_context_pool.depth;
+}
+
+#undef XB9_ENTRY_THREAD_LOCAL
+
 const char *xb9_sysv_amd64_entry_capture_status_name(
     xb9_sysv_amd64_entry_capture_status status) {
     switch (status) {
