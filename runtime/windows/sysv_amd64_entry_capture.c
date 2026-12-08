@@ -64,11 +64,15 @@ static int xb9_entry_classification_is_valid(
 static int xb9_entry_is_supported_return(
     const xb9_sysv_amd64_classification *classification,
     const xb9_sysv_amd64_signature_plan *signature,
-    int *out_win64_hidden_result_pointer) {
+    int *out_win64_hidden_result_pointer,
+    int *out_sysv_hidden_result_pointer) {
     const xb9_sysv_amd64_return_plan *plan;
-    if (signature == NULL || out_win64_hidden_result_pointer == NULL)
+    size_t index;
+    if (signature == NULL || out_win64_hidden_result_pointer == NULL ||
+        out_sysv_hidden_result_pointer == NULL)
         return 0;
     *out_win64_hidden_result_pointer = 0;
+    *out_sysv_hidden_result_pointer = 0;
     if (classification == NULL)
         return signature->result.has_value == 0u &&
                signature->result.has_hidden_result_pointer == 0u;
@@ -92,6 +96,30 @@ static int xb9_entry_is_supported_return(
                classification->eightbytes[0] ==
                    XB9_SYSV_AMD64_CLASS_SSE;
     }
+    if (classification->is_memory != 0u) {
+        /* SysV MEMORY-class result: RDI carries the guest output pointer and
+         * RAX must echo it. The Win64 target also uses hidden RCX sret, but
+         * writes into this gateway-owned scratch buffer. */
+        if (classification->type_size <= 16u ||
+            signature->result.has_value == 0u ||
+            signature->result.is_memory == 0u ||
+            signature->result.has_hidden_result_pointer == 0u ||
+            signature->result.hidden_result_pointer_return_register_is_rax == 0u ||
+            signature->hidden_result_pointer_argument_register_index != 0u ||
+            signature->result.eightbyte_count != classification->eightbyte_count)
+            return 0;
+        for (index = 0u; index < classification->eightbyte_count; ++index) {
+            if (signature->result.locations[index].kind !=
+                    XB9_SYSV_AMD64_RETURN_LOCATION_MEMORY ||
+                signature->result.locations[index].eightbyte_class !=
+                    XB9_SYSV_AMD64_CLASS_MEMORY)
+                return 0;
+        }
+        *out_win64_hidden_result_pointer = 1;
+        *out_sysv_hidden_result_pointer = 1;
+        return 1;
+    }
+
     if (signature->result.has_value == 0u ||
         signature->result.is_memory != 0u)
         return 0;
@@ -134,6 +162,7 @@ xb9_sysv_amd64_entry_capture_status xb9_sysv_amd64_entry_context_initialize(
     size_t argument_count) {
     size_t index, expected_stack_count = 0u, previous_stack_end = 0u;
     int win64_hidden_result_pointer = 0;
+    int sysv_hidden_result_pointer = 0;
 
     if (context == NULL || target == NULL || signature == NULL ||
         (argument_count != 0u &&
@@ -155,7 +184,7 @@ xb9_sysv_amd64_entry_capture_status xb9_sysv_amd64_entry_context_initialize(
 
     if (!xb9_entry_is_supported_return(
             return_classification, signature,
-            &win64_hidden_result_pointer))
+            &win64_hidden_result_pointer, &sysv_hidden_result_pointer))
         return XB9_SYSV_AMD64_ENTRY_CAPTURE_UNSUPPORTED_RETURN;
     if (win64_hidden_result_pointer != 0 &&
         argument_count >= XB9_SYSV_AMD64_WIN64_MAX_ARGUMENTS)
@@ -266,6 +295,8 @@ xb9_sysv_amd64_entry_capture_status xb9_sysv_amd64_entry_context_initialize(
     context->argument_count = argument_count;
     context->win64_uses_hidden_result_pointer =
         (uint8_t)win64_hidden_result_pointer;
+    context->sysv_uses_hidden_result_pointer =
+        (uint8_t)sysv_hidden_result_pointer;
     context->status = XB9_SYSV_AMD64_ENTRY_CAPTURE_OK;
     return XB9_SYSV_AMD64_ENTRY_CAPTURE_OK;
 }
@@ -390,7 +421,20 @@ void xb9_sysv_amd64_capture_and_invoke(xb9_sysv_amd64_entry_context *context) {
         return;
     }
 
-    if (context->win64_uses_hidden_result_pointer != 0u) {
+    if (context->sysv_uses_hidden_result_pointer != 0u) {
+        uintptr_t guest_result_pointer =
+            context->incoming.integer_registers[
+                context->signature->hidden_result_pointer_argument_register_index];
+        if (guest_result_pointer == 0u) {
+            context->status = XB9_SYSV_AMD64_ENTRY_CAPTURE_DISPATCH_FAILED;
+            return;
+        }
+        memcpy((void *)guest_result_pointer, context->win64_return_storage,
+               context->return_classification->type_size);
+        context->result.integer_rax = guest_result_pointer;
+        memset(context->result.sse_xmm0, 0,
+               sizeof(context->result.sse_xmm0));
+    } else if (context->win64_uses_hidden_result_pointer != 0u) {
         memcpy(context->result.sse_xmm0,
                context->win64_return_storage, 8u);
         memcpy(&context->result.integer_rax,

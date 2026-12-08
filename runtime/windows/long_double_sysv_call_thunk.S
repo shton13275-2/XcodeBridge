@@ -569,6 +569,36 @@ xb9_test_call_sysv_mixed_aggregate_return_entry_win64:
 .seh_endproc
 
 
+
+/*
+ * XB9-110 test caller:
+ * Win64 args: RCX=entry, RDX=first user arg, R8=caller-owned result buffer.
+ * SysV guest: RDI=hidden result pointer, RSI=first user argument.
+ * The SysV entry must echo the RDI buffer in RAX.
+ */
+.p2align 4
+.globl xb9_test_call_sysv_large_aggregate_return_entry_win64
+.seh_proc xb9_test_call_sysv_large_aggregate_return_entry_win64
+xb9_test_call_sysv_large_aggregate_return_entry_win64:
+    push rdi
+    .seh_pushreg rdi
+    push rsi
+    .seh_pushreg rsi
+    sub rsp, 40
+    .seh_stackalloc 40
+    .seh_endprologue
+
+    mov r11, rcx
+    mov rdi, r8
+    mov rsi, rdx
+    call r11
+
+    add rsp, 40
+    pop rsi
+    pop rdi
+    ret
+.seh_endproc
+
 /*
  * XB9-97: one exact mixed-class aggregate argument AND return.
  *
