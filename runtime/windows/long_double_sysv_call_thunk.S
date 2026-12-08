@@ -86,3 +86,91 @@ xb9_test_call_sysv_ext80_unary:
     ret
 .seh_endproc
 
+/*
+ * XB9-83: Shared target-selecting gateway for generated per-symbol stubs.
+ *
+ * The generated 23-byte stub places its Win64 callback pointer in R11 and
+ * jumps here. R11 is volatile in both x64 ABIs. This gateway preserves the
+ * Win64 nonvolatile registers it uses even though its guest entry ABI is SysV.
+ */
+.p2align 4
+.globl xb9_sysv_ext80_unary_double_gateway
+.seh_proc xb9_sysv_ext80_unary_double_gateway
+xb9_sysv_ext80_unary_double_gateway:
+    push rsi
+    .seh_pushreg rsi
+    push rdi
+    .seh_pushreg rdi
+    push rbp
+    .seh_pushreg rbp
+    mov rbp, rsp
+    .seh_setframe rbp, 0
+    sub rsp, 32
+    .seh_stackalloc 32
+    .seh_endprologue
+
+    mov rsi, r11                               /* configured Win64 callback */
+    lea rdi, [rbp + 32]                        /* incoming ext80 stack slot */
+    lea rdx, [rbp - 32]                        /* staged ext80 result */
+    lea rcx, [rbp - 4]                         /* input inexact flag */
+    call xb9_bridge_ext80_unary_to_win64
+
+    test eax, eax
+    jne .Lxb9_ext80_dynamic_bridge_error
+
+    fld tbyte ptr [rbp - 32]
+    jmp .Lxb9_ext80_dynamic_bridge_return
+
+.Lxb9_ext80_dynamic_bridge_error:
+    /* Invalid guest encoding: no callback call, deterministic qNaN in ST(0). */
+    movabs rax, 0xC000000000000000
+    mov qword ptr [rbp - 32], rax
+    mov word ptr [rbp - 24], 0x7FFF
+    fld tbyte ptr [rbp - 32]
+
+.Lxb9_ext80_dynamic_bridge_return:
+    add rsp, 32
+    pop rbp
+    pop rdi
+    pop rsi
+    ret
+.seh_endproc
+
+.p2align 4
+.globl xb9_test_call_sysv_ext80_unary_entry
+.seh_proc xb9_test_call_sysv_ext80_unary_entry
+xb9_test_call_sysv_ext80_unary_entry:
+    /*
+     * Test-only indirect SysV caller:
+     *   RDI = generated entry point
+     *   RSI = ten-byte ext80 input
+     *   RDX = ten-byte ext80 output
+     */
+    push rbx
+    .seh_pushreg rbx
+    sub rsp, 16
+    .seh_stackalloc 16
+    .seh_endprologue
+
+    mov rbx, rdx                               /* output buffer */
+    mov rax, rsi                               /* input buffer */
+    mov r11, rdi                               /* generated entry address */
+    mov r10, qword ptr [rax]
+    mov qword ptr [rsp], r10
+    mov qword ptr [rsp + 8], 0
+    movzx r10d, word ptr [rax + 8]
+    mov word ptr [rsp + 8], r10w
+
+    call r11
+
+    fstp tbyte ptr [rsp]                       /* store and pop x87 result */
+    mov rax, qword ptr [rsp]
+    mov qword ptr [rbx], rax
+    mov ax, word ptr [rsp + 8]
+    mov word ptr [rbx + 8], ax
+
+    add rsp, 16
+    pop rbx
+    xor eax, eax
+    ret
+.seh_endproc
