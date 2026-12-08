@@ -22,6 +22,11 @@ static xb_macho_runtime_discovery_result g_discovery;
 static xb_macho_runtime_dependency_mapping_result g_mapping;
 static xb_macho_runtime_dependency_mapping_result g_unchanged;
 
+static void put16(uint8_t *bytes, size_t offset, uint16_t value) {
+    bytes[offset] = (uint8_t)value;
+    bytes[offset + 1u] = (uint8_t)(value >> 8u);
+}
+
 static void put32(uint8_t *bytes, size_t offset, uint32_t value) {
     bytes[offset] = (uint8_t)value;
     bytes[offset + 1u] = (uint8_t)(value >> 8u);
