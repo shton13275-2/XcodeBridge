@@ -197,6 +197,7 @@ xb_macho_map_discovered_application_with_import_bridges(
     if (discovery == NULL || out_result == NULL ||
         out_result->root_image.allocation != NULL ||
         out_result->dylibs.image_count != 0u ||
+        out_result->ext80_import_thunk_count != 0u ||
         out_result->root_file_bytes != NULL ||
         out_result->root_file_size != 0u)
         return XB_MACHO_RUNTIME_APPLICATION_INVALID_ARGUMENT;
@@ -355,20 +356,171 @@ xb_macho_runtime_application_status xb_macho_map_discovered_application(
         discovery, NULL, out_result, diagnostic);
 }
 
+static size_t xb_application_destroy_staged_thunks(
+    xb9_long_double_sysv_ext80_thunk *thunks,
+    size_t thunk_count,
+    xb_macho_runtime_application_result *out_result,
+    xb9_long_double_thunk_status *out_failure_status) {
+    size_t i, remaining = 0u;
+    if (out_failure_status != NULL)
+        *out_failure_status = XB9_LONG_DOUBLE_THUNK_OK;
+    for (i = 0u; i < thunk_count; ++i) {
+        xb9_long_double_thunk_status status =
+            xb9_long_double_sysv_ext80_thunk_destroy(&thunks[i]);
+        if (status != XB9_LONG_DOUBLE_THUNK_OK) {
+            if (out_failure_status != NULL)
+                *out_failure_status = status;
+            if (out_result != NULL &&
+                remaining < XB_MACHO_IMPORT_BRIDGE_MAX_ENTRIES) {
+                out_result->ext80_import_thunks[remaining] = thunks[i];
+                ++remaining;
+            }
+        }
+    }
+    if (out_result != NULL)
+        out_result->ext80_import_thunk_count = remaining;
+    return remaining;
+}
+
+xb_macho_runtime_application_status
+xb_macho_map_discovered_application_with_ext80_callbacks(
+    const xb_macho_runtime_discovery_result *discovery,
+    const xb_macho_runtime_ext80_callback_binding *bindings,
+    size_t binding_count,
+    xb_macho_runtime_application_result *out_result,
+    xb_macho_runtime_application_diagnostic *diagnostic) {
+    xb_macho_import_bridge_entry entries[XB_MACHO_IMPORT_BRIDGE_MAX_ENTRIES];
+    xb9_long_double_sysv_ext80_thunk thunks[
+        XB_MACHO_IMPORT_BRIDGE_MAX_ENTRIES];
+    xb_macho_import_bridge_registry registry;
+    xb_macho_runtime_application_result staged;
+    xb9_long_double_thunk_status thunk_status = XB9_LONG_DOUBLE_THUNK_OK;
+    xb_macho_runtime_application_status map_status;
+    size_t i, created_count = 0u, remaining_count;
+
+    xb_application_set_diagnostic(
+        diagnostic, XB_MACHO_RUNTIME_APPLICATION_INVALID_ARGUMENT);
+    if (discovery == NULL || bindings == NULL || binding_count == 0u ||
+        binding_count > XB_MACHO_IMPORT_BRIDGE_MAX_ENTRIES ||
+        out_result == NULL || out_result->root_image.allocation != NULL ||
+        out_result->dylibs.image_count != 0u ||
+        out_result->ext80_import_thunk_count != 0u ||
+        out_result->root_file_bytes != NULL ||
+        out_result->root_file_size != 0u)
+        return XB_MACHO_RUNTIME_APPLICATION_INVALID_ARGUMENT;
+
+    memset(entries, 0, sizeof(entries));
+    memset(thunks, 0, sizeof(thunks));
+    memset(&staged, 0, sizeof(staged));
+
+    for (i = 0u; i < binding_count; ++i) {
+        if (bindings[i].symbol_name == NULL || bindings[i].callback == NULL)
+            return XB_MACHO_RUNTIME_APPLICATION_INVALID_ARGUMENT;
+        entries[i].symbol_name = bindings[i].symbol_name;
+        entries[i].signature =
+            XB_MACHO_IMPORT_BRIDGE_SIGNATURE_EXT80_UNARY_TO_BINARY64_UNARY;
+        entries[i].guest_abi = XB_MACHO_IMPORT_BRIDGE_ABI_SYSV_AMD64;
+        entries[i].host_abi = XB_MACHO_IMPORT_BRIDGE_ABI_WINDOWS_X64;
+        /* Validate symbol shape, duplicates, and signature before allocating. */
+        entries[i].bridge_address = UINT64_C(1);
+    }
+    registry.entries = entries;
+    registry.entry_count = binding_count;
+    if (xb_macho_validate_import_bridge_registry(&registry) !=
+        XB_MACHO_IMPORT_BRIDGE_OK)
+        return XB_MACHO_RUNTIME_APPLICATION_INVALID_ARGUMENT;
+
+    for (i = 0u; i < binding_count; ++i) {
+        thunk_status = xb9_long_double_sysv_ext80_thunk_create(
+            bindings[i].callback, &thunks[i]);
+        if (thunk_status != XB9_LONG_DOUBLE_THUNK_OK)
+            break;
+        ++created_count;
+        entries[i].bridge_address =
+            (uint64_t)(uintptr_t)thunks[i].entry_point;
+    }
+
+    if (created_count != binding_count) {
+        remaining_count = xb_application_destroy_staged_thunks(
+            thunks, created_count, out_result, NULL);
+        if (remaining_count != 0u) {
+            xb_application_set_diagnostic(
+                diagnostic, XB_MACHO_RUNTIME_APPLICATION_CLEANUP_PENDING);
+            if (diagnostic != NULL) {
+                diagnostic->thunk_status = thunk_status;
+            }
+            return XB_MACHO_RUNTIME_APPLICATION_CLEANUP_PENDING;
+        }
+        xb_application_set_diagnostic(
+            diagnostic,
+            XB_MACHO_RUNTIME_APPLICATION_THUNK_CREATION_FAILED);
+        if (diagnostic != NULL)
+            diagnostic->thunk_status = thunk_status;
+        return XB_MACHO_RUNTIME_APPLICATION_THUNK_CREATION_FAILED;
+    }
+
+    if (xb_macho_validate_import_bridge_registry(&registry) !=
+        XB_MACHO_IMPORT_BRIDGE_OK) {
+        remaining_count = xb_application_destroy_staged_thunks(
+            thunks, created_count, out_result, &thunk_status);
+        if (remaining_count != 0u) {
+            xb_application_set_diagnostic(
+                diagnostic, XB_MACHO_RUNTIME_APPLICATION_CLEANUP_PENDING);
+            if (diagnostic != NULL)
+                diagnostic->thunk_status = thunk_status;
+            return XB_MACHO_RUNTIME_APPLICATION_CLEANUP_PENDING;
+        }
+        return XB_MACHO_RUNTIME_APPLICATION_INVALID_ARGUMENT;
+    }
+
+    map_status = xb_macho_map_discovered_application_with_import_bridges(
+        discovery, &registry, &staged, diagnostic);
+    if (map_status == XB_MACHO_RUNTIME_APPLICATION_OK ||
+        map_status == XB_MACHO_RUNTIME_APPLICATION_CLEANUP_PENDING) {
+        *out_result = staged;
+        xb_application_rebase_transaction_handles(out_result);
+        memcpy(out_result->ext80_import_thunks, thunks,
+               binding_count * sizeof(thunks[0]));
+        out_result->ext80_import_thunk_count = binding_count;
+        memset(thunks, 0, sizeof(thunks));
+        return map_status;
+    }
+
+    remaining_count = xb_application_destroy_staged_thunks(
+        thunks, created_count, out_result, &thunk_status);
+    if (remaining_count != 0u) {
+        xb_application_set_diagnostic(
+            diagnostic, XB_MACHO_RUNTIME_APPLICATION_CLEANUP_PENDING);
+        if (diagnostic != NULL)
+            diagnostic->thunk_status = thunk_status;
+        return XB_MACHO_RUNTIME_APPLICATION_CLEANUP_PENDING;
+    }
+    return map_status;
+}
+
 int xb_macho_release_discovered_application(
     xb_macho_runtime_application_result *result) {
     int dylibs_released, root_released;
-    if (result == NULL) return 0;
+    size_t i;
+    if (result == NULL ||
+        result->ext80_import_thunk_count >
+            XB_MACHO_IMPORT_BRIDGE_MAX_ENTRIES)
+        return 0;
 
     dylibs_released =
         xb_macho_release_discovered_dylib_images(&result->dylibs);
     root_released = xb_macho_release_image(&result->root_image);
-    if (dylibs_released && root_released) {
-        xb_application_release_root_file(result);
-        memset(result, 0, sizeof(*result));
-        return 1;
+    /* Never free a thunk while any mapped image may still contain its address. */
+    if (!dylibs_released || !root_released) return 0;
+
+    xb_application_release_root_file(result);
+    for (i = 0u; i < result->ext80_import_thunk_count; ++i) {
+        if (xb9_long_double_sysv_ext80_thunk_destroy(
+                &result->ext80_import_thunks[i]) != XB9_LONG_DOUBLE_THUNK_OK)
+            return 0;
     }
-    return 0;
+    memset(result, 0, sizeof(*result));
+    return 1;
 }
 
 const char *xb_macho_runtime_application_status_name(
@@ -393,6 +545,8 @@ const char *xb_macho_runtime_application_status_name(
         return "dependency_mapping_failed";
     case XB_MACHO_RUNTIME_APPLICATION_CLEANUP_PENDING:
         return "cleanup_pending";
+    case XB_MACHO_RUNTIME_APPLICATION_THUNK_CREATION_FAILED:
+        return "thunk_creation_failed";
     default: return "unknown";
     }
 }
