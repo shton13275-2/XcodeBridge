@@ -313,10 +313,9 @@ static size_t build_dylib(
         write_export_trie(bytes);
     if (add_chained_fixups == 2) {
         build_widget_chained_import_payload(bytes + 0x2800u);
-        /* Match the already-validated root chain shape: a rebase with
-         * next=1 followed by the +3 import bind at the next 8-byte slot. */
+        /* Match the root fixture: next=2 * 4-byte stride reaches +8. */
         put64(bytes, 0x1080u,
-              (UINT64_C(1) << 51u) | UINT64_C(0x400));
+              (UINT64_C(2) << 51u) | UINT64_C(0x20));
         put64(bytes, 0x1088u,
               (UINT64_C(1) << 63u) | (UINT64_C(3) << 24u));
     }
