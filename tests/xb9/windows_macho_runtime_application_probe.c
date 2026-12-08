@@ -23,7 +23,9 @@
 #define CPU_X86_64 UINT32_C(0x01000007)
 #define ROOT_VM UINT64_C(0x300000000)
 #define DYLIB_VM UINT64_C(0x400000000)
+#define CORE_VM UINT64_C(0x500000000)
 #define PROVIDER_NAME "@rpath/libRootProvider.dylib"
+#define CORE_NAME "@loader_path/libRootCore.dylib"
 #define PROVIDER_RPATH "@executable_path/../Frameworks"
 
 /* The shared XB9-82 assembly object contains the fixed-target legacy thunk. */
@@ -263,6 +265,102 @@ static size_t build_provider_without_export(uint8_t *bytes) {
     return build_provider_variant(bytes, 0);
 }
 
+/* Provider exports _root_symbol to the root executable and also imports the
+ * same name from Core. The app-owned bridge registry must override both uses. */
+static size_t build_provider_with_core_import(uint8_t *bytes) {
+    static const uint8_t bind_stream[] = {
+        0x11u, 0x40u,
+        '_','r','o','o','t','_','s','y','m','b','o','l',0u,
+        0x51u, 0x71u, 0x20u, 0x90u, 0x00u
+    };
+    const char symbol_name[] = "_root_symbol";
+    size_t cursor = MACH_HEADER_SIZE;
+    const uint32_t command_count = 7u;
+
+    memset(bytes, 0, DYLIB_FILE_SIZE);
+    cursor = add_segment(
+        bytes, cursor, "__TEXT", DYLIB_VM, UINT64_C(0x1000),
+        0u, UINT64_C(0x1000), 5);
+    cursor = add_segment(
+        bytes, cursor, "__DATA", DYLIB_VM + UINT64_C(0x1000),
+        UINT64_C(0x1000), UINT64_C(0x1000), UINT64_C(0x1000), 3);
+    cursor = add_segment(
+        bytes, cursor, "__LINKEDIT", DYLIB_VM + UINT64_C(0x2000),
+        UINT64_C(0x1000), UINT64_C(0x2000), UINT64_C(0x1000), 1);
+    cursor = add_dylib_command(bytes, cursor, LC_ID_DYLIB, PROVIDER_NAME);
+    cursor = add_dylib_command(bytes, cursor, LC_LOAD_DYLIB, CORE_NAME);
+    cursor = add_symtab_command(bytes, cursor);
+
+    put32(bytes, cursor, LC_DYLD_INFO_ONLY);
+    put32(bytes, cursor + 4u, 48u);
+    put32(bytes, cursor + 8u, 0u);
+    put32(bytes, cursor + 12u, 0u);
+    put32(bytes, cursor + 16u, UINT32_C(0x2400));
+    put32(bytes, cursor + 20u, (uint32_t)sizeof(bind_stream));
+    put32(bytes, cursor + 24u, 0u);
+    put32(bytes, cursor + 28u, 0u);
+    put32(bytes, cursor + 32u, 0u);
+    put32(bytes, cursor + 36u, 0u);
+    put32(bytes, cursor + 40u, 0u);
+    put32(bytes, cursor + 44u, 0u);
+    cursor += 48u;
+
+    put32(bytes, 0u, UINT32_C(0xFEEDFACF));
+    put32(bytes, 4u, CPU_X86_64);
+    put32(bytes, 8u, 3u);
+    put32(bytes, 12u, MH_DYLIB);
+    put32(bytes, 16u, command_count);
+    put32(bytes, 20u, (uint32_t)(cursor - MACH_HEADER_SIZE));
+
+    /* Export _root_symbol from Provider for the root executable. */
+    put32(bytes, 0x2800u, 1u);
+    bytes[0x2804u] = UINT8_C(0x0F);
+    bytes[0x2805u] = 1u;
+    put64(bytes, 0x2808u, DYLIB_VM + UINT64_C(0x400));
+    bytes[0x2810u] = 0u;
+    memcpy(bytes + 0x2811u, symbol_name, sizeof(symbol_name));
+
+    /* Provider's classic import is at __DATA + 0x20 (file offset 0x1020). */
+    memcpy(bytes + 0x2400u, bind_stream, sizeof(bind_stream));
+    bytes[0x400u] = 0xCCu;
+    return DYLIB_FILE_SIZE;
+}
+
+static size_t build_core_dylib(uint8_t *bytes) {
+    const char symbol_name[] = "_root_symbol";
+    size_t cursor = MACH_HEADER_SIZE;
+    const uint32_t command_count = 5u;
+
+    memset(bytes, 0, DYLIB_FILE_SIZE);
+    cursor = add_segment(
+        bytes, cursor, "__TEXT", CORE_VM, UINT64_C(0x1000),
+        0u, UINT64_C(0x1000), 5);
+    cursor = add_segment(
+        bytes, cursor, "__DATA", CORE_VM + UINT64_C(0x1000),
+        UINT64_C(0x1000), UINT64_C(0x1000), UINT64_C(0x1000), 3);
+    cursor = add_segment(
+        bytes, cursor, "__LINKEDIT", CORE_VM + UINT64_C(0x2000),
+        UINT64_C(0x1000), UINT64_C(0x2000), UINT64_C(0x1000), 1);
+    cursor = add_dylib_command(bytes, cursor, LC_ID_DYLIB, CORE_NAME);
+    cursor = add_symtab_command(bytes, cursor);
+
+    put32(bytes, 0u, UINT32_C(0xFEEDFACF));
+    put32(bytes, 4u, CPU_X86_64);
+    put32(bytes, 8u, 3u);
+    put32(bytes, 12u, MH_DYLIB);
+    put32(bytes, 16u, command_count);
+    put32(bytes, 20u, (uint32_t)(cursor - MACH_HEADER_SIZE));
+
+    put32(bytes, 0x2800u, 1u);
+    bytes[0x2804u] = UINT8_C(0x0F);
+    bytes[0x2805u] = 1u;
+    put64(bytes, 0x2808u, CORE_VM + UINT64_C(0x400));
+    bytes[0x2810u] = 0u;
+    memcpy(bytes + 0x2811u, symbol_name, sizeof(symbol_name));
+    bytes[0x400u] = 0xCCu;
+    return DYLIB_FILE_SIZE;
+}
+
 static int append_host_path(
     char *output, size_t capacity, const char *root, const char *suffix) {
     return strcpy_s(output, capacity, root) == 0 &&
@@ -292,6 +390,16 @@ static int write_provider(const char *path) {
     return write_bytes(path, bytes, build_provider(bytes));
 }
 
+static int write_provider_with_core_import(const char *path) {
+    uint8_t bytes[DYLIB_FILE_SIZE];
+    return write_bytes(path, bytes, build_provider_with_core_import(bytes));
+}
+
+static int write_core_dylib(const char *path) {
+    uint8_t bytes[DYLIB_FILE_SIZE];
+    return write_bytes(path, bytes, build_core_dylib(bytes));
+}
+
 static void initialize_options(
     xb_macho_runtime_discovery_options *options,
     xb_macho_path_mapping *mapping,
@@ -306,6 +414,38 @@ static void initialize_options(
     options->requested_cpu_type = XB_MACHO_CPU_TYPE_X86_64;
     options->path_mappings = mapping;
     options->path_mapping_count = 1u;
+}
+
+static int build_nested_discovery(
+    const char *root_path,
+    const char *provider_path,
+    const char *core_path,
+    const char *host_root) {
+    xb_macho_runtime_discovery_options options;
+    xb_macho_path_mapping mapping;
+    xb_macho_runtime_discovery_diagnostic diagnostic;
+
+    if (!write_root(root_path, PROVIDER_NAME, UINT64_C(0x400)) ||
+        !write_provider_with_core_import(provider_path) ||
+        !write_core_dylib(core_path))
+        return 0;
+    initialize_options(&options, &mapping, root_path, host_root);
+    if (xb_macho_discover_runtime_dependencies(
+            &options, &g_discovery, &diagnostic) !=
+        XB_MACHO_RUNTIME_DISCOVERY_OK)
+        return 0;
+    return g_discovery.image_count == 3u &&
+           g_discovery.edge_count == 2u &&
+           g_discovery.order_count == 3u &&
+           g_discovery.images[0].is_root != 0u &&
+           g_discovery.images[0].dependency_count == 1u &&
+           g_discovery.images[0].dependencies[0].state ==
+               XB_MACHO_RUNTIME_DEPENDENCY_RESOLVED &&
+           g_discovery.images[0].dependencies[0].resolved_image_index == 1u &&
+           g_discovery.images[1].dependency_count == 1u &&
+           g_discovery.images[1].dependencies[0].state ==
+               XB_MACHO_RUNTIME_DEPENDENCY_RESOLVED &&
+           g_discovery.images[1].dependencies[0].resolved_image_index == 2u;
 }
 
 static int build_discovery(
@@ -471,21 +611,27 @@ static int test_application_import_bridge_override(
 }
 
 static int test_application_owned_dynamic_ext80_thunks(
-    const char *root_path, const char *provider_path) {
+    const char *root_path,
+    const char *provider_path,
+    const char *core_path,
+    const char *host_root) {
     static const xb_macho_runtime_ext80_callback_binding bindings[] = {
         { "_root_symbol", xb9_root_symbol_binary64_callback }
     };
     xb_macho_runtime_application_result application;
     xb_macho_runtime_application_diagnostic diagnostic;
     xb_macho_runtime_application_status status;
-    void *classic_slot, *chained_slot;
+    void *classic_slot, *chained_slot, *provider_import_slot;
     uint64_t classic_value = 0u, chained_value = 0u;
+    uint64_t provider_import_value = 0u;
     void *saved_thunk = NULL;
+    size_t i;
+    int provider_found = 0;
     MEMORY_BASIC_INFORMATION memory_info;
 
     memset(&application, 0, sizeof(application));
-    if (!write_root(root_path, PROVIDER_NAME, UINT64_C(0x400)) ||
-        !write_provider(provider_path))
+    if (!build_nested_discovery(
+            root_path, provider_path, core_path, host_root))
         return 0;
 
     status = xb_macho_map_discovered_application_with_ext80_callbacks(
@@ -495,7 +641,7 @@ static int test_application_owned_dynamic_ext80_thunks(
         application.ext80_import_thunk_count != 1u ||
         application.ext80_import_thunks[0].entry_point == NULL ||
         application.root_image.allocation == NULL ||
-        application.dylibs.image_count != 1u)
+        application.dylibs.image_count != 2u)
         return 0;
 
     saved_thunk = application.ext80_import_thunks[0].entry_point;
@@ -512,9 +658,26 @@ static int test_application_owned_dynamic_ext80_thunks(
     memcpy(&classic_value, classic_slot, sizeof(classic_value));
     memcpy(&chained_value, chained_slot, sizeof(chained_value));
 
-    /* Classic bind stores the thunk itself; chained bind adds its +3 addend. */
+    /* Root classic + chained imports and Provider's own classic import all
+     * resolve to the same application-owned thunk. */
     if (classic_value != (uint64_t)(uintptr_t)saved_thunk ||
         chained_value != (uint64_t)(uintptr_t)saved_thunk + UINT64_C(3))
+        return 0;
+
+    provider_import_slot = NULL;
+    for (i = 0u; i < application.dylibs.image_count; ++i) {
+        if (application.dylibs.discovery_image_indices[i] == 1u) {
+            provider_found = 1;
+            provider_import_slot = xb_macho_dylib_vm_address_to_host(
+                &application.dylibs.images[i].runtime_image.mapped_image,
+                DYLIB_VM + UINT64_C(0x1020));
+            break;
+        }
+    }
+    if (!provider_found || provider_import_slot == NULL) return 0;
+    memcpy(&provider_import_value, provider_import_slot,
+           sizeof(provider_import_value));
+    if (provider_import_value != (uint64_t)(uintptr_t)saved_thunk)
         return 0;
 
     if (!xb_macho_release_discovered_application(&application) ||
@@ -523,7 +686,8 @@ static int test_application_owned_dynamic_ext80_thunks(
         application.dylibs.image_count != 0u)
         return 0;
 
-    /* Release of the application result must also release the thunk page. */
+    /* The shared thunk page is freed only after root, Provider and Core have
+     * all been unmapped and their import slots can no longer be dereferenced. */
     if (VirtualQuery(saved_thunk, &memory_info, sizeof(memory_info)) == 0u ||
         memory_info.State != MEM_FREE)
         return 0;
@@ -661,6 +825,7 @@ static int test_application_mapping_and_entry(
 int main(int argc, char **argv) {
     char root_path[XB_MACHO_RUNTIME_DISCOVERY_PATH_CAPACITY];
     char provider_path[XB_MACHO_RUNTIME_DISCOVERY_PATH_CAPACITY];
+    char core_path[XB_MACHO_RUNTIME_DISCOVERY_PATH_CAPACITY];
 
     if (argc != 2) return 10;
     if (!append_host_path(
@@ -668,7 +833,10 @@ int main(int argc, char **argv) {
             "Contents\\MacOS\\App") ||
         !append_host_path(
             provider_path, sizeof(provider_path), argv[1],
-            "Contents\\Frameworks\\libRootProvider.dylib"))
+            "Contents\\Frameworks\\libRootProvider.dylib") ||
+        !append_host_path(
+            core_path, sizeof(core_path), argv[1],
+            "Contents\\Frameworks\\libRootCore.dylib"))
         return 11;
 
     if (!build_discovery(root_path, provider_path, argv[1])) return 12;
@@ -684,13 +852,15 @@ int main(int argc, char **argv) {
             root_path, provider_path))
         return 7;
     if (!test_application_owned_dynamic_ext80_thunks(
-            root_path, provider_path))
+            root_path, provider_path, core_path, argv[1]))
         return 8;
 
     puts("XB9_81_ROOT_IMPORT_BRIDGE_OK");
     puts("XB9_84_APPLICATION_OWNED_EXT80_THUNKS_OK");
     puts("XB9_84_ROOT_IMPORTS_USE_OWNED_THUNK_OK");
     puts("XB9_84_THUNK_RELEASE_FOLLOWS_IMAGE_UNMAP_OK");
+    puts("XB9_86_APPLICATION_OWNED_THUNK_USED_BY_DEPENDENCY_IMPORT_OK");
+    puts("XB9_86_THUNK_RELEASE_FOLLOWS_ALL_IMAGE_UNMAP_OK");
     puts("XB9_71_ROOT_CLASSIC_IMPORT_BIND_OK");
     return 0;
 }
