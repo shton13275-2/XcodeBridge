@@ -238,3 +238,48 @@ xb9_test_call_sysv_pointer_unary_entry_win64:
     pop rdi
     ret
 .seh_endproc
+
+/*
+ * XB9-89: two-pointer-sized-argument SysV -> Win64 gateway.
+ *
+ * Guest: uintptr_t f(uintptr_t, uintptr_t), arguments RDI/RSI.
+ * Host:  uintptr_t f(uintptr_t, uintptr_t), arguments RCX/RDX.
+ *
+ * The generated per-symbol stub places the configured callback in R11.
+ * Both arguments are translated explicitly; the gateway owns Win64 shadow
+ * space and call-site alignment. RAX is returned unchanged.
+ */
+.p2align 4
+.globl xb9_sysv_pointer_binary_gateway
+.seh_proc xb9_sysv_pointer_binary_gateway
+xb9_sysv_pointer_binary_gateway:
+    mov rcx, rdi                              /* SysV arg #1 -> Win64 RCX */
+    mov rdx, rsi                              /* SysV arg #2 -> Win64 RDX */
+    sub rsp, 40                               /* shadow space + alignment */
+    .seh_stackalloc 40
+    .seh_endprologue
+    call r11
+    add rsp, 40
+    ret
+.seh_endproc
+
+.p2align 4
+.globl xb9_test_call_sysv_pointer_binary_entry
+.seh_proc xb9_test_call_sysv_pointer_binary_entry
+xb9_test_call_sysv_pointer_binary_entry:
+    /*
+     * Test-only SysV caller:
+     *   RDI = generated entry point
+     *   RSI = first uintptr_t argument
+     *   RDX = second uintptr_t argument
+     */
+    sub rsp, 8
+    .seh_stackalloc 8
+    .seh_endprologue
+    mov r11, rdi
+    mov rdi, rsi
+    mov rsi, rdx
+    call r11
+    add rsp, 8
+    ret
+.seh_endproc
