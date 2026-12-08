@@ -56,6 +56,7 @@ xb9_sysv_amd64_sysv_entry_gateway:
     mov rax, qword ptr [rbx + 6688]
     mov rdx, qword ptr [rbx + 6696]
     movdqu xmm0, xmmword ptr [rbx + 6704]
+    movdqu xmm1, xmmword ptr [rbx + 6720]
 
     add rsp, 32
     pop rbx
@@ -72,9 +73,9 @@ xb9_sysv_amd64_sysv_entry_gateway:
  *   [RSP + 80..207]  XMM0..XMM7 (low 128 bits)
  *   [RSP + 208..215] incoming SysV stack-argument pointer
  *   [RSP + 216..223] padding
- *   [RSP + 224..255] raw Win64 return snapshot
+ *   [RSP + 224..271] raw Win64 return snapshot (RAX, RDX, XMM0, XMM1)
  *
- * SysV entry RSP is 8 mod 16. PUSH RBX and SUB 256 leave RSP 16-byte aligned
+ * SysV entry RSP is 8 mod 16. PUSH RBX and SUB 272 leave RSP 16-byte aligned
  * at the Win64 helper call. The snapshot does not overlap the 32-byte shadow
  * space, so the helper may spill its register parameters normally.
  */
@@ -84,8 +85,8 @@ xb9_sysv_amd64_sysv_entry_gateway:
 xb9_sysv_amd64_sysv_tls_entry_gateway:
     push rbx
     .seh_pushreg rbx
-    sub rsp, 256
-    .seh_stackalloc 256
+    sub rsp, 272
+    .seh_stackalloc 272
     .seh_endprologue
 
     mov rbx, r10
@@ -108,7 +109,7 @@ xb9_sysv_amd64_sysv_tls_entry_gateway:
     movdqu xmmword ptr [rsp + 176], xmm6
     movdqu xmmword ptr [rsp + 192], xmm7
 
-    lea rax, [rsp + 272]
+    lea rax, [rsp + 288]
     mov qword ptr [rsp + 208], rax
 
     mov rcx, rbx
@@ -119,8 +120,9 @@ xb9_sysv_amd64_sysv_tls_entry_gateway:
     mov rax, qword ptr [rsp + 224]
     mov rdx, qword ptr [rsp + 232]
     movdqu xmm0, xmmword ptr [rsp + 240]
+    movdqu xmm1, xmmword ptr [rsp + 256]
 
-    add rsp, 256
+    add rsp, 272
     pop rbx
     ret
 .seh_endproc
