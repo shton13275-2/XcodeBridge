@@ -46,7 +46,9 @@ xb_macho_import_bridge_status xb_macho_validate_import_bridge_registry(
             entry->signature !=
                 XB_MACHO_IMPORT_BRIDGE_SIGNATURE_MIXED_AGGREGATE &&
             entry->signature !=
-                XB_MACHO_IMPORT_BRIDGE_SIGNATURE_MIXED_AGGREGATE_RETURN)
+                XB_MACHO_IMPORT_BRIDGE_SIGNATURE_MIXED_AGGREGATE_RETURN &&
+            entry->signature !=
+                XB_MACHO_IMPORT_BRIDGE_SIGNATURE_MIXED_AGGREGATE_ROUNDTRIP)
             return XB_MACHO_IMPORT_BRIDGE_UNSUPPORTED_SIGNATURE;
 
         for (j = 0u; j < i; ++j) {
