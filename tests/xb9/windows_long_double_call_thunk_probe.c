@@ -85,7 +85,7 @@ static int test_registry_selects_real_thunk(void) {
         (uint64_t)(uintptr_t)&xb9_sysv_ext80_unary_double_thunk;
     const xb_macho_import_bridge_entry entry = {
         "_darwin_long_double_symbol",
-        XB_MACHO_IMPORT_BRIDGE_SIGNATURE_LONG_DOUBLE_DOUBLE,
+        XB_MACHO_IMPORT_BRIDGE_SIGNATURE_EXT80_UNARY_TO_BINARY64_UNARY,
         XB_MACHO_IMPORT_BRIDGE_ABI_SYSV_AMD64,
         XB_MACHO_IMPORT_BRIDGE_ABI_WINDOWS_X64,
         0u
@@ -109,7 +109,7 @@ static int test_registry_selects_real_thunk(void) {
         return 0;
     return selected == thunk_address &&
            signature ==
-               XB_MACHO_IMPORT_BRIDGE_SIGNATURE_LONG_DOUBLE_DOUBLE;
+               XB_MACHO_IMPORT_BRIDGE_SIGNATURE_EXT80_UNARY_TO_BINARY64_UNARY;
 }
 
 int main(void) {
