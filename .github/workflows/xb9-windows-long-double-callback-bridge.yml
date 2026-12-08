@@ -5,10 +5,15 @@ on:
     paths:
       - "runtime/windows/long_double_callback_bridge.h"
       - "runtime/windows/long_double_callback_bridge.c"
+      - "runtime/windows/long_double_sysv_call_thunk.S"
+      - "runtime/windows/macho_import_bridge.h"
+      - "runtime/windows/macho_import_bridge.c"
       - "runtime/windows/long_double_convert.h"
       - "runtime/windows/long_double_convert.c"
       - "tests/xb9/windows_long_double_callback_bridge_probe.c"
+      - "tests/xb9/windows_long_double_call_thunk_probe.c"
       - "docs/architecture/xb9-80-long-double-callback-bridge.md"
+      - "docs/architecture/xb9-82-sysv-ext80-call-thunk.md"
       - ".github/workflows/xb9-windows-long-double-callback-bridge.yml"
   workflow_dispatch:
 
@@ -44,6 +49,18 @@ jobs:
           $output | Tee-Object -FilePath (Join-Path (Split-Path $exe) "execution.txt")
           if ($exitCode -ne 0) { throw "Long double callback bridge tests failed: $exitCode" }
           if (-not ($output -match "XB9_80_LONG_DOUBLE_CALLBACK_BRIDGE_OK")) { throw "Expected success marker was not emitted" }
+      - name: Execute a real SysV ext80 function call through the Windows callback
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/long-double-callback-bridge"
+          $exe = Join-Path $out "sysv_ext80_call_thunk_probe.exe"
+          & $clang -target x86_64-pc-windows-msvc -std=c11 -O2 -Wall -Wextra -Werror -Iruntime/windows runtime/windows/long_double_convert.c runtime/windows/long_double_callback_bridge.c runtime/windows/macho_import_bridge.c runtime/windows/long_double_sysv_call_thunk.S tests/xb9/windows_long_double_call_thunk_probe.c -o $exe
+          if ($LASTEXITCODE -ne 0) { throw "SysV ext80 call thunk compilation failed: $LASTEXITCODE" }
+          $output = & $exe
+          $exitCode = $LASTEXITCODE
+          $output | Tee-Object -FilePath (Join-Path $out "sysv-ext80-call-thunk-execution.txt")
+          if ($exitCode -ne 0) { throw "SysV ext80 call thunk tests failed: $exitCode" }
+          if (-not ($output -match "XB9_82_SYSV_EXT80_CALL_THUNK_OK")) { throw "Expected XB9-82 success marker was not emitted" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
