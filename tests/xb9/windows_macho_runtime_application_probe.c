@@ -48,6 +48,21 @@ static uintptr_t __cdecl xb9_root_symbol_pointer_callback(uintptr_t value) {
 extern uintptr_t xb9_test_call_sysv_pointer_unary_entry_win64(
     void *entry_point, uintptr_t value);
 
+static double __cdecl xb9_heterogeneous_ext80_callback(double value) {
+    return value * 1.5 + 0.125;
+}
+
+static uintptr_t __cdecl xb9_heterogeneous_pointer_binary_callback(
+    uintptr_t first, uintptr_t second) {
+    return (first ^ UINT64_C(0xA5A5)) + second * UINT64_C(17);
+}
+
+static uintptr_t __cdecl xb9_heterogeneous_pointer_quad_callback(
+    uintptr_t first, uintptr_t second, uintptr_t third, uintptr_t fourth) {
+    return first + second * UINT64_C(3) +
+           third * UINT64_C(5) + fourth * UINT64_C(7);
+}
+
 static xb_macho_runtime_discovery_result g_discovery;
 static xb_macho_runtime_application_result g_application;
 static xb_macho_runtime_application_result g_unchanged;
@@ -800,6 +815,142 @@ static int test_application_owned_pointer_unary_thunks(
     return 1;
 }
 
+static int test_application_owned_heterogeneous_thunks(
+    const char *root_path,
+    const char *provider_path,
+    const char *core_path,
+    const char *host_root) {
+    static const xb_macho_runtime_callback_binding bindings[] = {
+        {
+            "_root_symbol",
+            XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_UNARY,
+            { .pointer_unary = xb9_root_symbol_pointer_callback }
+        },
+        {
+            "_unused_ext80_symbol",
+            XB_MACHO_IMPORT_BRIDGE_SIGNATURE_EXT80_UNARY_TO_BINARY64_UNARY,
+            { .ext80_unary = xb9_heterogeneous_ext80_callback }
+        },
+        {
+            "_unused_pointer_binary_symbol",
+            XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_BINARY,
+            { .pointer_binary = xb9_heterogeneous_pointer_binary_callback }
+        },
+        {
+            "_unused_pointer_quad_symbol",
+            XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_QUAD,
+            { .pointer_quad = xb9_heterogeneous_pointer_quad_callback }
+        }
+    };
+    static const xb_macho_import_bridge_signature expected_signatures[] = {
+        XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_UNARY,
+        XB_MACHO_IMPORT_BRIDGE_SIGNATURE_EXT80_UNARY_TO_BINARY64_UNARY,
+        XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_BINARY,
+        XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_QUAD
+    };
+    xb_macho_runtime_application_result application;
+    xb_macho_runtime_application_diagnostic diagnostic;
+    xb_macho_runtime_application_status status;
+    void *classic_slot, *chained_slot, *provider_import_slot;
+    uint64_t classic_value = 0u, chained_value = 0u;
+    uint64_t provider_import_value = 0u;
+    void *saved_entries[4] = { NULL, NULL, NULL, NULL };
+    size_t i, pointer_unary_index = 0u;
+    int provider_found = 0;
+    const uintptr_t input = UINT64_C(0x1122334455667788);
+    const uintptr_t expected =
+        (input ^ UINT64_C(0xA5A55A5AF00F0FF0)) +
+        UINT64_C(0x0000000000010203);
+    MEMORY_BASIC_INFORMATION memory_info;
+
+    memset(&application, 0, sizeof(application));
+    if (!build_nested_discovery(
+            root_path, provider_path, core_path, host_root))
+        return 0;
+
+    status = xb_macho_map_discovered_application_with_callbacks(
+        &g_discovery, bindings,
+        sizeof(bindings) / sizeof(bindings[0]),
+        &application, &diagnostic);
+    if (status != XB_MACHO_RUNTIME_APPLICATION_OK ||
+        diagnostic.status != XB_MACHO_RUNTIME_APPLICATION_OK ||
+        application.ext80_import_thunk_count != 0u ||
+        application.pointer_unary_import_thunk_count != 0u ||
+        application.owned_import_thunk_count != 4u ||
+        application.root_image.allocation == NULL ||
+        application.dylibs.image_count != 2u)
+        return 0;
+
+    for (i = 0u; i < 4u; ++i) {
+        xb_macho_runtime_owned_import_thunk *owned =
+            &application.owned_import_thunks[i];
+        if (owned->signature != expected_signatures[i] ||
+            owned->thunk.entry_point == NULL)
+            return 0;
+        saved_entries[i] = owned->thunk.entry_point;
+        if (VirtualQuery(saved_entries[i], &memory_info,
+                         sizeof(memory_info)) == 0u ||
+            memory_info.State != MEM_COMMIT ||
+            memory_info.Protect != PAGE_EXECUTE_READ)
+            return 0;
+        if (owned->signature ==
+            XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_UNARY)
+            pointer_unary_index = i;
+    }
+
+    classic_slot = xb_macho_vm_address_to_host(
+        &application.root_image, ROOT_VM + UINT64_C(0x1020));
+    chained_slot = xb_macho_vm_address_to_host(
+        &application.root_image, ROOT_VM + UINT64_C(0x1088));
+    if (classic_slot == NULL || chained_slot == NULL) return 0;
+    memcpy(&classic_value, classic_slot, sizeof(classic_value));
+    memcpy(&chained_value, chained_slot, sizeof(chained_value));
+    if (classic_value != (uint64_t)(uintptr_t)saved_entries[pointer_unary_index] ||
+        chained_value !=
+            (uint64_t)(uintptr_t)saved_entries[pointer_unary_index] +
+                UINT64_C(3))
+        return 0;
+
+    provider_import_slot = NULL;
+    for (i = 0u; i < application.dylibs.image_count; ++i) {
+        if (application.dylibs.discovery_image_indices[i] == 1u) {
+            provider_found = 1;
+            provider_import_slot = xb_macho_dylib_vm_address_to_host(
+                &application.dylibs.images[i].runtime_image.mapped_image,
+                DYLIB_VM + UINT64_C(0x1020));
+            break;
+        }
+    }
+    if (!provider_found || provider_import_slot == NULL) return 0;
+    memcpy(&provider_import_value, provider_import_slot,
+           sizeof(provider_import_value));
+    if (provider_import_value !=
+        (uint64_t)(uintptr_t)saved_entries[pointer_unary_index])
+        return 0;
+
+    g_pointer_unary_callback_calls = 0u;
+    if (xb9_test_call_sysv_pointer_unary_entry_win64(
+            saved_entries[pointer_unary_index], input) != expected ||
+        g_pointer_unary_callback_calls != 1u)
+        return 0;
+
+    if (!xb_macho_release_discovered_application(&application) ||
+        application.owned_import_thunk_count != 0u ||
+        application.pointer_unary_import_thunk_count != 0u ||
+        application.ext80_import_thunk_count != 0u ||
+        application.root_image.allocation != NULL ||
+        application.dylibs.image_count != 0u)
+        return 0;
+
+    for (i = 0u; i < 4u; ++i) {
+        if (VirtualQuery(saved_entries[i], &memory_info,
+                         sizeof(memory_info)) == 0u ||
+            memory_info.State != MEM_FREE)
+            return 0;
+    }
+    return 1;
+}
+
 static int test_duplicate_import_bridge_registry_rejected(void) {
     static const xb_macho_import_bridge_entry entries[] = {
         {
@@ -962,6 +1113,9 @@ int main(int argc, char **argv) {
     if (!test_application_owned_pointer_unary_thunks(
             root_path, provider_path, core_path, argv[1]))
         return 9;
+    if (!test_application_owned_heterogeneous_thunks(
+            root_path, provider_path, core_path, argv[1]))
+        return 12;
 
     puts("XB9_81_ROOT_IMPORT_BRIDGE_OK");
     puts("XB9_84_APPLICATION_OWNED_EXT80_THUNKS_OK");
@@ -971,6 +1125,9 @@ int main(int argc, char **argv) {
     puts("XB9_86_THUNK_RELEASE_FOLLOWS_ALL_IMAGE_UNMAP_OK");
     puts("XB9_88_POINTER_UNARY_THUNK_OWNED_BY_APPLICATION_OK");
     puts("XB9_88_POINTER_UNARY_THUNK_RELEASE_FOLLOWS_ALL_IMAGE_UNMAP_OK");
+    puts("XB9_91_HETEROGENEOUS_CALLBACK_BINDINGS_OK");
+    puts("XB9_91_MIXED_SIGNATURE_THUNK_OWNERSHIP_OK");
+    puts("XB9_91_MIXED_THUNK_RELEASE_AFTER_ALL_IMAGE_UNMAP_OK");
     puts("XB9_71_ROOT_CLASSIC_IMPORT_BIND_OK");
     return 0;
 }
