@@ -4,6 +4,11 @@
 #include <stdio.h>
 #include <windows.h>
 
+/* The shared assembly object also contains the legacy fixed-target thunk. */
+double XB9_WIN64_ABI xb9_windows_double_callback(double value) {
+    return value;
+}
+
 typedef uintptr_t (XB9_SYSV_ABI *xb9_sysv_mixed_aggregate_entry)(
     xb9_sysv_mixed_aggregate_argument value);
 
