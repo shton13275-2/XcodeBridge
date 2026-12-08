@@ -4,6 +4,7 @@
 #include "macho_loader_core.h"
 #include "macho_runtime_dependency_mapping.h"
 #include "macho_runtime_root_binding.h"
+#include "long_double_thunk_manager.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -19,7 +20,8 @@ typedef enum xb_macho_runtime_application_status {
     XB_MACHO_RUNTIME_APPLICATION_ROOT_MAPPER_REJECTED,
     XB_MACHO_RUNTIME_APPLICATION_ROOT_BIND_FAILED,
     XB_MACHO_RUNTIME_APPLICATION_DEPENDENCY_MAPPING_FAILED,
-    XB_MACHO_RUNTIME_APPLICATION_CLEANUP_PENDING
+    XB_MACHO_RUNTIME_APPLICATION_CLEANUP_PENDING,
+    XB_MACHO_RUNTIME_APPLICATION_THUNK_CREATION_FAILED
 } xb_macho_runtime_application_status;
 
 /*
@@ -27,11 +29,24 @@ typedef enum xb_macho_runtime_application_status {
  * dylib. The root is mapped by the bounded MH_EXECUTE loader; non-root images
  * are mapped/bound through the existing dependency transaction.
  */
+/* One explicit Win64 implementation for an imported SysV ext80 unary symbol. */
+typedef struct xb_macho_runtime_ext80_callback_binding {
+    const char *symbol_name;
+    xb9_long_double_win64_callback callback;
+} xb_macho_runtime_ext80_callback_binding;
+
+/*
+ * Owns the root and dependency mappings plus every generated import thunk.
+ * This object is move-only by convention: do not copy a live result.
+ */
 typedef struct xb_macho_runtime_application_result {
     xb_macho_loaded_image root_image;
     xb_macho_runtime_dependency_mapping_result dylibs;
     uint8_t *root_file_bytes;
     size_t root_file_size;
+    xb9_long_double_sysv_ext80_thunk
+        ext80_import_thunks[XB_MACHO_IMPORT_BRIDGE_MAX_ENTRIES];
+    size_t ext80_import_thunk_count;
 } xb_macho_runtime_application_result;
 
 typedef struct xb_macho_runtime_application_diagnostic {
@@ -41,6 +56,7 @@ typedef struct xb_macho_runtime_application_diagnostic {
     xb_macho_status root_loader_status;
     xb_macho_root_bind_status root_bind_status;
     xb_macho_runtime_dependency_mapping_status dependency_mapping_status;
+    xb9_long_double_thunk_status thunk_status;
 } xb_macho_runtime_application_diagnostic;
 
 /*
@@ -77,6 +93,22 @@ xb_macho_runtime_application_status
 xb_macho_map_discovered_application_with_import_bridges(
     const xb_macho_runtime_discovery_result *discovery,
     const xb_macho_import_bridge_registry *bridge_registry,
+    xb_macho_runtime_application_result *out_result,
+    xb_macho_runtime_application_diagnostic *diagnostic);
+
+/*
+ * Create and own one SysV ext80 -> Win64 binary64 thunk for each supplied
+ * symbol binding, then use those addresses for both root classic and chained
+ * import binding. On success and cleanup-pending, ownership transfers to
+ * out_result. The callback list is explicit because Mach-O imports do not
+ * encode function prototypes. The result must later be released with
+ * xb_macho_release_discovered_application.
+ */
+xb_macho_runtime_application_status
+xb_macho_map_discovered_application_with_ext80_callbacks(
+    const xb_macho_runtime_discovery_result *discovery,
+    const xb_macho_runtime_ext80_callback_binding *bindings,
+    size_t binding_count,
     xb_macho_runtime_application_result *out_result,
     xb_macho_runtime_application_diagnostic *diagnostic);
 
