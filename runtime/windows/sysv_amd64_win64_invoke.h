@@ -9,10 +9,17 @@ extern "C" {
 
 typedef void (*xb9_sysv_amd64_win64_target)(void);
 
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable: 4324)
+#endif
 typedef struct xb9_sysv_amd64_win64_return_snapshot {
     uintptr_t integer_rax;
     _Alignas(16) unsigned char sse_xmm0[16u];
 } xb9_sysv_amd64_win64_return_snapshot;
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 
 typedef enum xb9_sysv_amd64_win64_invoke_status {
     XB9_SYSV_AMD64_WIN64_INVOKE_OK = 0,

@@ -48,6 +48,10 @@ typedef enum xb9_sysv_amd64_win64_argument_transport {
  * The object must remain at the same address from construction through the
  * eventual call because indirect argument registers/slots point into its
  * indirect_storage member. */
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable: 4324)
+#endif
 typedef struct xb9_sysv_amd64_win64_call_frame {
     uintptr_t integer_registers[XB9_SYSV_AMD64_WIN64_POSITIONAL_REGISTERS];
     _Alignas(16) unsigned char sse_registers
@@ -62,6 +66,9 @@ typedef struct xb9_sysv_amd64_win64_call_frame {
     _Alignas(XB9_SYSV_AMD64_WIN64_INDIRECT_ALIGNMENT) unsigned char
         indirect_storage[XB9_SYSV_AMD64_WIN64_MAX_INDIRECT_BYTES];
 } xb9_sysv_amd64_win64_call_frame;
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 
 typedef enum xb9_sysv_amd64_win64_call_frame_status {
     XB9_SYSV_AMD64_WIN64_CALL_FRAME_OK = 0,

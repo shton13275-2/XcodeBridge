@@ -1,0 +1,74 @@
+name: XB9-105 Windows per-symbol SysV thunk TLS and reentrancy
+
+on:
+  pull_request:
+    paths:
+      - "runtime/windows/long_double_callback_bridge.h"
+      - "runtime/windows/long_double_callback_bridge.c"
+      - "runtime/windows/long_double_convert.h"
+      - "runtime/windows/long_double_convert.c"
+      - "runtime/windows/long_double_thunk_manager.h"
+      - "runtime/windows/long_double_thunk_manager.c"
+      - "runtime/windows/long_double_sysv_call_thunk.S"
+      - "runtime/windows/sysv_amd64_entry_thunk_manager.c"
+      - "runtime/windows/macho_import_bridge.h"
+      - "runtime/windows/macho_import_bridge.c"
+      - "runtime/windows/sysv_amd64_aggregate_classifier.h"
+      - "runtime/windows/sysv_amd64_aggregate_classifier.c"
+      - "runtime/windows/sysv_amd64_argument_planner.h"
+      - "runtime/windows/sysv_amd64_argument_planner.c"
+      - "runtime/windows/sysv_amd64_stack_area.h"
+      - "runtime/windows/sysv_amd64_stack_area.c"
+      - "runtime/windows/sysv_amd64_signature_planner.h"
+      - "runtime/windows/sysv_amd64_signature_planner.c"
+      - "runtime/windows/sysv_amd64_win64_call_frame.h"
+      - "runtime/windows/sysv_amd64_win64_call_frame.c"
+      - "runtime/windows/sysv_amd64_invoke.h"
+      - "runtime/windows/sysv_amd64_win64_invoke.c"
+      - "runtime/windows/sysv_amd64_win64_invoke.S"
+      - "runtime/windows/sysv_amd64_entry_capture.h"
+      - "runtime/windows/sysv_amd64_entry_capture.c"
+      - "runtime/windows/sysv_amd64_entry_capture.S"
+      - "tests/xb9/sysv_amd64_thunk_tls_probe.c"
+      - "docs/architecture/xb9-105-thunk-tls-reentrancy.md"
+      - ".github/workflows/xb9-windows-sysv-thunk-tls.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  per-symbol-thunk-tls:
+    name: Exercise generic SysV per-symbol thunk with TLS invocation contexts
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile planners, thunk manager, and both assembly gateways
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/sysv-thunk-tls"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $clang = (Get-Command clang.exe -ErrorAction Stop).Source
+          & $clang --version
+          & $clang -target x86_64-pc-windows-msvc -std=c11 -O2 -Wall -Wextra -Werror -Iruntime/windows runtime/windows/sysv_amd64_aggregate_classifier.c runtime/windows/sysv_amd64_argument_planner.c runtime/windows/sysv_amd64_stack_area.c runtime/windows/sysv_amd64_signature_planner.c runtime/windows/sysv_amd64_win64_call_frame.c runtime/windows/sysv_amd64_win64_invoke.c runtime/windows/sysv_amd64_entry_capture.c runtime/windows/sysv_amd64_entry_thunk_manager.c runtime/windows/sysv_amd64_win64_invoke.S runtime/windows/sysv_amd64_entry_capture.S tests/xb9/sysv_amd64_thunk_tls_probe.c -o (Join-Path $out "sysv_amd64_thunk_tls_probe.exe")
+          if ($LASTEXITCODE -ne 0) { throw "Per-symbol TLS thunk compilation failed: $LASTEXITCODE" }
+      - name: Execute W^X, concurrent, and recursive thunk tests
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/sysv-thunk-tls"
+          $exe = Join-Path $out "sysv_amd64_thunk_tls_probe.exe"
+          $output = & $exe
+          $exitCode = $LASTEXITCODE
+          $output | Tee-Object -FilePath (Join-Path $out "execution.txt")
+          if ($exitCode -ne 0) { throw "Per-symbol TLS thunk tests failed: $exitCode" }
+          if (-not ($output -match "XB9_105_IMMUTABLE_PER_SYMBOL_BINDING_AND_WX_STUB_OK")) { throw "XB9-105 binding marker missing" }
+          if (-not ($output -match "XB9_105_TLS_CONTEXTS_ISOLATE_CONCURRENT_THREADS_OK")) { throw "XB9-105 TLS isolation marker missing" }
+          if (-not ($output -match "XB9_105_RECURSIVE_CALLBACK_USES_NESTED_TLS_CONTEXTS_OK")) { throw "XB9-105 recursion marker missing" }
+          if (-not ($output -match "XB9_105_GENERIC_ENTRY_MANAGER_LIFECYCLE_OK")) { throw "XB9-105 lifecycle marker missing" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb9-105-sysv-thunk-tls
+          path: build/xb9/sysv-thunk-tls
+          if-no-files-found: warn
+          retention-days: 14

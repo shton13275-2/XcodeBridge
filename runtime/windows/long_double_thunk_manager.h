@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "sysv_amd64_entry_capture.h"
+
 /* Exact 16-byte aggregate used by XB9-95. The field order is part of the ABI:
  * SysV classifies the first eightbyte as SSE and the second as INTEGER. */
 typedef struct xb9_sysv_mixed_aggregate_argument {
@@ -91,6 +93,7 @@ typedef xb9_long_double_sysv_ext80_thunk
     xb9_sysv_mixed_aggregate_return_thunk;
 typedef xb9_long_double_sysv_ext80_thunk
     xb9_sysv_mixed_aggregate_roundtrip_thunk;
+typedef xb9_long_double_sysv_ext80_thunk xb9_sysv_amd64_entry_thunk;
 
 /* Create a SysV ext80 long double(long double) guest entry point that calls
  * exactly the supplied Win64 double(double) callback. The generated stub is
@@ -194,6 +197,19 @@ xb9_sysv_mixed_aggregate_roundtrip_thunk_create(
 xb9_long_double_thunk_status
 xb9_sysv_mixed_aggregate_roundtrip_thunk_destroy(
     xb9_sysv_mixed_aggregate_roundtrip_thunk *thunk);
+
+/* Create one generic, signature-described SysV -> Win64 entry thunk.
+ * The generated stub embeds a pointer to immutable entry_binding metadata
+ * and enters a TLS-backed gateway. The binding and all metadata it references
+ * must outlive the thunk and every mapped image that contains its address.
+ * The TLS gateway supports concurrent calls from different threads and
+ * recursive calls up to XB9_SYSV_AMD64_ENTRY_TLS_NESTING_LIMIT per thread. */
+xb9_long_double_thunk_status xb9_sysv_amd64_entry_thunk_create(
+    const xb9_sysv_amd64_entry_binding *binding,
+    xb9_sysv_amd64_entry_thunk *out_thunk);
+
+xb9_long_double_thunk_status xb9_sysv_amd64_entry_thunk_destroy(
+    xb9_sysv_amd64_entry_thunk *thunk);
 
 /* Release the generated code page. An all-zero descriptor is accepted and
  * remains all-zero, making cleanup paths safely repeatable. */
