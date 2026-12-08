@@ -53,6 +53,7 @@ on:
       - "runtime/windows/sysv_amd64_entry_capture.S"
       - "runtime/windows/sysv_amd64_entry_thunk_manager.c"
       - "docs/architecture/xb9-106-generic-sysv-import-thunk-ownership.md"
+      - "docs/architecture/xb9-107-generic-sysv-heterogeneous-import-tests.md"
       - "tests/xb9/windows_macho_runtime_application_probe.c"
       - "docs/architecture/xb9-70-root-executable-dependency-transaction.md"
       - "docs/architecture/xb9-71-root-classic-import-binding.md"
@@ -404,6 +405,12 @@ jobs:
           $exitCode = $LASTEXITCODE
           $output | Tee-Object -FilePath (Join-Path $out "root-application-owned-dependency-thunk-observation.txt")
           if ($exitCode -ne 0) { throw "Root application runtime fixtures failed: $exitCode" }
+
+          if (-not ($output -match "XB9_107_GENERIC_MIXED_INTEGER_SSE_IMPORT_THUNK_OK")) { throw "XB9-107 mixed integer/SSE generic thunk marker missing" }
+          if (-not ($output -match "XB9_107_GENERIC_MIXED_INTEGER_SSE_REGISTERS_TRANSLATED_OK")) { throw "XB9-107 mixed integer/SSE register translation marker missing" }
+          if (-not ($output -match "XB9_107_GENERIC_MIXED_AGGREGATE_IMPORT_THUNK_OK")) { throw "XB9-107 mixed aggregate generic thunk marker missing" }
+          if (-not ($output -match "XB9_107_GENERIC_MIXED_AGGREGATE_PASSED_BY_REFERENCE_OK")) { throw "XB9-107 mixed aggregate by-reference marker missing" }
+          if (-not ($output -match "XB9_107_GENERIC_HETEROGENEOUS_THUNKS_RELEASE_AFTER_UNMAP_OK")) { throw "XB9-107 heterogeneous thunk release marker missing" }
           if (-not ($output -match "XB9_86_APPLICATION_OWNED_THUNK_USED_BY_DEPENDENCY_IMPORT_OK")) { throw "XB9-86 dependency thunk selection marker missing" }
           if (-not ($output -match "XB9_86_THUNK_RELEASE_FOLLOWS_ALL_IMAGE_UNMAP_OK")) { throw "XB9-86 full image-unmap thunk lifetime marker missing" }
           if (-not ($output -match "XB9_88_POINTER_UNARY_THUNK_OWNED_BY_APPLICATION_OK")) { throw "XB9-88 owned pointer-unary thunk marker missing" }
