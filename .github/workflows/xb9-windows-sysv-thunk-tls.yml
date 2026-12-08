@@ -10,6 +10,7 @@ on:
       - "runtime/windows/long_double_thunk_manager.h"
       - "runtime/windows/long_double_thunk_manager.c"
       - "runtime/windows/long_double_sysv_call_thunk.S"
+      - "runtime/windows/sysv_amd64_entry_thunk_manager.c"
       - "runtime/windows/macho_import_bridge.h"
       - "runtime/windows/macho_import_bridge.c"
       - "runtime/windows/sysv_amd64_aggregate_classifier.h"
@@ -49,7 +50,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           $clang = (Get-Command clang.exe -ErrorAction Stop).Source
           & $clang --version
-          & $clang -target x86_64-pc-windows-msvc -std=c11 -O2 -Wall -Wextra -Werror -Iruntime/windows runtime/windows/long_double_convert.c runtime/windows/long_double_callback_bridge.c runtime/windows/long_double_thunk_manager.c runtime/windows/sysv_amd64_aggregate_classifier.c runtime/windows/sysv_amd64_argument_planner.c runtime/windows/sysv_amd64_stack_area.c runtime/windows/sysv_amd64_signature_planner.c runtime/windows/sysv_amd64_win64_call_frame.c runtime/windows/sysv_amd64_win64_invoke.c runtime/windows/sysv_amd64_entry_capture.c runtime/windows/long_double_sysv_call_thunk.S runtime/windows/sysv_amd64_win64_invoke.S runtime/windows/sysv_amd64_entry_capture.S tests/xb9/sysv_amd64_thunk_tls_probe.c -o (Join-Path $out "sysv_amd64_thunk_tls_probe.exe")
+          & $clang -target x86_64-pc-windows-msvc -std=c11 -O2 -Wall -Wextra -Werror -Iruntime/windows runtime/windows/sysv_amd64_aggregate_classifier.c runtime/windows/sysv_amd64_argument_planner.c runtime/windows/sysv_amd64_stack_area.c runtime/windows/sysv_amd64_signature_planner.c runtime/windows/sysv_amd64_win64_call_frame.c runtime/windows/sysv_amd64_win64_invoke.c runtime/windows/sysv_amd64_entry_capture.c runtime/windows/sysv_amd64_entry_thunk_manager.c runtime/windows/sysv_amd64_win64_invoke.S runtime/windows/sysv_amd64_entry_capture.S tests/xb9/sysv_amd64_thunk_tls_probe.c -o (Join-Path $out "sysv_amd64_thunk_tls_probe.exe")
           if ($LASTEXITCODE -ne 0) { throw "Per-symbol TLS thunk compilation failed: $LASTEXITCODE" }
       - name: Execute W^X, concurrent, and recursive thunk tests
         shell: pwsh
