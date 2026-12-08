@@ -72,21 +72,29 @@ static int xb9_entry_is_supported_return(
     if (classification == NULL)
         return signature->result.has_value == 0u &&
                signature->result.has_hidden_result_pointer == 0u;
-    if (!xb9_entry_classification_is_valid(classification) ||
-        signature->result.has_value == 0u ||
-        signature->result.is_memory != 0u)
+    if (!xb9_entry_classification_is_valid(classification))
         return 0;
     if (classification->type_size <= 8u) {
+        /* Preserve the XB9-104 scalar API contract: scalar result metadata is
+         * fully described by the supplied classification, even when an
+         * older caller built its signature plan for arguments only. If a
+         * result plan is present, reject a contradictory one. */
         if (classification->is_memory != 0u ||
-            classification->eightbyte_count != 1u ||
-            signature->result.eightbyte_count != 1u ||
-            signature->result.has_hidden_result_pointer != 0u)
+            classification->eightbyte_count != 1u)
+            return 0;
+        if (signature->result.has_value != 0u &&
+            (signature->result.is_memory != 0u ||
+             signature->result.eightbyte_count != 1u ||
+             signature->result.has_hidden_result_pointer != 0u))
             return 0;
         return classification->eightbytes[0] ==
                    XB9_SYSV_AMD64_CLASS_INTEGER ||
                classification->eightbytes[0] ==
                    XB9_SYSV_AMD64_CLASS_SSE;
     }
+    if (signature->result.has_value == 0u ||
+        signature->result.is_memory != 0u)
+        return 0;
 
     /* First generic aggregate-return case: a 16-byte SysV SSE+INTEGER value.
      * Win64 returns this aggregate indirectly in RCX; SysV returns it in
