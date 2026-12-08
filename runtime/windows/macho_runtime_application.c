@@ -175,8 +175,10 @@ static void xb_application_release_root_file(
     result->root_file_size = 0u;
 }
 
-xb_macho_runtime_application_status xb_macho_map_discovered_application(
+xb_macho_runtime_application_status
+xb_macho_map_discovered_application_with_import_bridges(
     const xb_macho_runtime_discovery_result *discovery,
+    const xb_macho_import_bridge_registry *bridge_registry,
     xb_macho_runtime_application_result *out_result,
     xb_macho_runtime_application_diagnostic *diagnostic) {
     xb_macho_runtime_application_result staged;
@@ -197,6 +199,9 @@ xb_macho_runtime_application_status xb_macho_map_discovered_application(
         out_result->dylibs.image_count != 0u ||
         out_result->root_file_bytes != NULL ||
         out_result->root_file_size != 0u)
+        return XB_MACHO_RUNTIME_APPLICATION_INVALID_ARGUMENT;
+    if (xb_macho_validate_import_bridge_registry(bridge_registry) !=
+        XB_MACHO_IMPORT_BRIDGE_OK)
         return XB_MACHO_RUNTIME_APPLICATION_INVALID_ARGUMENT;
     validation_status = xb_application_validate_discovery(discovery);
     if (validation_status != XB_MACHO_RUNTIME_APPLICATION_OK) {
@@ -306,13 +311,13 @@ xb_macho_runtime_application_status xb_macho_map_discovered_application(
         return XB_MACHO_RUNTIME_APPLICATION_DEPENDENCY_MAPPING_FAILED;
     }
 
-    root_bind_status = xb_macho_bind_root_classic_imports(
-        discovery, &staged.root_image, &staged.dylibs);
+    root_bind_status = xb_macho_bind_root_classic_imports_with_bridges(
+        discovery, &staged.root_image, &staged.dylibs, bridge_registry);
     if (root_bind_status == XB_MACHO_ROOT_BIND_OK) {
-        root_bind_status = xb_macho_bind_root_chained_imports(
+        root_bind_status = xb_macho_bind_root_chained_imports_with_bridges(
             discovery, &staged.root_image,
             staged.root_file_bytes, staged.root_file_size,
-            &staged.dylibs);
+            &staged.dylibs, bridge_registry);
     }
     if (root_bind_status != XB_MACHO_ROOT_BIND_OK) {
         int dependencies_released =
@@ -340,6 +345,14 @@ xb_macho_runtime_application_status xb_macho_map_discovered_application(
     if (diagnostic != NULL)
         diagnostic->root_bind_status = XB_MACHO_ROOT_BIND_OK;
     return XB_MACHO_RUNTIME_APPLICATION_OK;
+}
+
+xb_macho_runtime_application_status xb_macho_map_discovered_application(
+    const xb_macho_runtime_discovery_result *discovery,
+    xb_macho_runtime_application_result *out_result,
+    xb_macho_runtime_application_diagnostic *diagnostic) {
+    return xb_macho_map_discovered_application_with_import_bridges(
+        discovery, NULL, out_result, diagnostic);
 }
 
 int xb_macho_release_discovered_application(

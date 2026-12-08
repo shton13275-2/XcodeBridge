@@ -412,6 +412,85 @@ static int test_root_chained_bind_missing_export(
            write_provider(provider_path);
 }
 
+#define XB9_TEST_IMPORT_BRIDGE_ADDRESS UINT64_C(0x12345000)
+
+static int test_application_import_bridge_override(
+    const char *root_path, const char *provider_path) {
+    static const xb_macho_import_bridge_entry entries[] = {
+        {
+            "_root_symbol",
+            XB_MACHO_IMPORT_BRIDGE_SIGNATURE_DOUBLE_DOUBLE,
+            XB_MACHO_IMPORT_BRIDGE_ABI_SYSV_AMD64,
+            XB_MACHO_IMPORT_BRIDGE_ABI_WINDOWS_X64,
+            XB9_TEST_IMPORT_BRIDGE_ADDRESS
+        }
+    };
+    const xb_macho_import_bridge_registry registry = { entries, 1u };
+    xb_macho_runtime_application_result application;
+    xb_macho_runtime_application_diagnostic diagnostic;
+    xb_macho_runtime_application_status status;
+    void *classic_slot, *chained_slot;
+    uint64_t classic_value = 0u, chained_value = 0u;
+
+    memset(&application, 0, sizeof(application));
+    if (!write_root(root_path, PROVIDER_NAME, UINT64_C(0x400)) ||
+        !write_provider(provider_path))
+        return 0;
+
+    status = xb_macho_map_discovered_application_with_import_bridges(
+        &g_discovery, &registry, &application, &diagnostic);
+    if (status != XB_MACHO_RUNTIME_APPLICATION_OK ||
+        diagnostic.status != XB_MACHO_RUNTIME_APPLICATION_OK)
+        return 0;
+
+    classic_slot = xb_macho_vm_address_to_host(
+        &application.root_image, ROOT_VM + UINT64_C(0x1020));
+    chained_slot = xb_macho_vm_address_to_host(
+        &application.root_image, ROOT_VM + UINT64_C(0x1088));
+    if (classic_slot == NULL || chained_slot == NULL) return 0;
+    memcpy(&classic_value, classic_slot, sizeof(classic_value));
+    memcpy(&chained_value, chained_slot, sizeof(chained_value));
+
+    /* Classic bind selects the bridge address. The chained import selects
+     * the same bridge first, then applies its independent pointer addend. */
+    if (classic_value != XB9_TEST_IMPORT_BRIDGE_ADDRESS ||
+        chained_value != XB9_TEST_IMPORT_BRIDGE_ADDRESS + UINT64_C(3))
+        return 0;
+
+    return xb_macho_release_discovered_application(&application);
+}
+
+static int test_duplicate_import_bridge_registry_rejected(void) {
+    static const xb_macho_import_bridge_entry entries[] = {
+        {
+            "_root_symbol",
+            XB_MACHO_IMPORT_BRIDGE_SIGNATURE_DOUBLE_DOUBLE,
+            XB_MACHO_IMPORT_BRIDGE_ABI_SYSV_AMD64,
+            XB_MACHO_IMPORT_BRIDGE_ABI_WINDOWS_X64,
+            UINT64_C(0x12345000)
+        },
+        {
+            "_root_symbol",
+            XB_MACHO_IMPORT_BRIDGE_SIGNATURE_DOUBLE_DOUBLE,
+            XB_MACHO_IMPORT_BRIDGE_ABI_SYSV_AMD64,
+            XB_MACHO_IMPORT_BRIDGE_ABI_WINDOWS_X64,
+            UINT64_C(0x12346000)
+        }
+    };
+    const xb_macho_import_bridge_registry registry = { entries, 2u };
+    xb_macho_runtime_application_result untouched, before;
+    xb_macho_runtime_application_diagnostic diagnostic;
+    xb_macho_runtime_application_status status;
+
+    memset(&untouched, 0, sizeof(untouched));
+    before = untouched;
+    status = xb_macho_map_discovered_application_with_import_bridges(
+        &g_discovery, &registry, &untouched, &diagnostic);
+    return status == XB_MACHO_RUNTIME_APPLICATION_INVALID_ARGUMENT &&
+           diagnostic.status == status &&
+           memcmp(&untouched, &before, sizeof(untouched)) == 0;
+}
+
 static int test_application_mapping_and_entry(
     const char *root_path, const char *provider_path) {
     xb_macho_runtime_application_diagnostic diagnostic;
@@ -528,8 +607,13 @@ int main(int argc, char **argv) {
     if (!test_root_chained_bind_missing_export(
             root_path, provider_path))
         return 5;
+    if (!test_duplicate_import_bridge_registry_rejected()) return 6;
     if (!test_application_mapping_and_entry(root_path, provider_path)) return 3;
+    if (!test_application_import_bridge_override(
+            root_path, provider_path))
+        return 7;
 
+    puts("XB9_81_ROOT_IMPORT_BRIDGE_OK");
     puts("XB9_71_ROOT_CLASSIC_IMPORT_BIND_OK");
     return 0;
 }
