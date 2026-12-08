@@ -38,10 +38,17 @@ int main(void) {
             XB_MACHO_IMPORT_BRIDGE_ABI_SYSV_AMD64,
             XB_MACHO_IMPORT_BRIDGE_ABI_WINDOWS_X64,
             UINT64_C(0x12348000)
+        },
+        {
+            "_descriptor_driven_function",
+            XB_MACHO_IMPORT_BRIDGE_SIGNATURE_DESCRIPTOR_DRIVEN_SYSV_TO_WIN64,
+            XB_MACHO_IMPORT_BRIDGE_ABI_SYSV_AMD64,
+            XB_MACHO_IMPORT_BRIDGE_ABI_WINDOWS_X64,
+            UINT64_C(0x12349000)
         }
     };
     const xb_macho_import_bridge_registry valid_registry = {
-        valid_entries, 4u
+        valid_entries, 5u
     };
     const xb_macho_import_bridge_entry duplicate_entries[] = {
         {
@@ -140,6 +147,18 @@ int main(void) {
         signature != XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_DOUBLE_POINTER)
         return 12;
 
+    selected = 0u;
+    signature = XB_MACHO_IMPORT_BRIDGE_SIGNATURE_INVALID;
+    if (!expect_status(
+            xb_macho_select_import_bridge(
+                &valid_registry, "_descriptor_driven_function",
+                UINT64_C(0x40001000), &selected, &signature),
+            XB_MACHO_IMPORT_BRIDGE_OK) ||
+        selected != UINT64_C(0x12349000) ||
+        signature !=
+            XB_MACHO_IMPORT_BRIDGE_SIGNATURE_DESCRIPTOR_DRIVEN_SYSV_TO_WIN64)
+        return 13;
+
     /* Exact, case-sensitive matching: an unlisted symbol stays direct. */
     selected = 0u;
     signature = XB_MACHO_IMPORT_BRIDGE_SIGNATURE_DOUBLE_DOUBLE;
@@ -195,5 +214,6 @@ int main(void) {
         return 10;
 
     puts("XB9_81_IMPORT_BRIDGE_REGISTRY_OK");
+    puts("XB9_106_DESCRIPTOR_DRIVEN_IMPORT_SIGNATURE_OK");
     return 0;
 }

@@ -42,7 +42,9 @@ typedef enum xb_macho_import_bridge_signature {
     XB_MACHO_IMPORT_BRIDGE_SIGNATURE_MIXED_AGGREGATE_RETURN = 9,
     /* {double, uintptr_t} -> same aggregate: SysV XMM0+RDI to Win64 RDX
      * indirect input plus RCX hidden return buffer, back to XMM0+RAX. */
-    XB_MACHO_IMPORT_BRIDGE_SIGNATURE_MIXED_AGGREGATE_ROUNDTRIP = 10
+    XB_MACHO_IMPORT_BRIDGE_SIGNATURE_MIXED_AGGREGATE_ROUNDTRIP = 10,
+    /* Fixed signature supplied by an immutable XB9 SysV ABI descriptor. */
+    XB_MACHO_IMPORT_BRIDGE_SIGNATURE_DESCRIPTOR_DRIVEN_SYSV_TO_WIN64 = 11
 } xb_macho_import_bridge_signature;
 
 typedef enum xb_macho_import_bridge_status {
