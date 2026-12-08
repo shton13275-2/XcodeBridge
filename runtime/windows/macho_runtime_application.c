@@ -734,6 +734,10 @@ xb_macho_map_discovered_application_with_callbacks(
             if (bindings[i].callback.pointer_double_pointer == NULL)
                 return XB_MACHO_RUNTIME_APPLICATION_INVALID_ARGUMENT;
             break;
+        case XB_MACHO_IMPORT_BRIDGE_SIGNATURE_MIXED_AGGREGATE:
+            if (bindings[i].callback.mixed_aggregate == NULL)
+                return XB_MACHO_RUNTIME_APPLICATION_INVALID_ARGUMENT;
+            break;
         default:
             return XB_MACHO_RUNTIME_APPLICATION_INVALID_ARGUMENT;
         }
@@ -776,6 +780,10 @@ xb_macho_map_discovered_application_with_callbacks(
         case XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_DOUBLE_POINTER:
             thunk_status = xb9_sysv_pointer_double_pointer_thunk_create(
                 bindings[i].callback.pointer_double_pointer, &thunks[i].thunk);
+            break;
+        case XB_MACHO_IMPORT_BRIDGE_SIGNATURE_MIXED_AGGREGATE:
+            thunk_status = xb9_sysv_mixed_aggregate_thunk_create(
+                bindings[i].callback.mixed_aggregate, &thunks[i].thunk);
             break;
         default:
             thunk_status = XB9_LONG_DOUBLE_THUNK_INVALID_ARGUMENT;
