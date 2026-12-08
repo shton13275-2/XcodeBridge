@@ -13,14 +13,17 @@
 #define XB9_THUNK_SYSV_ABI
 #endif
 
-typedef void (XB9_THUNK_SYSV_ABI *xb9_sysv_ext80_entry_point)(void);
+typedef void (XB9_THUNK_SYSV_ABI *xb9_sysv_gateway_entry)(void);
 
 extern void XB9_THUNK_SYSV_ABI xb9_sysv_ext80_unary_double_gateway(void);
+extern void XB9_THUNK_SYSV_ABI xb9_sysv_pointer_unary_gateway(void);
 
 _Static_assert(sizeof(xb9_long_double_win64_callback) == sizeof(uint64_t),
                "Win64 callback pointers must be 64-bit");
-_Static_assert(sizeof(xb9_sysv_ext80_entry_point) == sizeof(uint64_t),
-               "SysV entry pointers must be 64-bit");
+_Static_assert(sizeof(xb9_sysv_pointer_unary_win64_callback) == sizeof(uint64_t),
+               "Win64 pointer callback pointers must be 64-bit");
+_Static_assert(sizeof(xb9_sysv_gateway_entry) == sizeof(uint64_t),
+               "SysV gateway pointers must be 64-bit");
 
 /* mov r11, imm64; mov r10, imm64; jmp r10.
  * R10 and R11 are caller-saved in both x64 ABIs. The common gateway consumes
@@ -33,9 +36,9 @@ static void xb9_write_u64_le(uint8_t *destination, uint64_t value) {
         destination[i] = (uint8_t)(value >> (i * 8u));
 }
 
-xb9_long_double_thunk_status
-xb9_long_double_sysv_ext80_thunk_create(
-    xb9_long_double_win64_callback callback,
+static xb9_long_double_thunk_status xb9_create_dynamic_thunk(
+    uint64_t callback_bits,
+    xb9_sysv_gateway_entry gateway,
     xb9_long_double_sysv_ext80_thunk *out_thunk) {
     SYSTEM_INFO system_info;
     uint8_t code[XB9_THUNK_CODE_SIZE] = {
@@ -45,18 +48,14 @@ xb9_long_double_sysv_ext80_thunk_create(
         0, 0, 0, 0, 0, 0, 0, 0,
         0x41u, 0xFFu, 0xE2u /* jmp r10 */
     };
-    uint64_t callback_bits = 0u;
     uint64_t gateway_bits = 0u;
-    xb9_sysv_ext80_entry_point gateway = xb9_sysv_ext80_unary_double_gateway;
     void *allocation;
     DWORD previous_protection = 0u;
     size_t allocation_size;
 
-    if (out_thunk == NULL || callback == NULL)
+    if (out_thunk == NULL || gateway == NULL)
         return XB9_LONG_DOUBLE_THUNK_INVALID_ARGUMENT;
-
     memset(out_thunk, 0, sizeof(*out_thunk));
-    memcpy(&callback_bits, &callback, sizeof(callback_bits));
     memcpy(&gateway_bits, &gateway, sizeof(gateway_bits));
 
     GetSystemInfo(&system_info);
@@ -93,6 +92,30 @@ xb9_long_double_sysv_ext80_thunk_create(
 }
 
 xb9_long_double_thunk_status
+xb9_long_double_sysv_ext80_thunk_create(
+    xb9_long_double_win64_callback callback,
+    xb9_long_double_sysv_ext80_thunk *out_thunk) {
+    uint64_t callback_bits = 0u;
+    xb9_sysv_gateway_entry gateway = xb9_sysv_ext80_unary_double_gateway;
+    if (out_thunk == NULL || callback == NULL)
+        return XB9_LONG_DOUBLE_THUNK_INVALID_ARGUMENT;
+    memcpy(&callback_bits, &callback, sizeof(callback_bits));
+    return xb9_create_dynamic_thunk(callback_bits, gateway, out_thunk);
+}
+
+xb9_long_double_thunk_status
+xb9_sysv_pointer_unary_thunk_create(
+    xb9_sysv_pointer_unary_win64_callback callback,
+    xb9_sysv_pointer_unary_thunk *out_thunk) {
+    uint64_t callback_bits = 0u;
+    xb9_sysv_gateway_entry gateway = xb9_sysv_pointer_unary_gateway;
+    if (out_thunk == NULL || callback == NULL)
+        return XB9_LONG_DOUBLE_THUNK_INVALID_ARGUMENT;
+    memcpy(&callback_bits, &callback, sizeof(callback_bits));
+    return xb9_create_dynamic_thunk(callback_bits, gateway, out_thunk);
+}
+
+xb9_long_double_thunk_status
 xb9_long_double_sysv_ext80_thunk_destroy(
     xb9_long_double_sysv_ext80_thunk *thunk) {
     if (thunk == NULL) return XB9_LONG_DOUBLE_THUNK_INVALID_ARGUMENT;
@@ -107,6 +130,12 @@ xb9_long_double_sysv_ext80_thunk_destroy(
         return XB9_LONG_DOUBLE_THUNK_RELEASE_FAILED;
     memset(thunk, 0, sizeof(*thunk));
     return XB9_LONG_DOUBLE_THUNK_OK;
+}
+
+xb9_long_double_thunk_status
+xb9_sysv_pointer_unary_thunk_destroy(
+    xb9_sysv_pointer_unary_thunk *thunk) {
+    return xb9_long_double_sysv_ext80_thunk_destroy(thunk);
 }
 
 #else
@@ -125,6 +154,27 @@ xb9_long_double_sysv_ext80_thunk_create(
 xb9_long_double_thunk_status
 xb9_long_double_sysv_ext80_thunk_destroy(
     xb9_long_double_sysv_ext80_thunk *thunk) {
+    if (thunk == NULL) return XB9_LONG_DOUBLE_THUNK_INVALID_ARGUMENT;
+    if (thunk->entry_point == NULL && thunk->allocation_base == NULL &&
+        thunk->allocation_size == 0u)
+        return XB9_LONG_DOUBLE_THUNK_OK;
+    return XB9_LONG_DOUBLE_THUNK_UNSUPPORTED_PLATFORM;
+}
+
+xb9_long_double_thunk_status
+xb9_sysv_pointer_unary_thunk_create(
+    xb9_sysv_pointer_unary_win64_callback callback,
+    xb9_sysv_pointer_unary_thunk *out_thunk) {
+    (void)callback;
+    if (out_thunk != NULL) memset(out_thunk, 0, sizeof(*out_thunk));
+    return out_thunk == NULL
+        ? XB9_LONG_DOUBLE_THUNK_INVALID_ARGUMENT
+        : XB9_LONG_DOUBLE_THUNK_UNSUPPORTED_PLATFORM;
+}
+
+xb9_long_double_thunk_status
+xb9_sysv_pointer_unary_thunk_destroy(
+    xb9_sysv_pointer_unary_thunk *thunk) {
     if (thunk == NULL) return XB9_LONG_DOUBLE_THUNK_INVALID_ARGUMENT;
     if (thunk->entry_point == NULL && thunk->allocation_base == NULL &&
         thunk->allocation_size == 0u)

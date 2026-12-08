@@ -2,14 +2,19 @@
 #define XB9_LONG_DOUBLE_THUNK_MANAGER_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 /* The manager only stores and embeds the callback address in generated
  * machine code. On MSVC x64, __cdecl denotes the native Microsoft x64 ABI.
  * Clang/GCC builds retain the explicit ms_abi type used by the adapter. */
 #if defined(_MSC_VER) && !defined(__clang__)
 typedef double (__cdecl *xb9_long_double_win64_callback)(double value);
+typedef uintptr_t (__cdecl *xb9_sysv_pointer_unary_win64_callback)(
+    uintptr_t value);
 #else
 #include "long_double_callback_bridge.h"
+typedef uintptr_t (XB9_WIN64_ABI *xb9_sysv_pointer_unary_win64_callback)(
+    uintptr_t value);
 #endif
 
 #ifdef __cplusplus
@@ -35,6 +40,10 @@ typedef struct xb9_long_double_sysv_ext80_thunk {
     size_t allocation_size;
 } xb9_long_double_sysv_ext80_thunk;
 
+/* Same owned page descriptor, used for SysV uintptr_t(uintptr_t) guest
+ * entry points which dispatch to Win64 uintptr_t(uintptr_t) callbacks. */
+typedef xb9_long_double_sysv_ext80_thunk xb9_sysv_pointer_unary_thunk;
+
 /* Create a SysV ext80 long double(long double) guest entry point that calls
  * exactly the supplied Win64 double(double) callback. The generated stub is
  * writable only while initialized, then changed to PAGE_EXECUTE_READ before
@@ -43,6 +52,17 @@ xb9_long_double_thunk_status
 xb9_long_double_sysv_ext80_thunk_create(
     xb9_long_double_win64_callback callback,
     xb9_long_double_sysv_ext80_thunk *out_thunk);
+
+/* Create a SysV AMD64 uintptr_t(uintptr_t) guest thunk. The generated entry
+ * moves RDI to the Win64 RCX argument register through a shared gateway. */
+xb9_long_double_thunk_status
+xb9_sysv_pointer_unary_thunk_create(
+    xb9_sysv_pointer_unary_win64_callback callback,
+    xb9_sysv_pointer_unary_thunk *out_thunk);
+
+xb9_long_double_thunk_status
+xb9_sysv_pointer_unary_thunk_destroy(
+    xb9_sysv_pointer_unary_thunk *thunk);
 
 /* Release the generated code page. An all-zero descriptor is accepted and
  * remains all-zero, making cleanup paths safely repeatable. */
