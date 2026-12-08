@@ -412,16 +412,17 @@ static int test_root_chained_bind_missing_export(
            write_provider(provider_path);
 }
 
+#define XB9_TEST_IMPORT_BRIDGE_ADDRESS UINT64_C(0x12345000)
+
 static int test_application_import_bridge_override(
     const char *root_path, const char *provider_path) {
-    static const uint64_t bridge_address = UINT64_C(0x12345000);
     static const xb_macho_import_bridge_entry entries[] = {
         {
             "_root_symbol",
             XB_MACHO_IMPORT_BRIDGE_SIGNATURE_DOUBLE_DOUBLE,
             XB_MACHO_IMPORT_BRIDGE_ABI_SYSV_AMD64,
             XB_MACHO_IMPORT_BRIDGE_ABI_WINDOWS_X64,
-            bridge_address
+            XB9_TEST_IMPORT_BRIDGE_ADDRESS
         }
     };
     const xb_macho_import_bridge_registry registry = { entries, 1u };
@@ -452,8 +453,8 @@ static int test_application_import_bridge_override(
 
     /* Classic bind selects the bridge address. The chained import selects
      * the same bridge first, then applies its independent pointer addend. */
-    if (classic_value != bridge_address ||
-        chained_value != bridge_address + UINT64_C(3))
+    if (classic_value != XB9_TEST_IMPORT_BRIDGE_ADDRESS ||
+        chained_value != XB9_TEST_IMPORT_BRIDGE_ADDRESS + UINT64_C(3))
         return 0;
 
     return xb_macho_release_discovered_application(&application);
