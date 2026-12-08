@@ -167,6 +167,7 @@ static int test_invalid_inputs_are_transactional(void) {
     CHECK(memcmp(&plan, &before_plan, sizeof(plan)) == 0);
 
     malformed = mixed;
+    malformed.eightbytes[0] = XB9_SYSV_AMD64_CLASS_INTEGER;
     malformed.eightbytes[1] = XB9_SYSV_AMD64_CLASS_SSEUP;
     CHECK(xb9_sysv_amd64_plan_argument(&malformed, &state, &plan) ==
           XB9_SYSV_AMD64_ARGUMENT_PLANNER_INVALID_CLASSIFICATION);
