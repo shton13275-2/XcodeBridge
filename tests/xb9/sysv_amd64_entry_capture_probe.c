@@ -38,6 +38,9 @@ extern uintptr_t xb9_test_call_sysv_capture_nine(
     void *entry, xb9_sysv_amd64_entry_context *context,
     const uintptr_t arguments[9]);
 
+extern double xb9_test_call_sysv_capture_double(
+    void *entry, xb9_sysv_amd64_entry_context *context, double value);
+
 static XB9_NOINLINE uintptr_t xb9_host_mixed_callback(
     uintptr_t first, double second,
     const xb9_test_mixed_value *third, uintptr_t fourth) {
@@ -51,6 +54,10 @@ static XB9_NOINLINE uintptr_t xb9_host_nine_callback(
     uintptr_t a7, uintptr_t a8, uintptr_t a9) {
     return a1 + 2u * a2 + 3u * a3 + 4u * a4 + 5u * a5 +
         6u * a6 + 7u * a7 + 8u * a8 + 9u * a9;
+}
+
+static XB9_NOINLINE double xb9_host_double_callback(double value) {
+    return value * 1.5 + 0.75;
 }
 
 static int prepare_signature(
@@ -173,6 +180,40 @@ static int test_live_stack_argument_capture(void) {
     return 0;
 }
 
+static int test_scalar_floating_return_capture(void) {
+    const xb9_sysv_amd64_type *types[] = { &t_f64 };
+    xb9_sysv_amd64_classification classifications[1], return_classification;
+    xb9_sysv_amd64_argument_plan plans[1];
+    xb9_sysv_amd64_stack_argument_placement placements[1];
+    xb9_sysv_amd64_signature_plan signature;
+    xb9_sysv_amd64_win64_value_kind kinds[1] = {
+        XB9_SYSV_AMD64_WIN64_VALUE_FLOAT64
+    };
+    xb9_sysv_amd64_entry_context context;
+    size_t placement_count = 0u;
+    double value = 5.5, expected, observed;
+
+    CHECK(prepare_signature(types, 1u, classifications, plans,
+                            placements, &placement_count, &signature));
+    CHECK(xb9_sysv_amd64_classify_type(
+        &t_f64, 0u, &return_classification) ==
+        XB9_SYSV_AMD64_CLASSIFIER_OK);
+    CHECK(xb9_sysv_amd64_entry_context_initialize(
+        &context, (xb9_sysv_amd64_win64_target)xb9_host_double_callback,
+        classifications, plans, placements, placement_count, &signature,
+        &return_classification, kinds, 1u) ==
+        XB9_SYSV_AMD64_ENTRY_CAPTURE_OK);
+
+    observed = xb9_test_call_sysv_capture_double(
+        (void *)xb9_sysv_amd64_sysv_entry_gateway, &context, value);
+    expected = value * 1.5 + 0.75;
+    CHECK(observed == expected);
+    CHECK(context.status == XB9_SYSV_AMD64_ENTRY_CAPTURE_OK);
+    CHECK(context.argument_bytes[0][0] ==
+          ((const unsigned char *)&value)[0]);
+    return 0;
+}
+
 static int test_unsupported_return_rejected(void) {
     xb9_sysv_amd64_entry_context context;
     xb9_sysv_amd64_classification classification;
@@ -199,10 +240,12 @@ int main(void) {
     int status;
     status = test_live_mixed_register_capture(); if (status) return status;
     status = test_live_stack_argument_capture(); if (status) return status;
+    status = test_scalar_floating_return_capture(); if (status) return status;
     status = test_unsupported_return_rejected(); if (status) return status;
     puts("XB9_104_LIVE_SYSV_GP_AND_XMM_ENTRY_CAPTURE_OK");
     puts("XB9_104_MIXED_AGGREGATE_EIGHTBYTE_RECONSTRUCTION_OK");
     puts("XB9_104_REAL_SYSV_STACK_ARGUMENTS_TO_WIN64_TARGET_OK");
+    puts("XB9_104_SCALAR_FLOAT_RETURN_XMM0_PROPAGATION_OK");
     puts("XB9_104_RETURN_BOUNDARY_AND_SIGNATURE_VALIDATION_OK");
     return 0;
 }
