@@ -341,6 +341,9 @@ int xb_macho_bind_chained_runtime_image(
         symbol_status = xb_macho_find_runtime_export(
             target->runtime_image, symbol_name, &symbol_address);
         if (symbol_status != 1 ||
+            xb_macho_select_import_bridge(
+                context->bridge_registry, symbol_name, symbol_address,
+                &symbol_address, NULL) != XB_MACHO_IMPORT_BRIDGE_OK ||
             !xb_chained_add_signed(
                 symbol_address, intent->import_addend,
                 &base_with_import_addend))
