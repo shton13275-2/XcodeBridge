@@ -19,6 +19,8 @@ on:
       - "tests/xb9/windows_sysv_pointer_binary_thunk_probe.c"
       - "tests/xb9/windows_sysv_pointer_quad_thunk_probe.c"
       - "tests/xb9/windows_sysv_pointer_septenary_thunk_probe.c"
+      - "tests/xb9/windows_sysv_pointer_double_pointer_thunk_probe.c"
+      - "docs/architecture/xb9-94-sysv-mixed-integer-fp-argument-thunk.md"
       - "docs/architecture/xb9-92-sysv-stack-argument-thunk.md"
       - "docs/architecture/xb9-80-long-double-callback-bridge.md"
       - "docs/architecture/xb9-82-sysv-ext80-call-thunk.md"
@@ -148,6 +150,22 @@ jobs:
           if (-not ($output -match "XB9_92_SYSV_POINTER_SEPTENARY_THUNK_OK")) { throw "XB9-92 thunk marker missing" }
           if (-not ($output -match "XB9_92_SYSV_SEVENTH_STACK_ARGUMENT_TO_WIN64_STACK_OK")) { throw "XB9-92 stack argument marker missing" }
           if (-not ($output -match "XB9_92_PER_SYMBOL_SEPTENARY_DISPATCH_OK")) { throw "XB9-92 dispatch marker missing" }
+
+      - name: Compile and execute mixed integer/SSE SysV to Win64 callback thunk
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/long-double-callback-bridge"
+          $exe = Join-Path $out "sysv_pointer_double_pointer_thunk_probe.exe"
+          $clang = (Get-Command clang.exe -ErrorAction Stop).Source
+          & $clang -target x86_64-pc-windows-msvc -std=c11 -O2 -Wall -Wextra -Werror -Iruntime/windows runtime/windows/long_double_convert.c runtime/windows/long_double_callback_bridge.c runtime/windows/macho_import_bridge.c runtime/windows/long_double_thunk_manager.c runtime/windows/long_double_sysv_call_thunk.S tests/xb9/windows_sysv_pointer_double_pointer_thunk_probe.c -o $exe
+          if ($LASTEXITCODE -ne 0) { throw "SysV mixed integer/SSE thunk compilation failed: $LASTEXITCODE" }
+          $output = & $exe
+          $exitCode = $LASTEXITCODE
+          $output | Tee-Object -FilePath (Join-Path $out "sysv-mixed-integer-sse-thunk-execution.txt")
+          if ($exitCode -ne 0) { throw "SysV mixed integer/SSE thunk tests failed: $exitCode" }
+          if (-not ($output -match "XB9_94_MIXED_INTEGER_SSE_THUNK_OK")) { throw "XB9-94 mixed thunk marker missing" }
+          if (-not ($output -match "XB9_94_XMM0_TO_POSITIONAL_XMM1_TRANSLATION_OK")) { throw "XB9-94 SSE register marker missing" }
+          if (-not ($output -match "XB9_94_PER_SYMBOL_MIXED_CALLBACK_DISPATCH_OK")) { throw "XB9-94 callback dispatch marker missing" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

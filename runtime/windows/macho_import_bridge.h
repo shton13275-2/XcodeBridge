@@ -33,7 +33,9 @@ typedef enum xb_macho_import_bridge_signature {
     /* Four uintptr_t args: SysV RDI/RSI/RDX/RCX -> Win64 RCX/RDX/R8/R9. */
     XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_QUAD = 5,
     /* Seven uintptr_t args: six SysV registers + stack arg -> four Win64 registers + three stack args. */
-    XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_SEPTENARY = 6
+    XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_SEPTENARY = 6,
+    /* uintptr_t(uintptr_t, double, uintptr_t): SysV RDI/XMM0/RSI -> Win64 RCX/XMM1/R8. */
+    XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_DOUBLE_POINTER = 7
 } xb_macho_import_bridge_signature;
 
 typedef enum xb_macho_import_bridge_status {

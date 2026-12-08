@@ -48,6 +48,7 @@ typedef union xb_macho_runtime_callback_target {
     xb9_sysv_pointer_binary_win64_callback pointer_binary;
     xb9_sysv_pointer_quad_win64_callback pointer_quad;
     xb9_sysv_pointer_septenary_win64_callback pointer_septenary;
+    xb9_sysv_pointer_double_pointer_win64_callback pointer_double_pointer;
 } xb_macho_runtime_callback_target;
 
 typedef struct xb_macho_runtime_callback_binding {
