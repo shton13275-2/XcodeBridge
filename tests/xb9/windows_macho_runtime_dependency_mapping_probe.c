@@ -534,6 +534,9 @@ static int test_dependency_import_bridge_override(
             (int)g_mapping.transaction.status,
             (unsigned long long)g_mapping.image_count,
             (unsigned long long)g_mapping.transaction.bound_count);
+        printf("XB9_85_DEBUG_MAPPER_STATUS=%d FAILED_IMAGE=%lu\\n",
+            (int)diagnostic.mapper_status,
+            (unsigned long)diagnostic.failed_discovery_image_index);
         return 0;
     }
 
