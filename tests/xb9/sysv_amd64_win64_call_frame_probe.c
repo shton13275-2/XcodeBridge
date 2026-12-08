@@ -218,7 +218,7 @@ static int test_failure_is_transactional(void) {
     values[0].byte_count = sizeof(value);
     values[0].alignment = 64u;
     CHECK(xb9_sysv_amd64_build_win64_call_frame(
-        plans, &signature, values, 1u, &frame) ==
+        plans, classifications, &signature, values, 1u, &frame) ==
         XB9_SYSV_AMD64_WIN64_CALL_FRAME_INVALID_VALUE);
     CHECK(memcmp(&frame, &before, sizeof(frame)) == 0);
     return 0;
