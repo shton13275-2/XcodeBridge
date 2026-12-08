@@ -49,6 +49,7 @@ typedef union xb_macho_runtime_callback_target {
     xb9_sysv_pointer_quad_win64_callback pointer_quad;
     xb9_sysv_pointer_septenary_win64_callback pointer_septenary;
     xb9_sysv_pointer_double_pointer_win64_callback pointer_double_pointer;
+    xb9_sysv_mixed_aggregate_win64_callback mixed_aggregate;
 } xb_macho_runtime_callback_target;
 
 typedef struct xb_macho_runtime_callback_binding {
@@ -164,7 +165,8 @@ xb_macho_map_discovered_application_with_pointer_unary_callbacks(
  * Heterogeneous signature API. Each item declares its exact bridge signature
  * and matching callback union member. One generated thunk is owned per entry
  * and shared by root and dependency binds through the same registry. The
- * supported set includes the fixed seven-pointer-argument SysV -> Win64 form.
+ * supported set includes the fixed seven-pointer-argument, mixed scalar and
+ * one exact 16-byte mixed aggregate SysV -> Win64 form.
  */
 xb_macho_runtime_application_status
 xb_macho_map_discovered_application_with_callbacks(
