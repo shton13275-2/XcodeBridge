@@ -529,7 +529,7 @@ static int test_dependency_import_bridge_override(
         xb_macho_dylib_map_status image_status;
         (void)build_dylib(
             validation_bytes, "@rpath/libWidget.dylib",
-            "@loader_path/libCore.dylib", 2, 0, 1, 1, 0, 0, 0, 0);
+            "@loader_path/libCore.dylib", 2, 0, 1, 0, 0, 0, 0, 0);
         memset(layouts, 0, sizeof(layouts));
         layouts[0].vm_address = TEXT_VM;
         layouts[0].vm_size = UINT64_C(0x1000);
@@ -552,11 +552,17 @@ static int test_dependency_import_bridge_override(
             (int)chain_status, (int)image_status);
     }
 
-    if (!write_widget(widget_path, 2, 0) || !write_core(core_path)) {
-        puts("XB9_85_DEBUG_FIXTURE_WRITE_FAILED");
-        return 0;
+    {
+        uint8_t widget_bytes[FIXTURE_FILE_SIZE];
+        size_t widget_size = build_dylib(
+            widget_bytes, "@rpath/libWidget.dylib",
+            "@loader_path/libCore.dylib", 2, 0, 1, 0, 0, 0, 0, 0);
+        if (!write_bytes(widget_path, widget_bytes, widget_size) ||
+            !write_core(core_path)) {
+            puts("XB9_85_DEBUG_FIXTURE_WRITE_FAILED");
+            return 0;
+        }
     }
-
     status = xb_macho_map_discovered_dylib_images_with_import_bridges(
         &g_discovery, &registry, &g_mapping, &diagnostic);
     if (status != XB_MACHO_RUNTIME_DEPENDENCY_MAPPING_OK ||
