@@ -26,7 +26,8 @@ xb9_test_call_sysv_capture_mixed:
     mov rax, qword ptr [rsp + 64]
     movsd xmm1, qword ptr [rax]
     mov rsi, qword ptr [rax + 8]
-    mov rdx, qword ptr [rsp + 72]
+    mov rax, qword ptr [rsp + 72]
+    mov rdx, qword ptr [rax]
     call r11
 
     add rsp, 8
