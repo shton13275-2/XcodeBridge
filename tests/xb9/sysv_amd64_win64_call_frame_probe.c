@@ -86,7 +86,7 @@ static int test_positional_register_materialization(void) {
     };
 
     CHECK(xb9_sysv_amd64_build_win64_call_frame(
-        plans, &signature, values, 4u, &frame) ==
+        plans, classifications, &signature, values, 4u, &frame) ==
         XB9_SYSV_AMD64_WIN64_CALL_FRAME_OK);
     CHECK(frame.argument_count == 4u && frame.stack_argument_bytes == 0u);
     CHECK(frame.integer_registers[0] == integer_value);
@@ -163,7 +163,7 @@ static int test_stack_and_aligned_indirect_materialization(void) {
     };
 
     CHECK(xb9_sysv_amd64_build_win64_call_frame(
-        plans, &signature, values, 9u, &frame) ==
+        plans, classifications, &signature, values, 9u, &frame) ==
         XB9_SYSV_AMD64_WIN64_CALL_FRAME_OK);
     CHECK(frame.stack_argument_bytes == 40u);
     CHECK(frame.indirect_storage_bytes == 64u);
@@ -211,7 +211,7 @@ static int test_failure_is_transactional(void) {
     memset(&frame, 0xA7, sizeof(frame));
     before = frame;
     CHECK(xb9_sysv_amd64_build_win64_call_frame(
-        plans, &signature, values, 1u, &frame) ==
+        plans, classifications, &signature, values, 1u, &frame) ==
         XB9_SYSV_AMD64_WIN64_CALL_FRAME_INVALID_VALUE);
     CHECK(memcmp(&frame, &before, sizeof(frame)) == 0);
 
