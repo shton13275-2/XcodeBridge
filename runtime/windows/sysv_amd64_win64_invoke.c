@@ -16,6 +16,8 @@ _Static_assert(offsetof(xb9_sysv_amd64_win64_return_snapshot, sse_xmm0) == 16u,
                "Win64 dispatcher result XMM0 offset changed");
 _Static_assert(offsetof(xb9_sysv_amd64_win64_return_snapshot, sse_xmm1) == 32u,
                "Win64 dispatcher SysV XMM1 staging offset changed");
+_Static_assert(sizeof(xb9_sysv_amd64_win64_return_snapshot) == 48u,
+               "Win64 dispatcher return snapshot size changed");
 
 extern void xb9_sysv_amd64_win64_invoke_frame_asm(
     xb9_sysv_amd64_win64_target target,
