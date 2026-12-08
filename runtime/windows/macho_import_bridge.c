@@ -32,7 +32,7 @@ xb_macho_import_bridge_status xb_macho_validate_import_bridge_registry(
         if (entry->signature !=
                 XB_MACHO_IMPORT_BRIDGE_SIGNATURE_DOUBLE_DOUBLE &&
             entry->signature !=
-                XB_MACHO_IMPORT_BRIDGE_SIGNATURE_LONG_DOUBLE_DOUBLE)
+                XB_MACHO_IMPORT_BRIDGE_SIGNATURE_EXT80_UNARY_TO_BINARY64_UNARY)
             return XB_MACHO_IMPORT_BRIDGE_UNSUPPORTED_SIGNATURE;
 
         for (j = 0u; j < i; ++j) {
