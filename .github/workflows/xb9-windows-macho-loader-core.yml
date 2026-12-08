@@ -29,6 +29,7 @@ on:
       - "docs/architecture/xb9-91-heterogeneous-owned-import-thunks.md"
       - "docs/architecture/xb9-93-application-owned-septenary-import-thunks.md"
       - "docs/architecture/xb9-94-sysv-mixed-integer-fp-argument-thunk.md"
+      - "docs/architecture/xb9-95-sysv-mixed-aggregate-argument-thunk.md"
       - "runtime/windows/macho_runtime_application.c"
       - "runtime/windows/macho_runtime_application.h"
       - "tests/xb9/windows_macho_runtime_application_probe.c"
