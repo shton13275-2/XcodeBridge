@@ -1,0 +1,50 @@
+name: XB9-98 Windows SysV AMD64 aggregate classifier
+
+on:
+  pull_request:
+    paths:
+      - "runtime/windows/sysv_amd64_aggregate_classifier.h"
+      - "runtime/windows/sysv_amd64_aggregate_classifier.c"
+      - "tests/xb9/sysv_amd64_aggregate_classifier_probe.c"
+      - "docs/architecture/xb9-98-sysv-amd64-aggregate-classifier.md"
+      - ".github/workflows/xb9-windows-sysv-aggregate-classifier.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  aggregate-classifier:
+    name: Compile and execute SysV AMD64 type classification tests
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile classifier and probe with Clang for Windows x64
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/sysv-aggregate-classifier"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $clang = (Get-Command clang.exe -ErrorAction Stop).Source
+          & $clang --version
+          & $clang -target x86_64-pc-windows-msvc -std=c11 -O2 -Wall -Wextra -Werror -Iruntime/windows runtime/windows/sysv_amd64_aggregate_classifier.c tests/xb9/sysv_amd64_aggregate_classifier_probe.c -o (Join-Path $out "sysv_amd64_aggregate_classifier_probe.exe")
+          if ($LASTEXITCODE -ne 0) { throw "SysV AMD64 aggregate classifier compilation failed: $LASTEXITCODE" }
+      - name: Execute classifier boundary and layout tests
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/sysv-aggregate-classifier"
+          $exe = Join-Path $out "sysv_amd64_aggregate_classifier_probe.exe"
+          $output = & $exe
+          $exitCode = $LASTEXITCODE
+          $output | Tee-Object -FilePath (Join-Path $out "execution.txt")
+          if ($exitCode -ne 0) { throw "SysV AMD64 aggregate classifier tests failed: $exitCode" }
+          if (-not ($output -match "XB9_98_SYSV_AMD64_AGGREGATE_CLASSIFIER_OK")) { throw "XB9-98 classifier marker missing" }
+          if (-not ($output -match "XB9_98_INTEGER_SSE_MIXED_NESTED_UNION_ARRAY_CLASSES_OK")) { throw "XB9-98 aggregate class marker missing" }
+          if (-not ($output -match "XB9_98_VECTOR_SSEUP_AVX_AND_MEMORY_FALLBACK_OK")) { throw "XB9-98 vector/memory marker missing" }
+          if (-not ($output -match "XB9_98_INVALID_LAYOUT_REJECTION_IS_TRANSACTIONAL_OK")) { throw "XB9-98 invalid layout marker missing" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb9-98-sysv-aggregate-classifier
+          path: build/xb9/sysv-aggregate-classifier
+          if-no-files-found: warn
+          retention-days: 14
