@@ -124,27 +124,28 @@ static int test_integer_sse_vector_and_void_returns(void) {
 }
 
 static int test_outputs_are_transactional(void) {
-    xb9_sysv_amd64_classification args[2], invalid_result;
-    xb9_sysv_amd64_argument_plan plans[2], before_plans[2];
+    xb9_sysv_amd64_classification args[7], invalid_result;
+    xb9_sysv_amd64_argument_plan plans[7], before_plans[7];
     xb9_sysv_amd64_stack_argument_placement placements[1], before_placements[1];
     xb9_sysv_amd64_signature_plan signature, before_signature;
     size_t count = 0x77u;
-    CHECK(classify(&t_pointer, 0u, &args[0]));
-    CHECK(classify(&t_pointer, 0u, &args[1]));
+    size_t index;
+    for (index = 0u; index < 7u; ++index)
+        CHECK(classify(&t_pointer, 0u, &args[index]));
     memset(plans, 0xA5, sizeof(plans)); memcpy(before_plans, plans, sizeof(plans));
     memset(placements, 0x5A, sizeof(placements));
     memcpy(before_placements, placements, sizeof(placements));
     memset(&signature, 0x3C, sizeof(signature)); before_signature = signature;
-    CHECK(xb9_sysv_amd64_plan_signature(args, 2u, NULL,
-              plans, 2u, NULL, 0u, &count, &signature) ==
+    CHECK(xb9_sysv_amd64_plan_signature(args, 7u, NULL,
+              plans, 7u, NULL, 0u, &count, &signature) ==
           XB9_SYSV_AMD64_SIGNATURE_PLANNER_BUFFER_TOO_SMALL);
     CHECK(count == 0x77u);
     CHECK(memcmp(plans, before_plans, sizeof(plans)) == 0);
     CHECK(memcmp(&signature, &before_signature, sizeof(signature)) == 0);
     CHECK(classify(&t_f64, 0u, &invalid_result));
     invalid_result.eightbytes[0] = XB9_SYSV_AMD64_CLASS_SSEUP;
-    CHECK(xb9_sysv_amd64_plan_signature(args, 2u, &invalid_result,
-              plans, 2u, placements, 1u, &count, &signature) ==
+    CHECK(xb9_sysv_amd64_plan_signature(args, 7u, &invalid_result,
+              plans, 7u, placements, 1u, &count, &signature) ==
           XB9_SYSV_AMD64_SIGNATURE_PLANNER_INVALID_CLASSIFICATION);
     CHECK(count == 0x77u);
     CHECK(memcmp(plans, before_plans, sizeof(plans)) == 0);
