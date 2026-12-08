@@ -256,10 +256,18 @@ static xb9_sysv_amd64_entry_capture_status xb9_entry_capture_one_argument(
         for (index = 0u; index < classification->eightbyte_count; ++index) {
             const xb9_sysv_amd64_argument_location *location =
                 &plan->locations[index];
+            xb9_sysv_amd64_eightbyte_class cls =
+                classification->eightbytes[index];
             size_t copy_size = classification->type_size - index * 8u;
             const unsigned char *source;
             if (copy_size > 8u) copy_size = 8u;
-            if (location->kind != XB9_SYSV_AMD64_ARGUMENT_LOCATION_REGISTER)
+            if (cls == XB9_SYSV_AMD64_CLASS_NO_CLASS) {
+                if (location->kind != XB9_SYSV_AMD64_ARGUMENT_LOCATION_NONE)
+                    return XB9_SYSV_AMD64_ENTRY_CAPTURE_UNSUPPORTED_ARGUMENT;
+                continue;
+            }
+            if (location->kind != XB9_SYSV_AMD64_ARGUMENT_LOCATION_REGISTER ||
+                location->eightbyte_class != cls)
                 return XB9_SYSV_AMD64_ENTRY_CAPTURE_UNSUPPORTED_ARGUMENT;
 
             if (location->bank == XB9_SYSV_AMD64_ARGUMENT_BANK_INTEGER) {
