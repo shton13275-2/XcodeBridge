@@ -77,3 +77,22 @@ xb9_test_call_sysv_capture_nine:
     pop rbx
     ret
 .seh_endproc
+
+
+.p2align 4
+.globl xb9_test_call_sysv_capture_double
+.seh_proc xb9_test_call_sysv_capture_double
+xb9_test_call_sysv_capture_double:
+    /* Win64 args: RCX=entry, RDX=context, XMM2=guest binary64 argument. */
+    sub rsp, 40
+    .seh_stackalloc 40
+    .seh_endprologue
+
+    mov r11, rcx
+    mov r10, rdx
+    movapd xmm0, xmm2
+    call r11
+
+    add rsp, 40
+    ret
+.seh_endproc
