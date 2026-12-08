@@ -709,6 +709,26 @@ xb_macho_map_discovered_application_with_callbacks(
     for (i = 0u; i < binding_count; ++i) {
         if (bindings[i].symbol_name == NULL)
             return XB_MACHO_RUNTIME_APPLICATION_INVALID_ARGUMENT;
+        switch (bindings[i].signature) {
+        case XB_MACHO_IMPORT_BRIDGE_SIGNATURE_EXT80_UNARY_TO_BINARY64_UNARY:
+            if (bindings[i].callback.ext80_unary == NULL)
+                return XB_MACHO_RUNTIME_APPLICATION_INVALID_ARGUMENT;
+            break;
+        case XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_UNARY:
+            if (bindings[i].callback.pointer_unary == NULL)
+                return XB_MACHO_RUNTIME_APPLICATION_INVALID_ARGUMENT;
+            break;
+        case XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_BINARY:
+            if (bindings[i].callback.pointer_binary == NULL)
+                return XB_MACHO_RUNTIME_APPLICATION_INVALID_ARGUMENT;
+            break;
+        case XB_MACHO_IMPORT_BRIDGE_SIGNATURE_POINTER_QUAD:
+            if (bindings[i].callback.pointer_quad == NULL)
+                return XB_MACHO_RUNTIME_APPLICATION_INVALID_ARGUMENT;
+            break;
+        default:
+            return XB_MACHO_RUNTIME_APPLICATION_INVALID_ARGUMENT;
+        }
         entries[i].symbol_name = bindings[i].symbol_name;
         entries[i].signature = bindings[i].signature;
         entries[i].guest_abi = XB_MACHO_IMPORT_BRIDGE_ABI_SYSV_AMD64;
