@@ -14,11 +14,16 @@
 .text
 .p2align 4
 .globl xb9_sysv_ext80_unary_double_thunk
+.seh_proc xb9_sysv_ext80_unary_double_thunk
 xb9_sysv_ext80_unary_double_thunk:
     /* On entry, RSP points at the return address; arg #1 starts at RSP+8. */
     push rbp
+    .seh_pushreg rbp
     mov rbp, rsp
+    .seh_setframe rbp, 0
     sub rsp, 32
+    .seh_stackalloc 32
+    .seh_endprologue
 
     lea rdi, [rbp + 16]                       /* input ext80 bytes */
     lea rsi, [rip + xb9_windows_double_callback]
@@ -42,9 +47,11 @@ xb9_sysv_ext80_unary_double_thunk:
     fld tbyte ptr [rbp - 32]
     leave
     ret
+.seh_endproc
 
 .p2align 4
 .globl xb9_test_call_sysv_ext80_unary
+.seh_proc xb9_test_call_sysv_ext80_unary
 xb9_test_call_sysv_ext80_unary:
     /*
      * Test-only SysV helper called from C using sysv_abi. It copies a ten-byte
@@ -52,7 +59,10 @@ xb9_test_call_sysv_ext80_unary:
      * stores and pops ST(0) to the caller's ten-byte output buffer.
      */
     push rbx
+    .seh_pushreg rbx
     sub rsp, 16
+    .seh_stackalloc 16
+    .seh_endprologue
 
     mov rbx, rsi                               /* output ext80 pointer */
     mov rax, rdi                               /* input ext80 pointer */
@@ -74,4 +84,5 @@ xb9_test_call_sysv_ext80_unary:
     pop rbx
     xor eax, eax
     ret
+.seh_endproc
 
