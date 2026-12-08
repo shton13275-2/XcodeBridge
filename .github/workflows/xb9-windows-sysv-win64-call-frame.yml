@@ -1,0 +1,58 @@
+name: XB9-102 Windows SysV to Win64 call-frame materializer
+
+on:
+  pull_request:
+    paths:
+      - "runtime/windows/sysv_amd64_aggregate_classifier.h"
+      - "runtime/windows/sysv_amd64_aggregate_classifier.c"
+      - "runtime/windows/sysv_amd64_argument_planner.h"
+      - "runtime/windows/sysv_amd64_argument_planner.c"
+      - "runtime/windows/sysv_amd64_stack_area.h"
+      - "runtime/windows/sysv_amd64_stack_area.c"
+      - "runtime/windows/sysv_amd64_signature_planner.h"
+      - "runtime/windows/sysv_amd64_signature_planner.c"
+      - "runtime/windows/sysv_amd64_win64_call_frame.h"
+      - "runtime/windows/sysv_amd64_win64_call_frame.c"
+      - "tests/xb9/sysv_amd64_win64_call_frame_probe.c"
+      - "docs/architecture/xb9-102-win64-call-frame-materializer.md"
+      - ".github/workflows/xb9-windows-sysv-win64-call-frame.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  win64-call-frame:
+    name: Build and execute Win64 call-frame materializer tests
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile SysV planners and Win64 call-frame materializer
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/sysv-win64-call-frame"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $clang = (Get-Command clang.exe -ErrorAction Stop).Source
+          & $clang --version
+          & $clang -target x86_64-pc-windows-msvc -std=c11 -O2 -Wall -Wextra -Werror -Iruntime/windows runtime/windows/sysv_amd64_aggregate_classifier.c runtime/windows/sysv_amd64_argument_planner.c runtime/windows/sysv_amd64_stack_area.c runtime/windows/sysv_amd64_signature_planner.c runtime/windows/sysv_amd64_win64_call_frame.c tests/xb9/sysv_amd64_win64_call_frame_probe.c -o (Join-Path $out "sysv_amd64_win64_call_frame_probe.exe")
+          if ($LASTEXITCODE -ne 0) { throw "Win64 call-frame materializer compilation failed: $LASTEXITCODE" }
+      - name: Execute positional register, stack, and indirect-storage tests
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/sysv-win64-call-frame"
+          $exe = Join-Path $out "sysv_amd64_win64_call_frame_probe.exe"
+          $output = & $exe
+          $exitCode = $LASTEXITCODE
+          $output | Tee-Object -FilePath (Join-Path $out "execution.txt")
+          if ($exitCode -ne 0) { throw "Win64 call-frame tests failed: $exitCode" }
+          if (-not ($output -match "XB9_102_SYSV_TO_WIN64_CALL_FRAME_MATERIALIZED_OK")) { throw "XB9-102 materializer marker missing" }
+          if (-not ($output -match "XB9_102_POSITIONAL_GP_XMM_AND_STACK_ARGUMENTS_OK")) { throw "XB9-102 positional marker missing" }
+          if (-not ($output -match "XB9_102_AGGREGATE_VECTOR_INDIRECT_TEMPORARIES_OK")) { throw "XB9-102 indirect-storage marker missing" }
+          if (-not ($output -match "XB9_102_SOURCE_SPILL_PLAN_PRESERVED_AND_OUTPUT_TRANSACTIONAL_OK")) { throw "XB9-102 transactional marker missing" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb9-102-sysv-win64-call-frame
+          path: build/xb9/sysv-win64-call-frame
+          if-no-files-found: warn
+          retention-days: 14
