@@ -274,6 +274,8 @@ static int parse_methods(const objc_image *image, uint64_t list_vm,
         uint64_t name_vm, types_vm, imp_vm;
         xb9_objc_metadata_method *method = &methods[*inout_count + i];
         memset(method, 0, sizeof(*method));
+        method->entry_vm_address = entry;
+        method->relative_entry = (uint8_t)(relative != 0);
         if (relative) {
             int32_t name_delta, types_delta, imp_delta;
             if (entry > UINT64_MAX - 8u) return 0;
