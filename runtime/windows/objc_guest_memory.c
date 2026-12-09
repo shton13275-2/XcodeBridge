@@ -14,6 +14,55 @@ static int xb9_guest_memory_space_valid(
            space->sealed <= 1u;
 }
 
+/* Registration verifies the live Windows mapping as well as the recorded
+ * Mach-O initial protection. This avoids accepting a freed, uncommitted, or
+ * no-access host interval as a readable guest range. */
+static int xb9_guest_memory_host_range_is_readable(
+    uintptr_t host_base,
+    size_t size) {
+    uintptr_t cursor, end;
+
+    if (host_base == 0u || size == 0u ||
+        size > UINTPTR_MAX - host_base)
+        return 0;
+    cursor = host_base;
+    end = host_base + size;
+
+    while (cursor < end) {
+        MEMORY_BASIC_INFORMATION information;
+        DWORD protection;
+        uintptr_t region_end;
+        SIZE_T queried = VirtualQuery(
+            (const void *)cursor, &information, sizeof(information));
+        if (queried != sizeof(information) ||
+            information.State != MEM_COMMIT ||
+            (information.Protect & PAGE_GUARD) != 0u)
+            return 0;
+
+        protection = information.Protect & 0xffu;
+        switch (protection) {
+        case PAGE_READONLY:
+        case PAGE_READWRITE:
+        case PAGE_WRITECOPY:
+        case PAGE_EXECUTE_READ:
+        case PAGE_EXECUTE_READWRITE:
+        case PAGE_EXECUTE_WRITECOPY:
+            break;
+        default:
+            return 0;
+        }
+
+        if (information.RegionSize >
+            UINTPTR_MAX - (uintptr_t)information.BaseAddress)
+            return 0;
+        region_end = (uintptr_t)information.BaseAddress +
+                     (uintptr_t)information.RegionSize;
+        if (region_end <= cursor) return 0;
+        cursor = region_end < end ? region_end : end;
+    }
+    return 1;
+}
+
 void xb9_objc_guest_memory_space_init(
     xb9_objc_guest_memory_space *space) {
     if (space == NULL) return;
@@ -41,6 +90,8 @@ static xb9_objc_guest_memory_status xb9_guest_memory_add_region_mutable(
     if ((uint64_t)size > UINT64_MAX - guest_base ||
         size > UINTPTR_MAX - host_base)
         return XB9_OBJC_GUEST_MEMORY_ADDRESS_OVERFLOW;
+    if (!xb9_guest_memory_host_range_is_readable(host_base, size))
+        return XB9_OBJC_GUEST_MEMORY_UNREADABLE;
 
     guest_size = (uint64_t)size;
     guest_end = guest_base + guest_size;
