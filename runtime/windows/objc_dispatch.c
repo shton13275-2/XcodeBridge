@@ -106,7 +106,12 @@ xb9_objc_dispatch_status xb9_objc_registry_validate(
             if (alias->mapped_selector_address == 0u ||
                 alias->identifier == 0u ||
                 alias->identifier >
-                    (xb9_objc_selector_id)registry->selector_entry_count)
+                    (xb9_objc_selector_id)registry->selector_entry_count ||
+                (alias_index != 0u &&
+                 registry->selector_aliases[alias_index - 1u]
+                     .mapped_selector_address >=
+                 alias->mapped_selector_address)
+                )
                 return XB9_OBJC_DISPATCH_INVALID_REGISTRY;
             for (prior = 0u; prior < alias_index; ++prior) {
                 if (registry->selector_aliases[prior]
