@@ -8,8 +8,11 @@ class records and building a live runtime registry.
 
 ## Implemented
 
-- Accepts views of multiple inspected Mach-O images, each with its install
-  name, ordered dependency install names, class records, and method records.
+- Accepts up to 64 views of inspected Mach-O images, each with its install
+  name, ordered dependency install names, class records, and method records;
+  the graph is bounded to 4,096 class nodes.
+- Emits both per-image superclass coordinates and a flattened graph-node
+  index for resolved superclass edges.
 - Resolves nonzero raw superclass VM addresses only within the owning image.
 - Resolves imported superclass symbols by exact dependency ordinal,
   dependency install name, and _OBJC_CLASS_$_ClassName symbol spelling.
@@ -24,7 +27,9 @@ class records and building a live runtime registry.
 Windows x64 CI compiles with MSVC /W4 /WX /std:c11. Its synthetic graph
 probe covers a class imported from a dependent image, a local superclass,
 an unresolved import, duplicate dependency-image ambiguity, insufficient
-output capacity, and a two-class inheritance cycle.
+output capacity, and a two-class inheritance cycle. The final Windows run
+`48240865930` completed successfully, including compilation with warnings as
+errors and execution of every graph probe.
 
 ## Boundaries
 
