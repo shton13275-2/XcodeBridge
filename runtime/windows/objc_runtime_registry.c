@@ -354,7 +354,7 @@ xb9_objc_runtime_registry_status xb9_objc_runtime_registry_build(
                 goto cleanup;
             }
             for (parent_index = 0u; parent_index < class_count; ++parent_index) {
-                if (staged.owned_classes[parent_index].name == cursor->name)
+                if (&staged.owned_classes[parent_index] == cursor)
                     break;
             }
             if (parent_index == class_count) {
@@ -414,6 +414,9 @@ xb9_objc_runtime_registry_status xb9_objc_runtime_registry_build(
     }
 
     *out_storage = staged;
+    out_storage->registry = staged.registry;
+    out_storage->ordinary_binding.registry = &out_storage->registry;
+    out_storage->super2_binding.registry = &out_storage->registry;
     memset(&staged, 0, sizeof(staged));
     status = XB9_OBJC_RUNTIME_REGISTRY_OK;
 
