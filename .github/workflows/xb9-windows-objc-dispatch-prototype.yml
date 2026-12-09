@@ -1,0 +1,58 @@
+name: XB9-117 Windows Objective-C message dispatch prototype
+
+on:
+  pull_request:
+    paths:
+      - "runtime/windows/objc_dispatch.h"
+      - "runtime/windows/objc_dispatch.c"
+      - "runtime/windows/objc_dispatch_entry.S"
+      - "runtime/windows/objc_dispatch_thunk_manager.c"
+      - "tests/xb9/objc_dispatch_probe.c"
+      - "docs/architecture/xb9-117-objective-c-message-dispatch-prototype.md"
+      - ".github/workflows/xb9-windows-objc-dispatch-prototype.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  objc-dispatch-prototype:
+    name: Build and exercise SysV-to-Win64 Objective-C dispatch gateway
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile registry, W^X thunk manager, and assembly gateway
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/objc-dispatch-prototype"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $clang = (Get-Command clang.exe -ErrorAction Stop).Source
+          & $clang --version
+          & $clang -target x86_64-pc-windows-msvc -std=c11 -O2 -Wall -Wextra -Werror -Iruntime/windows runtime/windows/objc_dispatch.c runtime/windows/objc_dispatch_thunk_manager.c runtime/windows/objc_dispatch_entry.S tests/xb9/objc_dispatch_probe.c -o (Join-Path $out "objc_dispatch_probe.exe")
+          if ($LASTEXITCODE -ne 0) { throw "Objective-C dispatch prototype compilation failed: $LASTEXITCODE" }
+      - name: Run ordinary, inherited, super, nil, recursive, and concurrent sends
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/objc-dispatch-prototype"
+          $exe = Join-Path $out "objc_dispatch_probe.exe"
+          $output = & $exe
+          $exitCode = $LASTEXITCODE
+          $output | Tee-Object -FilePath (Join-Path $out "execution.txt")
+          if ($exitCode -ne 0) { throw "Objective-C dispatch prototype failed: $exitCode" }
+          $required = @(
+            "XB9_117_IMMUTABLE_CLASS_METHOD_REGISTRY_OK",
+            "XB9_117_SYSV_ARGUMENT_STATE_AND_STACK_TAIL_TRANSFER_OK",
+            "XB9_117_SUPER2_LOOKUP_STARTS_AT_SUPERCLASS_OK",
+            "XB9_117_NIL_RECURSIVE_AND_CONCURRENT_DISPATCH_OK",
+            "XB9_117_WX_DISPATCH_THUNK_LIFECYCLE_OK"
+          )
+          foreach ($marker in $required) {
+            if (-not ($output -match [regex]::Escape($marker))) { throw "Missing evidence marker: $marker" }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb9-117-objective-c-dispatch-prototype
+          path: build/xb9/objc-dispatch-prototype
+          if-no-files-found: warn
+          retention-days: 14
