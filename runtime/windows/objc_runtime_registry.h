@@ -34,7 +34,9 @@ typedef enum xb9_objc_runtime_registry_status {
  * Owns an immutable dispatch registry assembled from XB9-121 class/method
  * candidates and the XB9-122/123 selector pool. Initialize this object to
  * all-zero before build. Its storage and embedded bindings must remain alive
- * and immutable while any dispatch thunk refers to them.
+ * and immutable while any dispatch thunk refers to them. The optional memory
+ * reader and its context must also outlive those thunks and be safe for
+ * concurrent/reentrant calls.
  *
  * Destroy every thunk created from ordinary_binding/super2_binding before
  * destroying this owner. Guest objects remain explicit XB9-117 mappings;
