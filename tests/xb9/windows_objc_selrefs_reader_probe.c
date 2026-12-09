@@ -78,8 +78,8 @@ static void make_fixture(uint8_t bytes[FIXTURE_SIZE], int chained) {
         put32(payload + 52u, 0u);
         put16(payload + 56u, 1u);
         put16(payload + 58u, 0x400u);
-        put64(bytes + 0x400u, UINT64_C(0x500u) | (UINT64_C(2) << 51u));
-        put64(bytes + 0x408u, UINT64_C(0x510u));
+        put64(bytes + 0x400u, UINT64_C(0x500) | (UINT64_C(2) << 51u));
+        put64(bytes + 0x408u, UINT64_C(0x510));
     } else {
         put64(bytes + 0x400u, VM_BASE + 0x500u);
         put64(bytes + 0x408u, VM_BASE + 0x510u);
