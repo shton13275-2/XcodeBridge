@@ -142,7 +142,7 @@ static int test_registry_and_direct_resolution(void) {
     CHECK(xb9_objc_runtime_resolve_super2(
         &g_registry, &super_record, XB9_TEST_SELECTOR_OVERRIDE,
         &implementation) == XB9_OBJC_DISPATCH_OK);
-    CHECK(implementation == xb9_base_implementation);
+    CHECK(implementation == (xb9_objc_imp)xb9_base_implementation);
 
     CHECK(xb9_objc_runtime_resolve(
         &g_registry, 0u, XB9_TEST_SELECTOR_OVERRIDE, &implementation) ==
