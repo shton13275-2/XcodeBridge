@@ -13,6 +13,21 @@ static int xb9_selector_valid_name(
     return *out_length != 0u;
 }
 
+static int xb9_selector_ranges_overlap(
+    const void *left, size_t left_size,
+    const void *right, size_t right_size) {
+    uintptr_t left_address, right_address;
+    if (left_size == 0u || right_size == 0u) return 0;
+    if (left == NULL || right == NULL) return 1;
+    left_address = (uintptr_t)left;
+    right_address = (uintptr_t)right;
+    if (left_size > UINTPTR_MAX - left_address ||
+        right_size > UINTPTR_MAX - right_address)
+        return 1;
+    return left_address < right_address + right_size &&
+           right_address < left_address + left_size;
+}
+
 static size_t xb9_selector_find_name(
     const xb9_objc_selector_entry *entries,
     size_t entry_count,
@@ -58,7 +73,32 @@ xb9_objc_selector_pool_status xb9_objc_selector_pool_build(
         (alias_capacity != 0u && out_aliases == NULL) ||
         entry_capacity > XB9_OBJC_SELECTOR_POOL_MAX_ENTRIES ||
         alias_capacity > XB9_OBJC_SELECTOR_POOL_MAX_ALIASES ||
-        method_count > XB9_OBJC_SELECTOR_POOL_MAX_ALIASES)
+        method_count > XB9_OBJC_SELECTOR_POOL_MAX_ALIASES ||
+        out_entry_count == out_alias_count ||
+        xb9_selector_ranges_overlap(
+            out_entry_count, sizeof(*out_entry_count),
+            out_alias_count, sizeof(*out_alias_count)) ||
+        xb9_selector_ranges_overlap(
+            out_entry_count, sizeof(*out_entry_count),
+            out_entries, entry_capacity * sizeof(*out_entries)) ||
+        xb9_selector_ranges_overlap(
+            out_entry_count, sizeof(*out_entry_count),
+            out_aliases, alias_capacity * sizeof(*out_aliases)) ||
+        xb9_selector_ranges_overlap(
+            out_alias_count, sizeof(*out_alias_count),
+            out_entries, entry_capacity * sizeof(*out_entries)) ||
+        xb9_selector_ranges_overlap(
+            out_alias_count, sizeof(*out_alias_count),
+            out_aliases, alias_capacity * sizeof(*out_aliases)) ||
+        xb9_selector_ranges_overlap(
+            out_entries, entry_capacity * sizeof(*out_entries),
+            out_aliases, alias_capacity * sizeof(*out_aliases)) ||
+        xb9_selector_ranges_overlap(
+            out_entry_count, sizeof(*out_entry_count),
+            methods, method_count * sizeof(*methods)) ||
+        xb9_selector_ranges_overlap(
+            out_alias_count, sizeof(*out_alias_count),
+            methods, method_count * sizeof(*methods)))
         return XB9_OBJC_SELECTOR_POOL_INVALID_ARGUMENT;
     if (method_count == 0u)
         return XB9_OBJC_SELECTOR_POOL_OK;
