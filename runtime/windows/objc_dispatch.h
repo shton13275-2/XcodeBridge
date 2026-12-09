@@ -25,6 +25,16 @@ typedef void (XB9_OBJC_SYSV_ABI *xb9_objc_imp)(void);
 
 typedef struct xb9_objc_class xb9_objc_class;
 
+/* Read-only translation boundary for guest virtual memory. The callback
+ * copies exactly size bytes into out_buffer and returns nonzero only when the
+ * complete guest range is readable. It must never expose a guest pointer as a
+ * directly dereferenceable host pointer. */
+typedef int (*xb9_objc_guest_memory_read_fn)(
+    void *context,
+    uint64_t guest_address,
+    void *out_buffer,
+    size_t size);
+
 typedef struct xb9_objc_method {
     xb9_objc_selector selector;
     xb9_objc_imp implementation;
@@ -35,6 +45,8 @@ struct xb9_objc_class {
     const xb9_objc_class *superclass;
     const xb9_objc_method *methods;
     size_t method_count;
+    /* Preferred guest VM address of this class_t from the owning Mach-O. */
+    uint64_t guest_class_address;
 };
 
 /* Guest object addresses are opaque tokens here. The prototype deliberately
@@ -55,6 +67,10 @@ typedef struct xb9_objc_registry {
     size_t selector_entry_count;
     const struct xb9_objc_selector_alias *selector_aliases;
     size_t selector_alias_count;
+    /* Optional checked reader used by production objc_msgSendSuper2. When
+     * absent, only the legacy synthetic host-readable descriptor is accepted. */
+    xb9_objc_guest_memory_read_fn read_guest_memory;
+    void *guest_memory_context;
 } xb9_objc_registry;
 
 /* Public objc_super-shaped test record. This prototype expects a host-readable
@@ -75,7 +91,9 @@ typedef enum xb9_objc_dispatch_status {
     XB9_OBJC_DISPATCH_INVALID_ARGUMENT,
     XB9_OBJC_DISPATCH_INVALID_REGISTRY,
     XB9_OBJC_DISPATCH_UNKNOWN_RECEIVER,
-    XB9_OBJC_DISPATCH_METHOD_NOT_FOUND
+    XB9_OBJC_DISPATCH_METHOD_NOT_FOUND,
+    XB9_OBJC_DISPATCH_SUPER_DESCRIPTOR_UNREADABLE,
+    XB9_OBJC_DISPATCH_UNKNOWN_CLASS
 } xb9_objc_dispatch_status;
 
 typedef struct xb9_objc_dispatch_binding {
