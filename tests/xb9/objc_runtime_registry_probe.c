@@ -262,6 +262,7 @@ cleanup:
     if (xb9_objc_runtime_registry_destroy(&storage) !=
         XB9_OBJC_RUNTIME_REGISTRY_OK)
         result = 10;
+    xb9_objc_guest_memory_space_init(&g_guest_memory_space);
     return result;
 }
 
@@ -280,40 +281,32 @@ static int xb9_test_guest_class_addresses_are_unique(void) {
             classes, methods, entries, &entry_count, aliases, &alias_count) != 0)
         return 1;
     classes[1].class_vm_address = classes[0].class_vm_address;
-    if (xb9_objc_runtime_registry_build_with_guest_memory_reader(
+    if (xb9_objc_runtime_registry_build(
             classes, 2u, methods, 2u, entries, entry_count,
-            aliases, alias_count, objects, 1u,
-            xb9_objc_guest_memory_space_read, &g_guest_memory_space,
-            &storage) != XB9_OBJC_RUNTIME_REGISTRY_MALFORMED_CANDIDATES ||
+            aliases, alias_count, objects, 1u, &storage) != XB9_OBJC_RUNTIME_REGISTRY_MALFORMED_CANDIDATES ||
         storage.owner_cookie != 0u || storage.owned_classes != NULL)
         return 2;
 
     classes[1].class_vm_address = 0u;
-    if (xb9_objc_runtime_registry_build_with_guest_memory_reader(
+    if (xb9_objc_runtime_registry_build(
             classes, 2u, methods, 2u, entries, entry_count,
-            aliases, alias_count, objects, 1u,
-            xb9_objc_guest_memory_space_read, &g_guest_memory_space,
-            &storage) != XB9_OBJC_RUNTIME_REGISTRY_MALFORMED_CANDIDATES ||
+            aliases, alias_count, objects, 1u, &storage) != XB9_OBJC_RUNTIME_REGISTRY_MALFORMED_CANDIDATES ||
         storage.owner_cookie != 0u || storage.owned_classes != NULL)
         return 3;
 
     classes[1].class_vm_address = UINT64_C(0x2000);
     classes[1].class_host_address = classes[0].class_host_address;
-    if (xb9_objc_runtime_registry_build_with_guest_memory_reader(
+    if (xb9_objc_runtime_registry_build(
             classes, 2u, methods, 2u, entries, entry_count,
-            aliases, alias_count, objects, 1u,
-            xb9_objc_guest_memory_space_read, &g_guest_memory_space,
-            &storage) != XB9_OBJC_RUNTIME_REGISTRY_MALFORMED_CANDIDATES ||
+            aliases, alias_count, objects, 1u, &storage) != XB9_OBJC_RUNTIME_REGISTRY_MALFORMED_CANDIDATES ||
         storage.owner_cookie != 0u || storage.owned_classes != NULL)
         return 4;
 
     classes[1].class_host_address = (uintptr_t)0xB000u;
     classes[1].class_vm_address = (uint64_t)classes[0].class_host_address;
-    if (xb9_objc_runtime_registry_build_with_guest_memory_reader(
+    if (xb9_objc_runtime_registry_build(
             classes, 2u, methods, 2u, entries, entry_count,
-            aliases, alias_count, objects, 1u,
-            xb9_objc_guest_memory_space_read, &g_guest_memory_space,
-            &storage) != XB9_OBJC_RUNTIME_REGISTRY_MALFORMED_CANDIDATES ||
+            aliases, alias_count, objects, 1u, &storage) != XB9_OBJC_RUNTIME_REGISTRY_MALFORMED_CANDIDATES ||
         storage.owner_cookie != 0u || storage.owned_classes != NULL)
         return 5;
     return 0;
