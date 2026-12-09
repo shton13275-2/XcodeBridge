@@ -1,0 +1,75 @@
+name: XB9-124 Windows Objective-C registry dispatch integration
+
+on:
+  pull_request:
+    paths:
+      - "runtime/windows/objc_dispatch.h"
+      - "runtime/windows/objc_dispatch.c"
+      - "runtime/windows/objc_dispatch_entry.S"
+      - "runtime/windows/objc_dispatch_thunk_manager.c"
+      - "runtime/windows/objc_selector_pool.h"
+      - "runtime/windows/objc_selector_pool.c"
+      - "runtime/windows/objc_runtime_registry.h"
+      - "runtime/windows/objc_runtime_registry.c"
+      - "tests/xb9/objc_dispatch_probe.c"
+      - "tests/xb9/objc_runtime_registry_probe.c"
+      - "docs/architecture/xb9-124-objc-registry-dispatch-integration.md"
+      - ".github/workflows/xb9-windows-objc-registry-dispatch.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xb9-windows-objc-registry-dispatch-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  registry-dispatch:
+    name: Build and exercise mapped Objective-C registry dispatch
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile adapter, selector pool, W^X thunk, gateway, and probes
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/objc-registry-dispatch"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $clang = (Get-Command clang.exe -ErrorAction Stop).Source
+          & $clang --version
+          & $clang -target x86_64-pc-windows-msvc -std=c11 -O2 -Wall -Wextra -Werror -Iruntime/windows runtime/windows/objc_dispatch.c runtime/windows/objc_dispatch_thunk_manager.c runtime/windows/objc_dispatch_entry.S runtime/windows/objc_selector_pool.c runtime/windows/objc_runtime_registry.c tests/xb9/objc_runtime_registry_probe.c -o (Join-Path $out "objc_runtime_registry_probe.exe")
+          if ($LASTEXITCODE -ne 0) { throw "Objective-C registry dispatch compilation failed: $LASTEXITCODE" }
+      - name: Run canonical selector, ordinary, super2, and atomicity probes
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/objc-registry-dispatch"
+          $exe = Join-Path $out "objc_runtime_registry_probe.exe"
+          $output = & $exe
+          $exitCode = $LASTEXITCODE
+          $output | Tee-Object -FilePath (Join-Path $out "execution.txt")
+          if ($exitCode -ne 0) { throw "Objective-C registry dispatch probe failed: $exitCode" }
+          $required = @(
+            "XB9_124_REGISTRATION_CANDIDATES_BUILD_IMMUTABLE_DISPATCH_REGISTRY_OK",
+            "XB9_124_SELREF_ALIASES_NORMALIZE_TO_CANONICAL_SEL_OK",
+            "XB9_124_ORDINARY_OVERRIDE_AND_SUPER2_DISPATCH_OK",
+            "XB9_124_UNKNOWN_SELECTOR_AND_RECEIVER_FAIL_CLOSED_OK",
+            "XB9_124_REGISTRY_BUILD_FAILURE_IS_ATOMIC_OK"
+          )
+          foreach ($marker in $required) {
+            if (-not ($output -match [regex]::Escape($marker))) { throw "Missing evidence marker: $marker" }
+          }
+      - name: Compile and run the original XB9-117 dispatch regression
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/objc-registry-dispatch"
+          & (Get-Command clang.exe -ErrorAction Stop).Source -target x86_64-pc-windows-msvc -std=c11 -O2 -Wall -Wextra -Werror -Iruntime/windows runtime/windows/objc_dispatch.c runtime/windows/objc_dispatch_thunk_manager.c runtime/windows/objc_dispatch_entry.S tests/xb9/objc_dispatch_probe.c -o (Join-Path $out "objc_dispatch_probe.exe")
+          if ($LASTEXITCODE -ne 0) { throw "XB9-117 dispatch regression compilation failed: $LASTEXITCODE" }
+          & (Join-Path $out "objc_dispatch_probe.exe")
+          if ($LASTEXITCODE -ne 0) { throw "XB9-117 dispatch regression failed: $LASTEXITCODE" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb9-124-objc-registry-dispatch
+          path: build/xb9/objc-registry-dispatch
+          if-no-files-found: warn
+          retention-days: 14
