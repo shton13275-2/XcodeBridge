@@ -76,7 +76,6 @@ static int test_mapped_pointer_validation(void) {
 
     count = 99u;
     candidates[0].image_index = 77u;
-    memset(&candidates[0], 0, sizeof(candidates[0]));
     initialize(&discovery, &application, mapping, &view, refs);
     {
         uint64_t wrong = (uint64_t)(uintptr_t)(mapping + 0x220u);
@@ -86,7 +85,7 @@ static int test_mapped_pointer_validation(void) {
             &discovery, &application, &view, 1u,
             candidates, 2u, &count) !=
             XB9_OBJC_SELREFS_PLAN_POINTER_MISMATCH ||
-        count != 0u || candidates[0].image_index != 0u)
+        count != 0u || candidates[0].image_index != 77u)
         return 3;
     return 0;
 }
