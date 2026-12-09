@@ -297,6 +297,7 @@ static int parse_methods(const objc_image *image, uint64_t list_vm,
             !read_vm_string(image, name_vm, method->selector) ||
             !read_vm_string(image, types_vm, method->type_encoding))
             return 0;
+        method->selector_vm_address = name_vm;
         method->implementation_vm_address = imp_vm;
     }
     *inout_count += (size_t)count;
