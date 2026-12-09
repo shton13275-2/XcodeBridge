@@ -21,15 +21,17 @@ static int xb9_objc_selector_name_valid(
            name[0] != '\0';
 }
 
-static const xb9_objc_class *xb9_objc_class_for_guest_address(
+static const xb9_objc_class *xb9_objc_class_for_guest_pointer(
     const xb9_objc_registry *registry,
-    uint64_t guest_class_address) {
+    uint64_t guest_class_pointer) {
     size_t index;
-    if (registry == NULL || guest_class_address == 0u) return NULL;
+    if (registry == NULL || guest_class_pointer == 0u) return NULL;
     for (index = 0u; index < registry->class_count; ++index) {
         const xb9_objc_class *class_object = registry->classes[index];
         if (class_object != NULL &&
-            class_object->guest_class_address == guest_class_address)
+            (class_object->guest_class_address == guest_class_pointer ||
+             (uint64_t)class_object->mapped_class_address ==
+                 guest_class_pointer))
             return class_object;
     }
     return NULL;
@@ -68,7 +70,7 @@ static xb9_objc_dispatch_status xb9_objc_guest_super2_translate(
 
     if (guest_record.receiver == 0u)
         return XB9_OBJC_DISPATCH_NIL_RECEIVER;
-    current_class = xb9_objc_class_for_guest_address(
+    current_class = xb9_objc_class_for_guest_pointer(
         registry, guest_record.current_class);
     if (current_class == NULL)
         return XB9_OBJC_DISPATCH_UNKNOWN_CLASS;
@@ -193,11 +195,19 @@ xb9_objc_dispatch_status xb9_objc_registry_validate(
             return XB9_OBJC_DISPATCH_INVALID_REGISTRY;
 
         if (registry->read_guest_memory != NULL) {
-            if (class_object->guest_class_address == 0u)
+            if (class_object->guest_class_address == 0u ||
+                class_object->mapped_class_address == 0u)
                 return XB9_OBJC_DISPATCH_INVALID_REGISTRY;
             for (other_index = 0u; other_index < class_index; ++other_index) {
-                if (registry->classes[other_index]->guest_class_address ==
-                    class_object->guest_class_address)
+                const xb9_objc_class *prior = registry->classes[other_index];
+                if (prior->guest_class_address ==
+                        class_object->guest_class_address ||
+                    prior->mapped_class_address ==
+                        class_object->mapped_class_address ||
+                    prior->guest_class_address ==
+                        (uint64_t)class_object->mapped_class_address ||
+                    (uint64_t)prior->mapped_class_address ==
+                        class_object->guest_class_address)
                     return XB9_OBJC_DISPATCH_INVALID_REGISTRY;
             }
         }
