@@ -32,12 +32,15 @@ static int test_ordinal_and_local_resolution(void) {
     set_class(&base[0],"Parent",0x2000u,0u);
     set_class(&base[1],"LocalChild",0x2040u,0x2000u);
     memset(images,0,sizeof(images));
+    puts("XB9_120_TEST1_INPUTS_READY"); fflush(stdout);
     images[0].dependency_install_names=deps; images[0].dependency_count=1u;
     images[0].classes=app; images[0].class_count=2u;
     images[1].install_name="@rpath/libBase.dylib";
     images[1].classes=base; images[1].class_count=2u;
+    puts("XB9_120_TEST1_BEFORE_LINK"); fflush(stdout);
     if(xb9_objc_class_graph_link(images,2u,nodes,4u,&count)!=
        XB9_OBJC_CLASS_GRAPH_OK||count!=4u)return 1;
+    puts("XB9_120_TEST1_AFTER_LINK"); fflush(stdout);
     if(nodes[0].superclass_resolution!=XB9_OBJC_SUPERCLASS_RESOLVED_IMPORTED||
        nodes[0].superclass_image_index!=1u||
        nodes[0].superclass_class_index!=0u)return 2;
