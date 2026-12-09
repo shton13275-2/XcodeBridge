@@ -201,29 +201,42 @@ static int xb9_test_unreadable_host_range_rejected(void) {
     xb9_objc_guest_memory_space space;
     SYSTEM_INFO system_info;
     DWORD old_protection = 0u;
-    void *allocation;
+    void *reserved;
+    void *no_access;
 
     xb9_objc_guest_memory_space_init(&space);
     GetSystemInfo(&system_info);
-    allocation = VirtualAlloc(
+    reserved = VirtualAlloc(
+        NULL, system_info.dwPageSize, MEM_RESERVE, PAGE_NOACCESS);
+    if (reserved == NULL) return 1;
+    if (xb9_objc_guest_memory_space_add_host_range(
+            &space, reserved, (size_t)system_info.dwPageSize) !=
+        XB9_OBJC_GUEST_MEMORY_UNREADABLE) {
+        (void)VirtualFree(reserved, 0u, MEM_RELEASE);
+        return 2;
+    }
+    if (!VirtualFree(reserved, 0u, MEM_RELEASE))
+        return 3;
+
+    no_access = VirtualAlloc(
         NULL, system_info.dwPageSize, MEM_RESERVE | MEM_COMMIT,
         PAGE_READWRITE);
-    if (allocation == NULL) return 1;
+    if (no_access == NULL) return 4;
     if (!VirtualProtect(
-            allocation, system_info.dwPageSize, PAGE_NOACCESS,
+            no_access, system_info.dwPageSize, PAGE_NOACCESS,
             &old_protection)) {
-        (void)VirtualFree(allocation, 0u, MEM_RELEASE);
-        return 2;
+        (void)VirtualFree(no_access, 0u, MEM_RELEASE);
+        return 5;
     }
 
     if (xb9_objc_guest_memory_space_add_host_range(
-            &space, allocation, (size_t)system_info.dwPageSize) !=
+            &space, no_access, (size_t)system_info.dwPageSize) !=
         XB9_OBJC_GUEST_MEMORY_UNREADABLE) {
-        (void)VirtualFree(allocation, 0u, MEM_RELEASE);
-        return 3;
+        (void)VirtualFree(no_access, 0u, MEM_RELEASE);
+        return 6;
     }
-    if (!VirtualFree(allocation, 0u, MEM_RELEASE))
-        return 4;
+    if (!VirtualFree(no_access, 0u, MEM_RELEASE))
+        return 7;
     return 0;
 }
 
