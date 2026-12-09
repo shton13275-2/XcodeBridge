@@ -623,6 +623,27 @@ xb9_objc_registration_status xb9_objc_runtime_registration_plan_build(
                     goto fail;
                 }
 
+                if (!xb9_objc_map_range(
+                        application, image_index,
+                        metadata_method->selector_vm_address,
+                        selector_length + 1u, 1,
+                        &method_candidate->selector_host_address)) {
+                    xb9_objc_set_diagnostic(
+                        diagnostic,
+                        XB9_OBJC_REGISTRATION_METADATA_MISMATCH,
+                        image_index, class_index, method_index,
+                        XB9_OBJC_CLASS_GRAPH_OK);
+                    status = XB9_OBJC_REGISTRATION_METADATA_MISMATCH;
+                    goto fail;
+                }
+                if (memcmp(
+                        (const void *)method_candidate->selector_host_address,
+                        metadata_method->selector,
+                        selector_length + 1u) != 0) {
+                    status = XB9_OBJC_REGISTRATION_METADATA_MISMATCH;
+                    goto fail;
+                }
+
                 entry_size = metadata_method->relative_entry != 0u ? 12u : 24u;
                 if ((metadata_method->relative_entry != 0u &&
                      (metadata_method->entry_vm_address & 3u) != 0u) ||
@@ -657,6 +678,8 @@ xb9_objc_registration_status xb9_objc_runtime_registration_plan_build(
 
                 method_candidate->image_index = image_index;
                 method_candidate->class_index = class_index;
+                method_candidate->selector_vm_address =
+                    metadata_method->selector_vm_address;
                 method_candidate->entry_vm_address =
                     metadata_method->entry_vm_address;
                 method_candidate->implementation_vm_address =
