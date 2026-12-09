@@ -58,6 +58,75 @@ static size_t make_fixture(uint8_t bytes[FIXTURE_SIZE]) {
     memcpy(bytes+0xA30u,"q@:q",sizeof("q@:q"));
     return FIXTURE_SIZE;
 }
+
+static void put16le(uint8_t *p, uint16_t v) {
+    p[0]=(uint8_t)v; p[1]=(uint8_t)(v>>8u);
+}
+static void put_chain_rebase(uint8_t *bytes, size_t slot,
+                             uint64_t target_offset, uint16_t next) {
+    put64le(bytes+slot, target_offset | ((uint64_t)next << 51u));
+}
+static void add_chained_fixups(uint8_t bytes[FIXTURE_SIZE]) {
+    const uint32_t command_size = 72u + 5u * 80u;
+    const size_t chained_command = 32u + (size_t)command_size;
+    const size_t payload_offset = 0xC00u;
+    const char import_name[] = "_OBJC_CLASS_$_XB9Base";
+    uint8_t *payload = bytes + payload_offset;
+
+    /* The test image's only segment doubles as __TEXT so its image base is
+     * explicit and matches the format-6 chained rebase interpretation. */
+    put_name(bytes + 32u + 8u, "__TEXT");
+    put_name(bytes + 32u + 72u + 16u, "__TEXT");
+    put_name(bytes + 32u + 72u + 80u + 16u, "__TEXT");
+    put_name(bytes + 32u + 72u + 160u + 16u, "__TEXT");
+    put_name(bytes + 32u + 72u + 240u + 16u, "__TEXT");
+    put_name(bytes + 32u + 72u + 320u + 16u, "__TEXT");
+
+    put32le(bytes+16u, 2u);
+    put32le(bytes+20u, command_size + 16u);
+    put32le(bytes+chained_command, UINT32_C(0x80000034));
+    put32le(bytes+chained_command+4u, 16u);
+    put32le(bytes+chained_command+8u, (uint32_t)payload_offset);
+    put32le(bytes+chained_command+12u,
+            64u + (uint32_t)sizeof(import_name));
+
+    memset(payload, 0, 64u + sizeof(import_name));
+    put32le(payload, 0u);       /* fixups version */
+    put32le(payload+4u, 28u);   /* starts_offset */
+    put32le(payload+8u, 60u);   /* imports_offset */
+    put32le(payload+12u, 64u);  /* symbols_offset */
+    put32le(payload+16u, 1u);   /* imports_count */
+    put32le(payload+20u, 1u);   /* DYLD_CHAINED_IMPORT */
+    put32le(payload+24u, 0u);   /* uncompressed symbols */
+    put32le(payload+28u, 1u);   /* starts segment count */
+    put32le(payload+32u, 8u);   /* relative starts-in-segment offset */
+    put32le(payload+36u, 24u);  /* starts-in-segment size */
+    put16le(payload+40u, 4096u);
+    put16le(payload+42u, 6u);   /* DYLD_CHAINED_PTR_64_OFFSET */
+    put64le(payload+44u, 0u);   /* segment offset from __TEXT */
+    put32le(payload+52u, 0u);
+    put16le(payload+56u, 1u);   /* one page */
+    put16le(payload+58u, 0x400u);
+    put32le(payload+60u, 1u);   /* dylib ordinal 1, symbol offset 0 */
+    memcpy(payload+64u, import_name, sizeof(import_name));
+
+    /* One validated chain covers the pointer fields used by classlist,
+     * class_t/class_ro_t, the absolute method list, and selrefs. */
+    put_chain_rebase(bytes, 0x400u, 0x500u, 2u);
+    put_chain_rebase(bytes, 0x408u, 0x540u, 70u);
+    put_chain_rebase(bytes, 0x520u, 0x600u, 10u);
+    put64le(bytes+0x548u, (UINT64_C(1) << 63u) | (UINT64_C(6) << 51u));
+    put_chain_rebase(bytes, 0x560u, 0x680u, 46u);
+    put_chain_rebase(bytes, 0x618u, 0x900u, 2u);
+    put_chain_rebase(bytes, 0x620u, 0x700u, 30u);
+    put_chain_rebase(bytes, 0x698u, 0x910u, 2u);
+    put_chain_rebase(bytes, 0x6A0u, 0x740u, 26u);
+    put_chain_rebase(bytes, 0x708u, 0x930u, 2u);
+    put_chain_rebase(bytes, 0x710u, 0xA20u, 2u);
+    put_chain_rebase(bytes, 0x718u, 0xB00u, 130u);
+    put_chain_rebase(bytes, 0xA00u, 0x940u, 0u);
+}
+
 static int write_file(const char *path,const uint8_t *bytes,size_t size) {
     FILE *file=fopen(path,"wb"); if(file==NULL)return 0;
     if(fwrite(bytes,1u,size,file)!=size){(void)fclose(file);return 0;}
@@ -99,9 +168,41 @@ int main(int argc,char **argv) {
     if(status!=XB9_OBJC_METADATA_UNSUPPORTED_FORMAT||
        class_count!=0u||method_count!=0u)return 17;
     xb_macho_free_file_slice(slice);
+    slice = NULL;
+
+    /* Run the same metadata reader against an image whose pointer fields are
+     * encoded as format-6 chained rebases, with an imported superclass bind. */
+    (void)make_fixture(fixture);
+    add_chained_fixups(fixture);
+    if(!write_file(argv[1],fixture,sizeof(fixture)))return 18;
+    file_status=xb_macho_read_file_slice_for_arch(
+        XB_MACHO_CPU_TYPE_X86_64,argv[1],&slice,&slice_size);
+    if(file_status!=XB_MACHO_FILE_READER_OK)return 19;
+    memset(classes,0,sizeof(classes)); memset(methods,0,sizeof(methods));
+    class_count=0u; method_count=0u;
+    status=xb9_objc_metadata_inspect_macho_with_chained_fixups(
+        slice,slice_size,classes,4u,&class_count,methods,4u,&method_count);
+    if(status!=XB9_OBJC_METADATA_OK||class_count!=2u||method_count!=2u)
+        return 20;
+    if(strcmp(classes[0].name,"XB9Base")!=0||
+       strcmp(classes[1].name,"XB9Child")!=0||
+       classes[1].superclass_vm_address!=0u||
+       classes[1].superclass_is_bound==0u||
+       classes[1].superclass_library_ordinal!=1||
+       strcmp(classes[1].superclass_import_symbol,"_OBJC_CLASS_$_XB9Base")!=0)
+        return 21;
+    if(strcmp(methods[0].selector,"baseMethod")!=0||
+       strcmp(methods[1].selector,"childIndirect")!=0||
+       methods[0].implementation_vm_address!=VM_BASE+0xB00u||
+       methods[1].implementation_vm_address!=VM_BASE+0xB10u)
+        return 22;
+    xb_macho_free_file_slice(slice);
+
     puts("XB9_118_REAL_MACHO_FILE_TO_OBJC_CLASS_METHOD_METADATA_OK");
     puts("XB9_118_INHERITANCE_SELECTOR_TYPES_AND_IMP_VMADDR_OK");
     puts("XB9_118_RELATIVE_METHOD_LIST_AND_INDIRECT_SELECTOR_OK");
     puts("XB9_118_BOUNDS_CAPACITY_AND_FAIL_CLOSED_OK");
+    puts("XB9_119_CHAINED_REBASES_PATCHED_IN_PRIVATE_OVERLAY_OK");
+    puts("XB9_119_IMPORTED_SUPERCLASS_BIND_RETAINED_AS_SYMBOL_OK");
     return 0;
 }
