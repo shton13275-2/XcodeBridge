@@ -69,8 +69,12 @@ static void put_chain_rebase(uint8_t *bytes, size_t slot,
 static void add_chained_fixups(uint8_t bytes[FIXTURE_SIZE]) {
     const uint32_t command_size = 72u + 5u * 80u;
     const size_t chained_command = 32u + (size_t)command_size;
+    uint8_t *dependency_command = bytes + chained_command + 16u;
     const size_t payload_offset = 0xC00u;
     const char import_name[] = "_OBJC_CLASS_$_XB9Base";
+    const char dependency_name[] = "/usr/lib/libXB9Base.dylib";
+    const size_t dependency_command_size =
+        (24u + sizeof(dependency_name) + 3u) & ~(size_t)3u;
     uint8_t *payload = bytes + payload_offset;
 
     /* The test image's only segment doubles as __TEXT so its image base is
@@ -82,13 +86,17 @@ static void add_chained_fixups(uint8_t bytes[FIXTURE_SIZE]) {
     put_name(bytes + 32u + 72u + 240u + 16u, "__TEXT");
     put_name(bytes + 32u + 72u + 320u + 16u, "__TEXT");
 
-    put32le(bytes+16u, 2u);
-    put32le(bytes+20u, command_size + 16u);
+    put32le(bytes+16u, 3u);
+    put32le(bytes+20u, command_size + 16u + (uint32_t)dependency_command_size);
     put32le(bytes+chained_command, UINT32_C(0x80000034));
     put32le(bytes+chained_command+4u, 16u);
     put32le(bytes+chained_command+8u, (uint32_t)payload_offset);
     put32le(bytes+chained_command+12u,
             64u + (uint32_t)sizeof(import_name));
+    put32le(dependency_command, UINT32_C(0x0C));
+    put32le(dependency_command+4u, (uint32_t)dependency_command_size);
+    put32le(dependency_command+8u, 24u);
+    memcpy(dependency_command+24u, dependency_name, sizeof(dependency_name));
 
     memset(payload, 0, 64u + sizeof(import_name));
     put32le(payload, 0u);       /* fixups version */
@@ -123,7 +131,7 @@ static void add_chained_fixups(uint8_t bytes[FIXTURE_SIZE]) {
     put_chain_rebase(bytes, 0x6A0u, 0x740u, 26u);
     put_chain_rebase(bytes, 0x708u, 0x930u, 2u);
     put_chain_rebase(bytes, 0x710u, 0xA20u, 2u);
-    put_chain_rebase(bytes, 0x718u, 0xB00u, 130u);
+    put_chain_rebase(bytes, 0x718u, 0xB00u, 186u);
     put_chain_rebase(bytes, 0xA00u, 0x940u, 0u);
 }
 
