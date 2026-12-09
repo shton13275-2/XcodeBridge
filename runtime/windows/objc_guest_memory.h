@@ -43,7 +43,15 @@ typedef enum xb9_objc_guest_memory_status {
  * caller may register a host stack interval as an identity-mapped range.
  *
  * The region table is caller-owned and must outlive every thunk/registry that
- * uses xb9_objc_guest_memory_space_read as its reader.
+ * uses xb9_objc_guest_memory_space_read as its reader. Mapped application
+ * allocations must remain mapped and retain their protections until then.
+ * Explicit host ranges (such as stack intervals) must also remain committed,
+ * readable, and at the same address until the final reader call has ended.
+ *
+ * Registration uses VirtualQuery to reject uncommitted, PAGE_NOACCESS, and
+ * PAGE_GUARD ranges. This checks the current Windows page state; callers must
+ * still prevent the underlying mapping or stack lifetime from ending after
+ * registration and before the registry/thunks are destroyed.
  */
 typedef struct xb9_objc_guest_memory_space {
     uint64_t owner_cookie;
