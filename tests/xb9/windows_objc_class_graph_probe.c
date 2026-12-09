@@ -1,16 +1,24 @@
 #include "objc_class_graph.h"
 #include <stdio.h>
 #include <string.h>
+static void copy_test_string(char *destination, size_t capacity,
+                              const char *source) {
+    size_t length = strlen(source);
+    if (length >= capacity) length = capacity - 1u;
+    memcpy(destination, source, length);
+    destination[length] = '\0';
+}
 static void set_class(xb9_objc_metadata_class *r,const char *name,
                       uint64_t address,uint64_t super_address) {
     memset(r,0,sizeof(*r)); r->class_vm_address=address;
-    r->superclass_vm_address=super_address; (void)strcpy(r->name,name);
+    r->superclass_vm_address=super_address; copy_test_string(r->name,sizeof(r->name),name);
 }
 static void set_bound(xb9_objc_metadata_class *r,int32_t ordinal,
                       const char *symbol) {
     r->superclass_vm_address=0u; r->superclass_is_bound=1u;
     r->superclass_library_ordinal=ordinal;
-    (void)strcpy(r->superclass_import_symbol,symbol);
+    copy_test_string(r->superclass_import_symbol,
+                     sizeof(r->superclass_import_symbol),symbol);
 }
 static int test_ordinal_and_local_resolution(void) {
     xb9_objc_metadata_class app[2],base[2];
