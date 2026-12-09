@@ -8,7 +8,7 @@ Remove the host-pointer assumption from the real `objc_msgSendSuper2` dispatch p
 
 - Extend the immutable dispatch class record with its preferred guest `class_t` VM address. The registry builder copies this address from each XB9-121 class candidate and rejects zero or duplicate addresses.
 - Add `xb9_objc_guest_memory_read_fn`. The callback receives a guest virtual address, destination buffer, and byte count; it must copy the entire requested range or fail. A guest pointer is never converted into a directly dereferenceable host pointer on this path.
-- Add `xb9_objc_runtime_registry_build_with_guest_memory_reader`. The existing builder remains as a compatibility wrapper for synthetic XB9-117 tests. The callback and its context must outlive all dispatch thunks that use the registry.
+- Add `xb9_objc_runtime_registry_build_with_guest_memory_reader`. The existing builder remains as a compatibility wrapper for synthetic XB9-117 tests. The callback and its context must outlive all dispatch thunks that use the registry; callbacks must be thread-safe and reentrant because dispatch can be concurrent or recursive.
 - For super2 sends with a configured reader, require an aligned, nonzero descriptor address whose full two-pointer range does not overflow the 64-bit address space. Copy the descriptor through the callback, preserve its guest receiver, and resolve its `current_class` by exact match against either the registered preferred guest VM address or the rebased host mapping address. The latter is important because the existing Mach-O rebase path writes mapped host pointers into relocated pointer slots.
 - Pass the translated host-side class record to the existing superclass lookup. The assembly gateway still restores the original guest receiver into RDI and canonical selector into RSI before tail-transferring to the selected IMP.
 - Fail closed for unreadable/misaligned descriptors, unknown guest Class addresses, and nil receivers. No `isa` bits or private object layout are read.
@@ -22,7 +22,7 @@ The Windows 2025 registry/dispatch workflow compiles with Clang `-Wall -Wextra -
 - An unreadable guest descriptor is rejected without dereferencing that numeric address as a host pointer.
 - Unknown class addresses and nil receivers fail closed without entering an IMP.
 - A missing reader cannot activate the host-pointer fallback for metadata-backed classes; that compatibility path is limited to addressless XB9-117 synthetic classes.
-- Zero or duplicate guest class VM addresses are rejected while registry output remains unpublished.
+- Zero, duplicate, unaligned, or cross-domain colliding guest/mapped class addresses are rejected while registry output remains unpublished.
 - A metadata-backed registry created without a guest-memory reader rejects super2 before treating the descriptor address as host memory.
 - The inherited XB9-117 host-readable synthetic `objc_super` regression remains intact.
 
