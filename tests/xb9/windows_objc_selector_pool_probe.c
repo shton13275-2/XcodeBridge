@@ -124,13 +124,16 @@ static int test_overlapping_outputs_rejected(void) {
     size_t entry_count = 55u, alias_count = 66u;
 
     memset(&method, 0, sizeof(method));
+    memset(entries, 0, sizeof(entries));
+    entries[0].identifier = 123u;
     set_method(&method, (uintptr_t)copy, "copy");
     if (xb9_objc_selector_pool_build(
             &method, 1u,
             entries, 1u, &entry_count,
             (xb9_objc_selector_alias *)(void *)entries, 1u, &alias_count) !=
         XB9_OBJC_SELECTOR_POOL_INVALID_ARGUMENT ||
-        entry_count != 0u || alias_count != 0u)
+        entry_count != 55u || alias_count != 66u ||
+        entries[0].identifier != 123u)
         return 1;
     return 0;
 }
