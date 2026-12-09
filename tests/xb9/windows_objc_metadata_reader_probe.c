@@ -49,7 +49,7 @@ static size_t make_fixture(uint8_t bytes[FIXTURE_SIZE]) {
     put32le(bytes+0x740u,UINT32_C(0x8000000C)); put32le(bytes+0x744u,1u);
     put32le(bytes+0x748u,0x2B8u); put32le(bytes+0x74Cu,0x2E4u);
     put32le(bytes+0x750u,0x3C0u);
-    put64le(bytes+0xA00u,VM_BASE+0x980u);
+    put64le(bytes+0xA00u,VM_BASE+0x940u);
     memcpy(bytes+0x900u,"XB9Base",sizeof("XB9Base"));
     memcpy(bytes+0x910u,"XB9Child",sizeof("XB9Child"));
     memcpy(bytes+0x930u,"baseMethod",sizeof("baseMethod"));
