@@ -175,16 +175,13 @@ static int xb9_objc_map_range(
         {
             uint64_t allocation_offset =
                 guest_address - image->minimum_vm_address;
-            translated = (uint8_t *)image->allocation +
-                         (size_t)allocation_offset;
-        }
-        {
-            uint64_t allocation_offset =
-                guest_address - image->minimum_vm_address;
-            if (allocation_offset > (uint64_t)image->allocation_size ||
+            if (allocation_offset > (uint64_t)SIZE_MAX ||
+                allocation_offset > (uint64_t)image->allocation_size ||
                 (uint64_t)range_size >
                     (uint64_t)image->allocation_size - allocation_offset)
                 return 0;
+            translated = (uint8_t *)image->allocation +
+                         (size_t)allocation_offset;
         }
     } else {
         const xb_macho_runtime_dependency_mapping_image *mapping =
@@ -216,16 +213,13 @@ static int xb9_objc_map_range(
         {
             uint64_t allocation_offset =
                 guest_address - image->minimum_vm_address;
-            translated = (uint8_t *)image->allocation +
-                         (size_t)allocation_offset;
-        }
-        {
-            uint64_t allocation_offset =
-                guest_address - image->minimum_vm_address;
-            if (allocation_offset > (uint64_t)image->allocation_size ||
+            if (allocation_offset > (uint64_t)SIZE_MAX ||
+                allocation_offset > (uint64_t)image->allocation_size ||
                 (uint64_t)range_size >
                     (uint64_t)image->allocation_size - allocation_offset)
                 return 0;
+            translated = (uint8_t *)image->allocation +
+                         (size_t)allocation_offset;
         }
     }
 
@@ -334,6 +328,13 @@ static xb9_objc_registration_status xb9_objc_validate_unique_class_names(
              class_index < images[image_index].class_count;
              ++class_index) {
             const char *name = images[image_index].classes[class_index].name;
+            size_t name_length;
+            if (!xb9_objc_valid_string(
+                    name, XB9_OBJC_METADATA_NAME_CAPACITY, &name_length)) {
+                *out_bad_image = image_index;
+                *out_bad_class = class_index;
+                return XB9_OBJC_REGISTRATION_METADATA_MISMATCH;
+            }
             for (prior_image = 0u; prior_image <= image_index; ++prior_image) {
                 size_t limit = prior_image == image_index
                     ? class_index : images[prior_image].class_count;
