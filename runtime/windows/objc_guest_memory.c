@@ -76,7 +76,6 @@ static xb9_objc_guest_memory_status xb9_guest_memory_add_region_mutable(
     uintptr_t host_base,
     size_t size) {
     uint64_t guest_size, guest_end;
-    uintptr_t host_end;
     size_t index;
 
     if (!xb9_guest_memory_space_valid(space))
@@ -95,8 +94,6 @@ static xb9_objc_guest_memory_status xb9_guest_memory_add_region_mutable(
 
     guest_size = (uint64_t)size;
     guest_end = guest_base + guest_size;
-    host_end = host_base + size;
-    (void)host_end;
 
     for (index = 0u; index < space->region_count; ++index) {
         const xb9_objc_guest_memory_region *prior = &space->regions[index];
@@ -151,7 +148,9 @@ static xb9_objc_guest_memory_status xb9_guest_memory_add_mapped_segment(
     if (allocation == NULL || segment_vm_size == 0u ||
         segment_vm_address < minimum_vm_address ||
         segment_vm_address > UINT64_MAX - segment_vm_size ||
-        segment_vm_size > (uint64_t)SIZE_MAX)
+        segment_vm_size > (uint64_t)SIZE_MAX ||
+        initial_protection < 0 ||
+        (initial_protection & ~7) != 0)
         return XB9_OBJC_GUEST_MEMORY_MALFORMED_APPLICATION;
 
     allocation_offset = segment_vm_address - minimum_vm_address;
