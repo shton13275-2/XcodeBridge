@@ -114,7 +114,8 @@ xb9_objc_imp XB9_OBJC_WIN64_ABI xb9_objc_dispatch_resolve_win64(
     const xb9_objc_dispatch_binding *binding,
     uintptr_t receiver_or_super,
     xb9_objc_selector selector,
-    uint32_t *out_status);
+    uint32_t *out_status,
+    uintptr_t *out_guest_receiver);
 
 /* SysV entry uses R10 for the immutable binding supplied by its W^X stub. */
 uintptr_t XB9_OBJC_SYSV_ABI xb9_objc_dispatch_entry_gateway(void);
