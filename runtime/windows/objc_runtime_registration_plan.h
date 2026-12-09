@@ -60,7 +60,9 @@ typedef struct xb9_objc_runtime_method_candidate {
     size_t image_index;
     size_t class_index;
     uint64_t entry_vm_address;
+    uint64_t selector_vm_address;
     uint64_t implementation_vm_address;
+    uintptr_t selector_host_address;
     uintptr_t entry_host_address;
     uintptr_t implementation_host_address;
     uint8_t relative_entry;
