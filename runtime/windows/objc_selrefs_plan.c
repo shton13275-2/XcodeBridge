@@ -232,6 +232,9 @@ xb9_objc_selrefs_plan_status xb9_objc_selrefs_plan_build(
                 view->selrefs, byte_count))
             return XB9_OBJC_SELREFS_PLAN_INVALID_ARGUMENT;
     }
+    /* All output-alias checks passed; valid calls now start with an empty count. */
+    *out_candidate_count = 0u;
+
     if (!xb9_selrefs_application_ready(discovery, application))
         return XB9_OBJC_SELREFS_PLAN_MAPPING_NOT_READY;
 
