@@ -79,6 +79,28 @@ xb9_objc_runtime_registry_status xb9_objc_runtime_registry_build(
     size_t object_count,
     xb9_objc_runtime_registry_storage *out_storage);
 
+/*
+ * Variant that installs a checked guest-memory reader for real guest
+ * objc_super descriptors. The reader's context must outlive every thunk
+ * created from this registry. A non-NULL reader requires every class
+ * candidate to carry a unique nonzero class_vm_address.
+ */
+xb9_objc_runtime_registry_status
+xb9_objc_runtime_registry_build_with_guest_memory_reader(
+    const xb9_objc_runtime_class_candidate *classes,
+    size_t class_count,
+    const xb9_objc_runtime_method_candidate *methods,
+    size_t method_count,
+    const xb9_objc_selector_entry *selector_entries,
+    size_t selector_entry_count,
+    const xb9_objc_selector_alias *selector_aliases,
+    size_t selector_alias_count,
+    const xb9_objc_runtime_object_binding *objects,
+    size_t object_count,
+    xb9_objc_guest_memory_read_fn read_guest_memory,
+    void *guest_memory_context,
+    xb9_objc_runtime_registry_storage *out_storage);
+
 xb9_objc_runtime_registry_status xb9_objc_runtime_registry_destroy(
     xb9_objc_runtime_registry_storage *storage);
 
