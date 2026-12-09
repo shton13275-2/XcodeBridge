@@ -288,10 +288,11 @@ static int test_superclass_pointer_mismatch_is_atomic(void) {
     xb9_objc_runtime_method_candidate methods[3];
     xb9_objc_registration_diagnostic diagnostic;
     size_t class_count = 55u, method_count = 77u;
-    uintptr_t wrong_parent = (uintptr_t)(context.root_mapping + 0x500u);
+    uintptr_t wrong_parent;
     int status;
 
     if (!initialize_context(&context)) return 1;
+    wrong_parent = (uintptr_t)(context.root_mapping + 0x500u);
     install_superclass_pointer(context.root_mapping, 0x540u, wrong_parent);
     memset(classes, 0, sizeof(classes));
     memset(methods, 0, sizeof(methods));
