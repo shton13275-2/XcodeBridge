@@ -308,6 +308,7 @@ xb9_objc_metadata_status xb9_objc_metadata_inspect_selrefs_macho(
     xb9_selref_layout layout;
     xb_chained_fixups_summary summary;
     xb_chained_fixup_intent *intents = NULL;
+    xb_chained_segment_layout fixup_segments[XB_CHAINED_FIXUPS_MAX_SEGMENTS];
     xb9_objc_metadata_selref *staged = NULL;
     size_t intent_count = 0u, section_index, total = 0u, i;
     xb_chained_fixups_status fixup_status;
@@ -330,10 +331,15 @@ xb9_objc_metadata_status xb9_objc_metadata_inspect_selrefs_macho(
         if (!layout.has_text ||
             layout.segment_count > XB_CHAINED_FIXUPS_MAX_SEGMENTS)
             return XB9_OBJC_METADATA_UNSUPPORTED_FORMAT;
+        for (i = 0u; i < layout.segment_count; ++i) {
+            fixup_segments[i].vm_address = layout.segments[i].vm_address;
+            fixup_segments[i].vm_size = layout.segments[i].vm_size;
+            fixup_segments[i].file_offset = layout.segments[i].file_offset;
+            fixup_segments[i].file_size = layout.segments[i].file_size;
+        }
         fixup_status = xb_macho_validate_chained_fixups(
             slice_bytes, slice_size, layout.fixups_offset, layout.fixups_size,
-            (const xb_chained_segment_layout *)layout.segments,
-            layout.segment_count, layout.preferred_base,
+            fixup_segments, layout.segment_count, layout.preferred_base,
             layout.dependency_count, &summary);
         if (fixup_status == XB_CHAINED_FIXUPS_UNSUPPORTED)
             return XB9_OBJC_METADATA_UNSUPPORTED_FORMAT;
@@ -349,8 +355,7 @@ xb9_objc_metadata_status xb9_objc_metadata_inspect_selrefs_macho(
         }
         fixup_status = xb_macho_collect_chained_fixups(
             slice_bytes, slice_size, layout.fixups_offset, layout.fixups_size,
-            (const xb_chained_segment_layout *)layout.segments,
-            layout.segment_count, layout.preferred_base,
+            fixup_segments, layout.segment_count, layout.preferred_base,
             layout.dependency_count, intents, (size_t)summary.pointer_count,
             &intent_count, &summary);
         if (fixup_status != XB_CHAINED_FIXUPS_OK ||
