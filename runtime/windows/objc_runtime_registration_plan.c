@@ -172,8 +172,12 @@ static int xb9_objc_map_range(
             break;
         }
         if (!matched) return 0;
-        translated = xb_macho_vm_address_to_host(image, guest_address);
-        if (translated == NULL) return 0;
+        {
+            uint64_t allocation_offset =
+                guest_address - image->minimum_vm_address;
+            translated = (uint8_t *)image->allocation +
+                         (size_t)allocation_offset;
+        }
         {
             uint64_t allocation_offset =
                 guest_address - image->minimum_vm_address;
@@ -209,9 +213,12 @@ static int xb9_objc_map_range(
             break;
         }
         if (!matched) return 0;
-        translated = xb_macho_dylib_vm_address_to_host(
-            image, guest_address);
-        if (translated == NULL) return 0;
+        {
+            uint64_t allocation_offset =
+                guest_address - image->minimum_vm_address;
+            translated = (uint8_t *)image->allocation +
+                         (size_t)allocation_offset;
+        }
         {
             uint64_t allocation_offset =
                 guest_address - image->minimum_vm_address;
@@ -280,7 +287,9 @@ static xb9_objc_registration_status xb9_objc_validate_metadata_views(
                 discovered->dependencies[dependency_index].install_name;
             if (!xb9_objc_valid_string(
                     actual, XB9_OBJC_CLASS_GRAPH_NAME_LIMIT, &ignored) ||
-                strcmp(actual, expected) != 0)
+                !xb9_objc_valid_string(
+                    expected, sizeof(discovered->dependencies[dependency_index].install_name),
+                    &ignored) || strcmp(actual, expected) != 0)
                 return XB9_OBJC_REGISTRATION_METADATA_MISMATCH;
         }
 
