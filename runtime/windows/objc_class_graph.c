@@ -109,6 +109,8 @@ static xb9_objc_class_graph_status resolve_parent(
     const char *target_name;
     int imported = 0;
     *parent_flat_index = SIZE_MAX;
+    printf("XB9_120_PARENT_INIT class=%zu value=%llu\\n", class_index,
+           (unsigned long long)*parent_flat_index); fflush(stdout);
     node->image_index = image_index;
     node->class_index = class_index;
     node->superclass_image_index = SIZE_MAX;
@@ -183,6 +185,9 @@ static xb9_objc_class_graph_status resolve_parent(
         image_bases[target_image] > SIZE_MAX - target_class)
         return XB9_OBJC_CLASS_GRAPH_MALFORMED_METADATA;
     *parent_flat_index = image_bases[target_image] + target_class;
+    printf("XB9_120_PARENT_SET class=%zu target=%zu value=%llu\\n",
+           class_index, target_class,
+           (unsigned long long)*parent_flat_index); fflush(stdout);
     return XB9_OBJC_CLASS_GRAPH_OK;
 }
 static int graph_has_cycle(
