@@ -34,8 +34,11 @@ original caller because the gateway uses a tail transfer rather than a C
 wrapper around the IMP.
 
 The Win64 resolver receives only the immutable binding, original receiver
-(or a host-readable synthetic super descriptor), selector, and a status
-pointer. It does not consume or rebuild the method's remaining arguments.
+(or a host-readable synthetic super descriptor), selector, a status pointer,
+and an output slot for the actual guest receiver. For super2 sends it resolves
+from current_class->superclass but returns super_record->receiver; the gateway
+restores that actual receiver in RDI before tail-transferring to the IMP. It
+does not consume or rebuild the method's remaining arguments.
 No per-call global or TLS scratch is used by the gateway; each invocation owns
 its save area on the native stack.
 
