@@ -49,6 +49,53 @@ class BundleAnalysisTests(unittest.TestCase):
         self.assertTrue(report["evidence_assessment"]["all_discovered_macho_files_parsed"])
         self.assertFalse(report["evidence_assessment"]["xcode_runtime_compatibility_established"])
 
+    def test_framework_dependency_inventory_correlates_local_and_system_frameworks(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "Xcode.app"
+            app = root / "Contents" / "Developer" / "Applications" / "Tool.app" / "Tool"
+            framework = root / "Contents" / "Frameworks" / "Example.framework" / "Versions" / "A" / "Example"
+            app.parent.mkdir(parents=True)
+            framework.parent.mkdir(parents=True)
+            app.write_bytes(macho_image(["@rpath/Example.framework/Versions/A/Example"]))
+            framework.write_bytes(macho_image(
+                dependencies=["/System/Library/Frameworks/Foundation.framework/Foundation"],
+                install_name="@rpath/Example.framework/Versions/A/Example",
+            ))
+            report = analyze_bundle(root)
+
+        inventory = report["framework_dependency_inventory"]
+        self.assertEqual(inventory["schema_version"], 1)
+        self.assertEqual(inventory["summary"]["framework_bundles"], 1)
+        local = next(item for item in inventory["references"] if item["framework_name"] == "Example")
+        system = next(item for item in inventory["references"] if item["framework_name"] == "Foundation")
+        self.assertEqual(local["scope"], "bundle_framework")
+        self.assertEqual(local["resolution"], "resolved_exact")
+        self.assertTrue(local["target_framework"].endswith("Example.framework"))
+        self.assertEqual(system["scope"], "system_framework")
+        self.assertEqual(system["resolution"], "system_dependency")
+        example = inventory["frameworks"][0]
+        self.assertEqual(len(example["macho_images"]), 1)
+        self.assertTrue(example["referenced_by_non_framework_image"])
+        self.assertEqual(example["outgoing_references"], [
+            "/System/Library/Frameworks/Foundation.framework/Foundation"
+        ])
+
+    def test_unresolved_reference_to_known_framework_is_not_marked_resolved(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "Xcode.app"
+            app = root / "Contents" / "MacOS" / "Xcode"
+            framework = root / "Contents" / "Frameworks" / "Missing.framework"
+            app.parent.mkdir(parents=True)
+            framework.mkdir(parents=True)
+            app.write_bytes(macho_image(["@rpath/Missing.framework/Missing"]))
+            report = analyze_bundle(root)
+
+        reference = report["framework_dependency_inventory"]["references"][0]
+        self.assertEqual(reference["framework_name"], "Missing")
+        self.assertEqual(reference["scope"], "bundle_framework_unresolved")
+        self.assertEqual(reference["resolution"], "requires_rpath_expansion")
+        self.assertIsNone(reference["target_framework"])
+
     def test_dyld_tokens_are_not_misreported_as_resolved(self):
         with tempfile.TemporaryDirectory() as temporary:
             binary = Path(temporary) / "Tool"
