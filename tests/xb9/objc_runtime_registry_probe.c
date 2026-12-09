@@ -283,7 +283,7 @@ static int xb9_test_guest_class_addresses_are_unique(void) {
     if (xb9_objc_runtime_registry_build_with_guest_memory_reader(
             classes, 2u, methods, 2u, entries, entry_count,
             aliases, alias_count, objects, 1u,
-            xb9_test_guest_memory_read, &g_guest_super_descriptor,
+            xb9_objc_guest_memory_space_read, &g_guest_memory_space,
             &storage) != XB9_OBJC_RUNTIME_REGISTRY_MALFORMED_CANDIDATES ||
         storage.owner_cookie != 0u || storage.owned_classes != NULL)
         return 2;
@@ -292,7 +292,7 @@ static int xb9_test_guest_class_addresses_are_unique(void) {
     if (xb9_objc_runtime_registry_build_with_guest_memory_reader(
             classes, 2u, methods, 2u, entries, entry_count,
             aliases, alias_count, objects, 1u,
-            xb9_test_guest_memory_read, &g_guest_super_descriptor,
+            xb9_objc_guest_memory_space_read, &g_guest_memory_space,
             &storage) != XB9_OBJC_RUNTIME_REGISTRY_MALFORMED_CANDIDATES ||
         storage.owner_cookie != 0u || storage.owned_classes != NULL)
         return 3;
@@ -302,7 +302,7 @@ static int xb9_test_guest_class_addresses_are_unique(void) {
     if (xb9_objc_runtime_registry_build_with_guest_memory_reader(
             classes, 2u, methods, 2u, entries, entry_count,
             aliases, alias_count, objects, 1u,
-            xb9_test_guest_memory_read, &g_guest_super_descriptor,
+            xb9_objc_guest_memory_space_read, &g_guest_memory_space,
             &storage) != XB9_OBJC_RUNTIME_REGISTRY_MALFORMED_CANDIDATES ||
         storage.owner_cookie != 0u || storage.owned_classes != NULL)
         return 4;
@@ -312,7 +312,7 @@ static int xb9_test_guest_class_addresses_are_unique(void) {
     if (xb9_objc_runtime_registry_build_with_guest_memory_reader(
             classes, 2u, methods, 2u, entries, entry_count,
             aliases, alias_count, objects, 1u,
-            xb9_test_guest_memory_read, &g_guest_super_descriptor,
+            xb9_objc_guest_memory_space_read, &g_guest_memory_space,
             &storage) != XB9_OBJC_RUNTIME_REGISTRY_MALFORMED_CANDIDATES ||
         storage.owner_cookie != 0u || storage.owned_classes != NULL)
         return 5;
@@ -412,6 +412,7 @@ int main(void) {
     puts("XB9_124_SELREF_ALIASES_NORMALIZE_TO_CANONICAL_SEL_OK");
     puts("XB9_124_ORDINARY_OVERRIDE_AND_SUPER2_DISPATCH_OK");
     puts("XB9_125_GUEST_OBJC_SUPER_TRANSLATED_ONLY_THROUGH_CHECKED_READER_OK");
+    puts("XB9_126_OBJC_SUPER_DESCRIPTOR_READS_REGISTERED_STACK_RANGE_OK");
     puts("XB9_125_UNREADABLE_SUPER_UNKNOWN_CLASS_AND_NIL_FAIL_CLOSED_OK");
     puts("XB9_125_GUEST_CLASS_ADDRESS_MAPPING_IS_UNIQUE_AND_REQUIRED_OK");
     puts("XB9_125_MAPPED_CLASS_REGISTRY_WITHOUT_READER_FAILS_CLOSED_OK");
