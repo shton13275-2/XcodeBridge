@@ -1,6 +1,5 @@
 #include "objc_class_graph.h"
 #include <string.h>
-#include <stdio.h>
 #define XB9_OBJC_CLASS_SYMBOL_PREFIX "_OBJC_CLASS_$_"
 static int bounded_string(const char *value, size_t capacity, size_t *length) {
     const char *end;
@@ -236,6 +235,9 @@ xb9_objc_class_graph_status xb9_objc_class_graph_link(
         image_bases[i] = cursor;
         cursor += images[i].class_count;
     }
+    /* The prefix pass above leaves cursor at total_classes. Reset it before
+     * staging one graph node per input class. */
+    cursor = 0u;
     if (total > SIZE_MAX / sizeof(*staged))
         return XB9_OBJC_CLASS_GRAPH_CAPACITY_EXCEEDED;
     memset(staged, 0, total * sizeof(*staged));
@@ -250,15 +252,7 @@ xb9_objc_class_graph_status xb9_objc_class_graph_link(
         }
     }
     {
-        int cycle_status;
-        size_t debug_index;
-        for (debug_index = 0u; debug_index < total; ++debug_index) {
-            printf("XB9_120_EDGE[%zu]=%zu RES=%u\\n", debug_index,
-                   staged[debug_index].superclass_flat_index,
-                   (unsigned)staged[debug_index].superclass_resolution);
-        }
-        cycle_status = graph_has_cycle(staged, total, colors);
-        printf("XB9_120_CYCLE=%d\\n", cycle_status); fflush(stdout);
+        int cycle_status = graph_has_cycle(staged, total, colors);
         if (cycle_status != 0) {
             status = cycle_status > 0
                 ? XB9_OBJC_CLASS_GRAPH_CYCLE_DETECTED
