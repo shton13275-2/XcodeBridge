@@ -45,14 +45,14 @@ static void set_bound_parent(
 static void set_method(
     xb9_objc_metadata_method *method,
     uint64_t entry,
-    uint64_t selector,
+    uint64_t selector_address,
     uint64_t implementation,
     uint8_t relative,
     const char *selector,
     const char *encoding) {
     memset(method, 0, sizeof(*method));
     method->entry_vm_address = entry;
-    method->selector_vm_address = selector;
+    method->selector_vm_address = selector_address;
     method->implementation_vm_address = implementation;
     method->relative_entry = relative;
     copy_string(method->selector, sizeof(method->selector), selector);
