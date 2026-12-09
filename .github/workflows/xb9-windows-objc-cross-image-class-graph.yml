@@ -1,0 +1,40 @@
+name: XB9-120 Windows Objective-C cross-image class graph
+on:
+  push:
+    branches:
+      - xb9-120-objc-cross-image-class-graph
+  pull_request:
+    paths:
+      - "runtime/windows/objc_class_graph.c"
+      - "runtime/windows/objc_class_graph.h"
+      - "runtime/windows/objc_metadata_reader.h"
+      - "tests/xb9/windows_objc_class_graph_probe.c"
+      - ".github/workflows/xb9-windows-objc-cross-image-class-graph.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: xb9-windows-objc-cross-image-class-graph-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  class-graph:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile bounded cross-image Objective-C graph linker
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/objc-class-graph"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $exe = Join-Path $out "windows_objc_class_graph_probe.exe"
+          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/objc_class_graph.c tests/xb9/windows_objc_class_graph_probe.c "/Fe:$exe"
+          if ($LASTEXITCODE -ne 0) { throw "Objective-C class graph compile failed: $LASTEXITCODE" }
+      - name: Resolve dependency-backed class hierarchy
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/objc-class-graph"
+          & "$out/windows_objc_class_graph_probe.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Objective-C class graph probe failed: $LASTEXITCODE" }
