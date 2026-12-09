@@ -185,18 +185,54 @@ xb9_objc_selrefs_plan_status xb9_objc_selrefs_plan_build(
     size_t total = 0u, image_index, output_index = 0u;
     xb9_objc_selrefs_plan_status status = XB9_OBJC_SELREFS_PLAN_OK;
 
-    if (out_candidate_count == NULL)
+    if (out_candidate_count == NULL ||
+        image_view_count > XB_MACHO_RUNTIME_DISCOVERY_MAX_IMAGES ||
+        candidate_capacity > XB9_OBJC_METADATA_MAX_SELREFS)
+        return XB9_OBJC_SELREFS_PLAN_INVALID_ARGUMENT;
+    if (xb9_selrefs_overlap(
+            out_candidate_count, sizeof(*out_candidate_count),
+            out_candidates, candidate_capacity * sizeof(*out_candidates)) ||
+        xb9_selrefs_overlap(
+            out_candidate_count, sizeof(*out_candidate_count),
+            discovery, discovery == NULL ? 0u : sizeof(*discovery)) ||
+        xb9_selrefs_overlap(
+            out_candidate_count, sizeof(*out_candidate_count),
+            application, application == NULL ? 0u : sizeof(*application)) ||
+        xb9_selrefs_overlap(
+            out_candidate_count, sizeof(*out_candidate_count),
+            image_views, image_view_count * sizeof(*image_views)) ||
+        xb9_selrefs_overlap(
+            out_candidates, candidate_capacity * sizeof(*out_candidates),
+            discovery, discovery == NULL ? 0u : sizeof(*discovery)) ||
+        xb9_selrefs_overlap(
+            out_candidates, candidate_capacity * sizeof(*out_candidates),
+            application, application == NULL ? 0u : sizeof(*application)) ||
+        xb9_selrefs_overlap(
+            out_candidates, candidate_capacity * sizeof(*out_candidates),
+            image_views, image_view_count * sizeof(*image_views)))
         return XB9_OBJC_SELREFS_PLAN_INVALID_ARGUMENT;
     *out_candidate_count = 0u;
     if (discovery == NULL || application == NULL ||
         (image_view_count != 0u && image_views == NULL) ||
         image_view_count != discovery->image_count ||
-        image_view_count > XB_MACHO_RUNTIME_DISCOVERY_MAX_IMAGES ||
-        (candidate_capacity != 0u && out_candidates == NULL) ||
-        candidate_capacity > XB9_OBJC_METADATA_MAX_SELREFS ||
-        xb9_selrefs_overlap(out_candidate_count, sizeof(*out_candidate_count),
-            out_candidates, candidate_capacity * sizeof(*out_candidates)))
+        (candidate_capacity != 0u && out_candidates == NULL))
         return XB9_OBJC_SELREFS_PLAN_INVALID_ARGUMENT;
+    for (image_index = 0u; image_index < image_view_count; ++image_index) {
+        const xb9_objc_selrefs_image_view *view = &image_views[image_index];
+        size_t byte_count;
+        if (view->selref_count > XB9_OBJC_METADATA_MAX_SELREFS ||
+            view->selref_count > SIZE_MAX / sizeof(*view->selrefs))
+            return XB9_OBJC_SELREFS_PLAN_METADATA_MISMATCH;
+        byte_count = view->selref_count * sizeof(*view->selrefs);
+        if (xb9_selrefs_overlap(
+                out_candidate_count, sizeof(*out_candidate_count),
+                view->selrefs, byte_count) ||
+            xb9_selrefs_overlap(
+                out_candidates,
+                candidate_capacity * sizeof(*out_candidates),
+                view->selrefs, byte_count))
+            return XB9_OBJC_SELREFS_PLAN_INVALID_ARGUMENT;
+    }
     if (!xb9_selrefs_application_ready(discovery, application))
         return XB9_OBJC_SELREFS_PLAN_MAPPING_NOT_READY;
 
