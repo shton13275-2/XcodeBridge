@@ -22,7 +22,9 @@ xb9_objc_dispatch_entry_gateway:
     .seh_stackalloc 264
     .seh_endprologue
 
-    mov qword ptr [rsp + 32], r10
+    mov qword ptr [rsp + 232], r10
+    lea rax, [rsp + 240]
+    mov qword ptr [rsp + 32], rax
     mov dword ptr [rsp + 40], 2
 
     /* Preserve the caller's return-state scratch and all SysV GP arguments. */
@@ -44,8 +46,9 @@ xb9_objc_dispatch_entry_gateway:
     movdqu xmmword ptr [rsp + 200], xmm6
     movdqu xmmword ptr [rsp + 216], xmm7
 
-    /* Win64: RCX=binding, RDX=original RDI, R8=original RSI, R9=status*. */
-    mov rcx, qword ptr [rsp + 32]
+    /* Win64: RCX=binding, RDX=original RDI, R8=original RSI,
+     * R9=status*, fifth stack argument=out_guest_receiver*. */
+    mov rcx, qword ptr [rsp + 232]
     mov rdx, qword ptr [rsp + 56]
     mov r8, qword ptr [rsp + 64]
     lea r9, [rsp + 40]
@@ -53,6 +56,7 @@ xb9_objc_dispatch_entry_gateway:
 
     /* Keep the selected guest IMP in a volatile register across restoration. */
     mov r11, rax
+    mov r10, qword ptr [rsp + 240]
     cmp dword ptr [rsp + 40], 0
     jne .Ldispatch_nil_or_error
     test r11, r11
@@ -68,7 +72,7 @@ xb9_objc_dispatch_entry_gateway:
     movdqu xmm7, xmmword ptr [rsp + 216]
 
     mov rax, qword ptr [rsp + 48]
-    mov rdi, qword ptr [rsp + 56]
+    mov rdi, r10
     mov rsi, qword ptr [rsp + 64]
     mov rdx, qword ptr [rsp + 72]
     mov rcx, qword ptr [rsp + 80]
