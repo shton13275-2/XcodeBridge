@@ -1,4 +1,4 @@
-name: XB9-124 Windows Objective-C registry dispatch integration
+name: XB9-126 Windows Objective-C guest memory and dispatch integration
 
 on:
   pull_request:
@@ -11,6 +11,10 @@ on:
       - "runtime/windows/objc_selector_pool.c"
       - "runtime/windows/objc_runtime_registry.h"
       - "runtime/windows/objc_runtime_registry.c"
+      - "runtime/windows/objc_guest_memory.h"
+      - "runtime/windows/objc_guest_memory.c"
+      - "tests/xb9/objc_guest_memory_probe.c"
+      - "docs/architecture/xb9-126-objc-guest-memory-space.md"
       - "tests/xb9/objc_dispatch_probe.c"
       - "tests/xb9/objc_runtime_registry_probe.c"
       - "docs/architecture/xb9-124-objc-registry-dispatch-integration.md"
@@ -27,7 +31,7 @@ concurrency:
 
 jobs:
   registry-dispatch:
-    name: Build and exercise mapped Objective-C registry dispatch
+    name: Build and exercise Objective-C guest memory and registry dispatch
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
@@ -38,7 +42,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           $clang = (Get-Command clang.exe -ErrorAction Stop).Source
           & $clang --version
-          & $clang -target x86_64-pc-windows-msvc -std=c11 -O2 -Wall -Wextra -Werror -Iruntime/windows runtime/windows/objc_dispatch.c runtime/windows/objc_dispatch_thunk_manager.c runtime/windows/objc_dispatch_entry.S runtime/windows/objc_selector_pool.c runtime/windows/objc_runtime_registry.c tests/xb9/objc_runtime_registry_probe.c -o (Join-Path $out "objc_runtime_registry_probe.exe")
+          & $clang -target x86_64-pc-windows-msvc -std=c11 -O2 -Wall -Wextra -Werror -Iruntime/windows runtime/windows/objc_dispatch.c runtime/windows/objc_dispatch_thunk_manager.c runtime/windows/objc_dispatch_entry.S runtime/windows/objc_selector_pool.c runtime/windows/objc_runtime_registry.c runtime/windows/objc_guest_memory.c tests/xb9/objc_runtime_registry_probe.c -o (Join-Path $out "objc_runtime_registry_probe.exe")
           if ($LASTEXITCODE -ne 0) { throw "Objective-C registry dispatch compilation failed: $LASTEXITCODE" }
       - name: Run canonical selector, ordinary, super2, and atomicity probes
         shell: pwsh
@@ -54,11 +58,35 @@ jobs:
             "XB9_124_SELREF_ALIASES_NORMALIZE_TO_CANONICAL_SEL_OK",
             "XB9_124_ORDINARY_OVERRIDE_AND_SUPER2_DISPATCH_OK",
             "XB9_125_GUEST_OBJC_SUPER_TRANSLATED_ONLY_THROUGH_CHECKED_READER_OK",
+            "XB9_126_OBJC_SUPER_DESCRIPTOR_READS_REGISTERED_STACK_RANGE_OK",
             "XB9_125_UNREADABLE_SUPER_UNKNOWN_CLASS_AND_NIL_FAIL_CLOSED_OK",
             "XB9_125_GUEST_CLASS_ADDRESS_MAPPING_IS_UNIQUE_AND_REQUIRED_OK",
             "XB9_125_MAPPED_CLASS_REGISTRY_WITHOUT_READER_FAILS_CLOSED_OK",
             "XB9_124_UNKNOWN_SELECTOR_AND_RECEIVER_FAIL_CLOSED_OK",
             "XB9_124_REGISTRY_BUILD_FAILURE_IS_ATOMIC_OK"
+          )
+          foreach ($marker in $required) {
+            if (-not ($output -match [regex]::Escape($marker))) { throw "Missing evidence marker: $marker" }
+          }
+      - name: Compile and run the sealed guest memory space probe
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/objc-registry-dispatch"
+          $clang = (Get-Command clang.exe -ErrorAction Stop).Source
+          & $clang -target x86_64-pc-windows-msvc -std=c11 -O2 -Wall -Wextra -Werror -Iruntime/windows runtime/windows/objc_guest_memory.c tests/xb9/objc_guest_memory_probe.c -o (Join-Path $out "objc_guest_memory_probe.exe")
+          if ($LASTEXITCODE -ne 0) { throw "Objective-C guest memory space compilation failed: $LASTEXITCODE" }
+          $exe = Join-Path $out "objc_guest_memory_probe.exe"
+          $output = & $exe
+          $exitCode = $LASTEXITCODE
+          $output | Tee-Object -FilePath (Join-Path $out "guest-memory-execution.txt")
+          if ($exitCode -ne 0) { throw "Objective-C guest memory space probe failed: $exitCode" }
+          $required = @(
+            "XB9_126_ROOT_AND_DYLIB_VM_HOST_SEGMENTS_REGISTERED_OK",
+            "XB9_126_EXECUTE_ONLY_AND_CROSS_SEGMENT_READS_REJECTED_OK",
+            "XB9_126_EXPLICIT_STACK_RANGE_READABLE_AFTER_SEAL_OK",
+            "XB9_126_APPLICATION_RANGE_BUILD_FAILURE_IS_ATOMIC_OK",
+            "XB9_126_REGION_OVERLAP_AND_ADDRESS_OVERFLOW_REJECTED_OK",
+            "XB9_126_UNCOMMITTED_OR_NOACCESS_HOST_RANGES_REJECTED_OK"
           )
           foreach ($marker in $required) {
             if (-not ($output -match [regex]::Escape($marker))) { throw "Missing evidence marker: $marker" }
@@ -74,7 +102,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: xb9-124-objc-registry-dispatch
+          name: xb9-126-objc-guest-memory-space
           path: build/xb9/objc-registry-dispatch
           if-no-files-found: warn
           retention-days: 14
