@@ -1,5 +1,4 @@
 #include "objc_class_graph.h"
-#include <stdlib.h>
 #include <string.h>
 #define XB9_OBJC_CLASS_SYMBOL_PREFIX "_OBJC_CLASS_$_"
 static int bounded_string(const char *value, size_t capacity, size_t *length) {
@@ -218,7 +217,7 @@ xb9_objc_class_graph_status xb9_objc_class_graph_link(
     xb9_objc_class_graph_node *out_nodes, size_t node_capacity,
     size_t *out_node_count) {
     size_t image_bases[XB9_OBJC_CLASS_GRAPH_MAX_IMAGES];
-    xb9_objc_class_graph_node *staged = NULL;
+    xb9_objc_class_graph_node staged[XB9_OBJC_CLASS_GRAPH_MAX_CLASSES];
     uint8_t colors[XB9_OBJC_CLASS_GRAPH_MAX_CLASSES];
     size_t total = 0u, i, cursor = 0u;
     xb9_objc_class_graph_status status;
@@ -238,11 +237,7 @@ xb9_objc_class_graph_status xb9_objc_class_graph_link(
     }
     if (total > SIZE_MAX / sizeof(*staged))
         return XB9_OBJC_CLASS_GRAPH_CAPACITY_EXCEEDED;
-    staged = (xb9_objc_class_graph_node *)calloc(total, sizeof(*staged));
-    if (staged == NULL) {
-        status = XB9_OBJC_CLASS_GRAPH_CAPACITY_EXCEEDED;
-        goto cleanup;
-    }
+    memset(staged, 0, total * sizeof(*staged));
     memset(colors, 0, total * sizeof(*colors));
     for (i = 0u; i < image_count; ++i) {
         size_t j;
@@ -266,7 +261,6 @@ xb9_objc_class_graph_status xb9_objc_class_graph_link(
     *out_node_count = total;
     status = XB9_OBJC_CLASS_GRAPH_OK;
 cleanup:
-    free(staged);
     return status;
 }
 const char *xb9_objc_class_graph_status_name(
