@@ -38,8 +38,14 @@ static int test_ordinal_and_local_resolution(void) {
     images[1].install_name="@rpath/libBase.dylib";
     images[1].classes=base; images[1].class_count=2u;
     puts("XB9_120_TEST1_BEFORE_LINK"); fflush(stdout);
-    if(xb9_objc_class_graph_link(images,2u,nodes,4u,&count)!=
-       XB9_OBJC_CLASS_GRAPH_OK||count!=4u)return 1;
+    {
+        xb9_objc_class_graph_status status =
+            xb9_objc_class_graph_link(images,2u,nodes,4u,&count);
+        printf("XB9_120_TEST1_STATUS=%u COUNT=%zu\\n",
+               (unsigned)status, count);
+        fflush(stdout);
+        if(status!=XB9_OBJC_CLASS_GRAPH_OK||count!=4u)return 1;
+    }
     puts("XB9_120_TEST1_AFTER_LINK"); fflush(stdout);
     if(nodes[0].superclass_resolution!=XB9_OBJC_SUPERCLASS_RESOLVED_IMPORTED||
        nodes[0].superclass_image_index!=1u||
