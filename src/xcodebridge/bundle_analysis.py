@@ -54,6 +54,135 @@ def _bundle_binary_relationships(
     return sorted(result, key=lambda item: item["path"])
 
 
+
+def _framework_dependency_inventory(
+    inventory: dict[str, Any], dependency_report: dict[str, Any], root: Path
+) -> dict[str, Any]:
+    """Group statically observed Mach-O dependency edges by framework identity."""
+    framework_entries = [
+        item for item in inventory["entries"] if item["kind"] == "framework_bundle"
+    ]
+    framework_by_path: dict[str, dict[str, Any]] = {}
+    framework_by_name: dict[str, list[str]] = {}
+    for item in framework_entries:
+        path = item["path"]
+        name = Path(path).name[:-len(".framework")]
+        framework_by_path[path] = {
+            "path": path, "name": name, "macho_images": [],
+            "incoming_references": [], "outgoing_references": [],
+        }
+        framework_by_name.setdefault(name, []).append(path)
+
+    image_paths: dict[str, str] = {}
+    image_frameworks: dict[str, str | None] = {}
+    for image in dependency_report["images"]:
+        try:
+            relative = Path(image["path"]).resolve().relative_to(root).as_posix()
+        except (OSError, ValueError, KeyError):
+            continue
+        image_id = image["id"]
+        image_paths[image_id] = relative
+        owners = [
+            path for path in framework_by_path
+            if relative.startswith(path.rstrip("/") + "/")
+        ]
+        owner = max(owners, key=len) if owners else None
+        image_frameworks[image_id] = owner
+        if owner is not None:
+            framework_by_path[owner]["macho_images"].append({
+                "id": image_id, "path": relative,
+                "cpu_type": image["cpu_type"],
+                "cpu_subtype": image["cpu_subtype"],
+                "slice_index": image["slice_index"],
+            })
+
+    references: list[dict[str, Any]] = []
+    for edge in dependency_report["dependencies"]:
+        source_id = edge["source"]
+        target_id = edge.get("target")
+        source_path = image_paths.get(source_id)
+        target_path = image_paths.get(target_id) if target_id else None
+        source_framework = image_frameworks.get(source_id)
+        target_framework = image_frameworks.get(target_id) if target_id else None
+        dependency = edge["dependency"]
+        components = dependency.replace("\\", "/").split("/")
+        framework_components = [
+            component for component in components if component.endswith(".framework")
+        ]
+        framework_name = (
+            framework_components[-1][:-len(".framework")]
+            if framework_components else None
+        )
+        if framework_name is None and target_framework is not None:
+            framework_name = framework_by_path[target_framework]["name"]
+        if framework_name is None:
+            continue
+
+        if target_framework is not None:
+            scope = "bundle_framework"
+        elif dependency.startswith("/System/Library/Frameworks/"):
+            scope = "system_framework"
+        elif dependency.startswith("/System/Library/PrivateFrameworks/"):
+            scope = "system_private_framework"
+        elif framework_name in framework_by_name:
+            scope = "bundle_framework_unresolved"
+        else:
+            scope = "external_framework"
+
+        references.append({
+            "source_image": source_path,
+            "source_framework": source_framework,
+            "dependency": dependency,
+            "framework_name": framework_name,
+            "scope": scope,
+            "resolution": edge["resolution"],
+            "target_image": target_path,
+            "target_framework": target_framework,
+        })
+        if source_framework is not None:
+            framework_by_path[source_framework]["outgoing_references"].append(dependency)
+        if target_framework is not None:
+            framework_by_path[target_framework]["incoming_references"].append(source_path)
+
+    frameworks = []
+    for path, record in sorted(framework_by_path.items()):
+        record["macho_images"].sort(key=lambda item: (item["path"], item["slice_index"]))
+        record["incoming_references"] = sorted(record["incoming_references"])
+        record["outgoing_references"] = sorted(record["outgoing_references"])
+        record["referenced_by_non_framework_image"] = any(
+            item["target_framework"] == path and item["source_framework"] is None
+            for item in references
+        )
+        frameworks.append(record)
+
+    scope_counts: dict[str, int] = {}
+    resolution_counts: dict[str, int] = {}
+    for reference in references:
+        scope = reference["scope"]
+        resolution = reference["resolution"]
+        scope_counts[scope] = scope_counts.get(scope, 0) + 1
+        resolution_counts[resolution] = resolution_counts.get(resolution, 0) + 1
+
+    return {
+        "schema_version": 1,
+        "analysis_mode": "read_only_framework_dependency_correlation",
+        "frameworks": frameworks,
+        "references": references,
+        "summary": {
+            "framework_bundles": len(frameworks),
+            "framework_references": len(references),
+            "references_by_scope": dict(sorted(scope_counts.items())),
+            "references_by_resolution": dict(sorted(resolution_counts.items())),
+        },
+        "limitations": [
+            "Framework identity is derived from .framework path components and existing Mach-O dependency strings.",
+            "CFBundleIdentifier, CFBundleExecutable, framework versions, symlinked Current links, and Info.plist metadata are not interpreted.",
+            "Only dependency edges emitted by the existing static bundle analyzer are correlated; unresolved dyld tokens remain unresolved.",
+            "System framework references are classified by install-name prefix and are not verified against an Apple SDK or host filesystem.",
+            "No framework is loaded or executed, and this inventory does not establish API, ABI, behavior, or Xcode compatibility.",
+        ],
+    }
+
 def _evidence_assessment(
     inventory: dict[str, Any],
     discovered_count: int,
@@ -189,6 +318,7 @@ def analyze_bundle(
         )
 
     relationships = _bundle_binary_relationships(inventory, dependency_report, root)
+    framework_inventory = _framework_dependency_inventory(inventory, dependency_report, root)
     resolution_counts: dict[str, int] = {}
     for edge in dependency_report["dependencies"]:
         resolution_counts[edge["resolution"]] = resolution_counts.get(edge["resolution"], 0) + 1
@@ -224,11 +354,13 @@ def analyze_bundle(
         },
         "evidence_assessment": evidence,
         "bundle_binary_relationships": relationships,
+        "framework_dependency_inventory": framework_inventory,
         "skipped_files": skipped,
         "dependency_analysis": dependency_report,
         "limitations": [
             "Bundle relationships describe filesystem containment only; they do not identify canonical executable names.",
             "Framework Info.plist metadata and CFBundleExecutable are not interpreted.",
+            "Framework dependency correlation is path/install-name based and does not prove that a framework binary is the canonical bundle executable.",
             "Only Mach-O files discovered by the bounded inventory are analyzed.",
             "No symlink is followed; candidate paths are rechecked before parsing.",
             "Files above configured size/count limits are skipped.",
