@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <windows.h>
 
 static xb_macho_runtime_application_result g_application;
 static uint8_t g_root_mapping[0x2000];
@@ -174,23 +175,54 @@ static int xb9_test_application_build_is_atomic(void) {
 
 static int xb9_test_overlap_and_overflow_rejected(void) {
     xb9_objc_guest_memory_space space;
+    uint8_t host_range[0x200];
 
     xb9_objc_guest_memory_space_init(&space);
     if (xb9_objc_guest_memory_space_add_region(
-            &space, UINT64_C(0x1000), (uintptr_t)0x8000u, 0x100u) !=
+            &space, UINT64_C(0x1000), (uintptr_t)host_range, 0x100u) !=
         XB9_OBJC_GUEST_MEMORY_OK)
         return 1;
     if (xb9_objc_guest_memory_space_add_region(
-            &space, UINT64_C(0x1080), (uintptr_t)0x9000u, 0x100u) !=
+            &space, UINT64_C(0x1080), (uintptr_t)(host_range + 0x100u), 0x100u) !=
         XB9_OBJC_GUEST_MEMORY_REGION_OVERLAP)
         return 2;
     if (xb9_objc_guest_memory_space_add_region(
-            &space, UINT64_MAX - UINT64_C(7), (uintptr_t)0xA000u, 16u) !=
+            &space, UINT64_MAX - UINT64_C(7), (uintptr_t)host_range, 16u) !=
         XB9_OBJC_GUEST_MEMORY_ADDRESS_OVERFLOW)
         return 3;
     if (xb9_objc_guest_memory_space_add_region(
             &space, UINT64_C(0x2000), UINTPTR_MAX - (uintptr_t)7u, 16u) !=
         XB9_OBJC_GUEST_MEMORY_ADDRESS_OVERFLOW)
+        return 4;
+    return 0;
+}
+
+static int xb9_test_unreadable_host_range_rejected(void) {
+    xb9_objc_guest_memory_space space;
+    SYSTEM_INFO system_info;
+    DWORD old_protection = 0u;
+    void *allocation;
+
+    xb9_objc_guest_memory_space_init(&space);
+    GetSystemInfo(&system_info);
+    allocation = VirtualAlloc(
+        NULL, system_info.dwPageSize, MEM_RESERVE | MEM_COMMIT,
+        PAGE_READWRITE);
+    if (allocation == NULL) return 1;
+    if (!VirtualProtect(
+            allocation, system_info.dwPageSize, PAGE_NOACCESS,
+            &old_protection)) {
+        (void)VirtualFree(allocation, 0u, MEM_RELEASE);
+        return 2;
+    }
+
+    if (xb9_objc_guest_memory_space_add_host_range(
+            &space, allocation, (size_t)system_info.dwPageSize) !=
+        XB9_OBJC_GUEST_MEMORY_UNREADABLE) {
+        (void)VirtualFree(allocation, 0u, MEM_RELEASE);
+        return 3;
+    }
+    if (!VirtualFree(allocation, 0u, MEM_RELEASE))
         return 4;
     return 0;
 }
@@ -207,11 +239,14 @@ int main(void) {
     if (result != 0) return 50 + result;
     result = xb9_test_overlap_and_overflow_rejected();
     if (result != 0) return 70 + result;
+    result = xb9_test_unreadable_host_range_rejected();
+    if (result != 0) return 90 + result;
 
     puts("XB9_126_ROOT_AND_DYLIB_VM_HOST_SEGMENTS_REGISTERED_OK");
     puts("XB9_126_EXECUTE_ONLY_AND_CROSS_SEGMENT_READS_REJECTED_OK");
     puts("XB9_126_EXPLICIT_STACK_RANGE_READABLE_AFTER_SEAL_OK");
     puts("XB9_126_APPLICATION_RANGE_BUILD_FAILURE_IS_ATOMIC_OK");
     puts("XB9_126_REGION_OVERLAP_AND_ADDRESS_OVERFLOW_REJECTED_OK");
+    puts("XB9_126_UNCOMMITTED_OR_NOACCESS_HOST_RANGES_REJECTED_OK");
     return 0;
 }
