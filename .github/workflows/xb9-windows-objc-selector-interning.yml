@@ -1,0 +1,52 @@
+name: XB9-122 Windows Objective-C selector interning
+on:
+  push:
+    branches:
+      - xb9-122-objc-selector-interning
+  pull_request:
+    paths:
+      - "runtime/windows/objc_metadata_reader.c"
+      - "runtime/windows/objc_metadata_reader.h"
+      - "runtime/windows/objc_runtime_registration_plan.c"
+      - "runtime/windows/objc_runtime_registration_plan.h"
+      - "runtime/windows/objc_selector_pool.c"
+      - "runtime/windows/objc_selector_pool.h"
+      - "runtime/windows/objc_class_graph.c"
+      - "runtime/windows/objc_class_graph.h"
+      - "tests/xb9/windows_objc_runtime_registration_plan_probe.c"
+      - "tests/xb9/windows_objc_selector_pool_probe.c"
+      - ".github/workflows/xb9-windows-objc-selector-interning.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: xb9-windows-objc-selector-interning-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  selector-interning:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile and validate mapped registration candidates
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/objc-selector-interning"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $planExe = Join-Path $out "windows_objc_runtime_registration_plan_probe.exe"
+          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/objc_class_graph.c runtime/windows/objc_runtime_registration_plan.c tests/xb9/windows_objc_runtime_registration_plan_probe.c "/Fe:$planExe"
+          if ($LASTEXITCODE -ne 0) { throw "Mapped registration plan compilation failed: $LASTEXITCODE" }
+          & "$planExe"
+          if ($LASTEXITCODE -ne 0) { throw "Mapped registration plan regression failed: $LASTEXITCODE" }
+      - name: Compile and validate selector pool
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/objc-selector-interning"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $selectorExe = Join-Path $out "windows_objc_selector_pool_probe.exe"
+          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/objc_selector_pool.c tests/xb9/windows_objc_selector_pool_probe.c "/Fe:$selectorExe"
+          if ($LASTEXITCODE -ne 0) { throw "Objective-C selector pool compilation failed: $LASTEXITCODE" }
+          & "$selectorExe"
+          if ($LASTEXITCODE -ne 0) { throw "Objective-C selector pool probe failed: $LASTEXITCODE" }
