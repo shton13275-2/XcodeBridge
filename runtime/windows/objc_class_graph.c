@@ -262,7 +262,13 @@ xb9_objc_class_graph_status xb9_objc_class_graph_link(
     }
     puts("XB9_120_GRAPH_RESOLVE_OK"); fflush(stdout);
     {
-        int cycle_status = graph_has_cycle(parents, total, colors);
+        int cycle_status;
+        size_t debug_index;
+        for (debug_index = 0u; debug_index < total; ++debug_index)
+            printf("XB9_120_PARENT[%zu]=%zu\\n", debug_index, parents[debug_index]);
+        cycle_status = graph_has_cycle(parents, total, colors);
+        printf("XB9_120_CYCLE_STATUS=%d\\n", cycle_status);
+        fflush(stdout);
         if (cycle_status != 0) {
             status = cycle_status > 0
                 ? XB9_OBJC_CLASS_GRAPH_CYCLE_DETECTED
