@@ -45,12 +45,14 @@ static void set_bound_parent(
 static void set_method(
     xb9_objc_metadata_method *method,
     uint64_t entry,
+    uint64_t selector,
     uint64_t implementation,
     uint8_t relative,
     const char *selector,
     const char *encoding) {
     memset(method, 0, sizeof(*method));
     method->entry_vm_address = entry;
+    method->selector_vm_address = selector;
     method->implementation_vm_address = implementation;
     method->relative_entry = relative;
     copy_string(method->selector, sizeof(method->selector), selector);
@@ -152,10 +154,10 @@ static int initialize_context(test_context *context) {
                        TEST_VM_BASE + 0x500u, 0u, 0u, 1u);
 
     set_method(&context->root_methods[0],
-               TEST_VM_BASE + 0x708u, TEST_VM_BASE + 0xB00u,
+               TEST_VM_BASE + 0x708u, TEST_VM_BASE + 0x930u, TEST_VM_BASE + 0xB00u,
                0u, "appMethod", "v@:");
     set_method(&context->root_methods[1],
-               TEST_VM_BASE + 0x748u, TEST_VM_BASE + 0xB10u,
+               TEST_VM_BASE + 0x748u, TEST_VM_BASE + 0x940u, TEST_VM_BASE + 0xB10u,
                1u, "childMethod", "q@:q");
     set_method(&context->base_methods[0],
                TEST_VM_BASE + 0x708u, TEST_VM_BASE + 0xB00u,
@@ -211,6 +213,9 @@ static int initialize_context(test_context *context) {
         &mapped_dependency->runtime_image.mapped_image;
 
     base_class_host = (uintptr_t)(context->base_mapping + 0x500u);
+    copy_string((char *)context->root_mapping + 0x930u, 32u, "appMethod");
+    copy_string((char *)context->root_mapping + 0x940u, 32u, "childMethod");
+    copy_string((char *)context->base_mapping + 0x930u, 32u, "baseMethod");
     install_superclass_pointer(context->root_mapping, 0x500u, 0u);
     install_superclass_pointer(context->root_mapping, 0x540u, base_class_host);
     install_superclass_pointer(context->base_mapping, 0x500u, 0u);
