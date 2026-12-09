@@ -175,6 +175,14 @@ static int xb9_objc_parse_chained_layout(
                    command_type == XB9_LC_REEXPORT_DYLIB ||
                    command_type == XB9_LC_LAZY_LOAD_DYLIB ||
                    command_type == XB9_LC_LOAD_UPWARD_DYLIB) {
+            uint32_t name_offset;
+            if ((size_t)command_size < 24u)
+                return 0;
+            name_offset = xb9_chained_read_u32(command + 8u);
+            if (name_offset < 24u || name_offset >= command_size ||
+                memchr(command + name_offset, 0,
+                       (size_t)command_size - (size_t)name_offset) == NULL)
+                return 0;
             if (out_layout->dependency_count == SIZE_MAX)
                 return 0;
             ++out_layout->dependency_count;
@@ -353,7 +361,9 @@ xb9_objc_metadata_status xb9_objc_metadata_inspect_macho_with_chained_fixups(
         (class_capacity != 0u && classes == NULL) ||
         (method_capacity != 0u && methods == NULL))
         return XB9_OBJC_METADATA_INVALID_ARGUMENT;
-    if (slice_size > XB9_MAX_CHAINED_IMAGE_BYTES)
+    if (class_capacity > XB9_OBJC_METADATA_MAX_CLASSES ||
+        method_capacity > XB9_OBJC_METADATA_MAX_METHODS ||
+        slice_size > XB9_MAX_CHAINED_IMAGE_BYTES)
         return XB9_OBJC_METADATA_CAPACITY_EXCEEDED;
     if (!xb9_objc_parse_chained_layout(slice_bytes, slice_size, &layout))
         return XB9_OBJC_METADATA_MALFORMED_IMAGE;
