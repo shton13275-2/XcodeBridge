@@ -5,6 +5,7 @@
 #include <windows.h>
 
 static xb_macho_runtime_application_result g_application;
+static xb_macho_runtime_application_result g_invalid_application;
 static uint8_t g_root_mapping[0x2000];
 static uint8_t g_dylib_mapping[0x1000];
 static xb9_objc_guest_memory_space g_space;
@@ -160,12 +161,12 @@ static int xb9_test_explicit_stack_range_and_seal(void) {
 
 static int xb9_test_application_build_is_atomic(void) {
     xb9_objc_guest_memory_space space;
-    xb_macho_runtime_application_result invalid = g_application;
-    invalid.dylibs.transaction.images[0].image_handle = NULL;
+    g_invalid_application = g_application;
+    g_invalid_application.dylibs.transaction.images[0].image_handle = NULL;
 
     xb9_objc_guest_memory_space_init(&space);
     if (xb9_objc_guest_memory_space_add_application(
-            &space, &invalid) !=
+            &space, &g_invalid_application) !=
         XB9_OBJC_GUEST_MEMORY_MALFORMED_APPLICATION)
         return 1;
     if (space.region_count != 0u || space.sealed != 0u)
