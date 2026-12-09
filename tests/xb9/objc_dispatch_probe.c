@@ -60,13 +60,13 @@ static uintptr_t XB9_OBJC_SYSV_ABI xb9_recursive_implementation(
 }
 
 static const xb9_objc_method g_base_methods[] = {
-    { XB9_TEST_SELECTOR_OVERRIDE, xb9_base_implementation },
-    { XB9_TEST_SELECTOR_INHERITED, xb9_base_implementation }
+    { XB9_TEST_SELECTOR_OVERRIDE, (xb9_objc_imp)xb9_base_implementation },
+    { XB9_TEST_SELECTOR_INHERITED, (xb9_objc_imp)xb9_base_implementation }
 };
 
 static const xb9_objc_method g_derived_methods[] = {
-    { XB9_TEST_SELECTOR_OVERRIDE, xb9_derived_implementation },
-    { XB9_TEST_SELECTOR_RECURSIVE, xb9_recursive_implementation }
+    { XB9_TEST_SELECTOR_OVERRIDE, (xb9_objc_imp)xb9_derived_implementation },
+    { XB9_TEST_SELECTOR_RECURSIVE, (xb9_objc_imp)xb9_recursive_implementation }
 };
 
 static const xb9_objc_class g_base_class = {
@@ -132,12 +132,12 @@ static int test_registry_and_direct_resolution(void) {
     CHECK(xb9_objc_runtime_resolve(
         &g_registry, (uintptr_t)0x1001u, XB9_TEST_SELECTOR_OVERRIDE,
         &implementation) == XB9_OBJC_DISPATCH_OK);
-    CHECK(implementation == xb9_derived_implementation);
+    CHECK(implementation == (xb9_objc_imp)xb9_derived_implementation);
 
     CHECK(xb9_objc_runtime_resolve(
         &g_registry, (uintptr_t)0x1001u, XB9_TEST_SELECTOR_INHERITED,
         &implementation) == XB9_OBJC_DISPATCH_OK);
-    CHECK(implementation == xb9_base_implementation);
+    CHECK(implementation == (xb9_objc_imp)xb9_base_implementation);
 
     CHECK(xb9_objc_runtime_resolve_super2(
         &g_registry, &super_record, XB9_TEST_SELECTOR_OVERRIDE,
