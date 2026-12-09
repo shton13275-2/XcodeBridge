@@ -186,14 +186,11 @@ static int read_vm_u64(const objc_image *image, uint64_t vm, uint64_t *out) {
 }
 static int read_vm_i32(const objc_image *image, uint64_t vm, int32_t *out) {
     uint32_t raw;
-    if (out == NULL || !read_vm_u64) { /* keeps this helper independent of host alignment */ }
-    {
-        size_t offset, available;
-        if (out == NULL || !vm_to_file(image, vm, sizeof(uint32_t), &offset, &available))
-            return 0;
-        (void)available;
-        raw = read_u32(image->bytes + offset);
-    }
+    size_t offset, available;
+    if (out == NULL || !vm_to_file(image, vm, sizeof(uint32_t), &offset, &available))
+        return 0;
+    (void)available;
+    raw = read_u32(image->bytes + offset);
     memcpy(out, &raw, sizeof(raw));
     return 1;
 }
