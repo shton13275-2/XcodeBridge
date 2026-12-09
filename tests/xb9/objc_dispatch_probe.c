@@ -89,7 +89,8 @@ static const xb9_objc_object_class g_objects[] = {
 
 static const xb9_objc_registry g_registry = {
     g_classes, sizeof(g_classes) / sizeof(g_classes[0]),
-    g_objects, sizeof(g_objects) / sizeof(g_objects[0])
+    g_objects, sizeof(g_objects) / sizeof(g_objects[0]),
+    NULL, 0u, NULL, 0u
 };
 
 typedef struct xb9_thread_probe {

@@ -15,6 +15,9 @@
 extern "C" {
 #endif
 
+struct xb9_objc_selector_entry;
+struct xb9_objc_selector_alias;
+
 typedef uintptr_t xb9_objc_selector;
 /* IMPs are guest-callable SysV functions. The exact method prototype remains
  * a property of each call site and is intentionally not encoded here. */
@@ -46,6 +49,12 @@ typedef struct xb9_objc_registry {
     size_t class_count;
     const xb9_objc_object_class *objects;
     size_t object_count;
+    /* When populated, incoming SEL addresses are normalized to pool-local IDs
+     * for lookup and to canonical_host_address before entering the IMP. */
+    const struct xb9_objc_selector_entry *selector_entries;
+    size_t selector_entry_count;
+    const struct xb9_objc_selector_alias *selector_aliases;
+    size_t selector_alias_count;
 } xb9_objc_registry;
 
 /* Public objc_super-shaped test record. This prototype expects a host-readable
@@ -109,13 +118,15 @@ xb9_objc_dispatch_status xb9_objc_dispatch_binding_validate(
     const xb9_objc_dispatch_binding *binding);
 
 /* Win64 helper called only by the assembly gateway. receiver_or_super is
- * RDI's original value and selector is RSI's original value. */
+ * RDI's original value and selector is RSI's original value. On success,
+ * out_canonical_selector is restored into RSI before the IMP is entered. */
 xb9_objc_imp XB9_OBJC_WIN64_ABI xb9_objc_dispatch_resolve_win64(
     const xb9_objc_dispatch_binding *binding,
     uintptr_t receiver_or_super,
     xb9_objc_selector selector,
     uint32_t *out_status,
-    uintptr_t *out_guest_receiver);
+    uintptr_t *out_guest_receiver,
+    uintptr_t *out_canonical_selector);
 
 /* SysV entry uses R10 for the immutable binding supplied by its W^X stub. */
 uintptr_t XB9_OBJC_SYSV_ABI xb9_objc_dispatch_entry_gateway(void);
