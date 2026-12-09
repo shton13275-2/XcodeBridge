@@ -117,6 +117,25 @@ static int test_duplicate_alias_conflict_rejected(void) {
     return 0;
 }
 
+static int test_overlapping_outputs_rejected(void) {
+    char copy[] = "copy";
+    xb9_objc_runtime_method_candidate method;
+    xb9_objc_selector_entry entries[2];
+    size_t entry_count = 55u, alias_count = 66u;
+
+    memset(&method, 0, sizeof(method));
+    method.selector_host_address = (uintptr_t)copy;
+    copy_string(method.selector, sizeof(method.selector), "copy");
+    if (xb9_objc_selector_pool_build(
+            &method, 1u,
+            entries, 1u, &entry_count,
+            (xb9_objc_selector_alias *)(void *)entries, 1u, &alias_count) !=
+        XB9_OBJC_SELECTOR_POOL_INVALID_ARGUMENT ||
+        entry_count != 0u || alias_count != 0u)
+        return 1;
+    return 0;
+}
+
 int main(void) {
     int result = test_cross_image_interning_and_alias_lookup();
     if (result != 0) return 10 + result;
@@ -124,6 +143,8 @@ int main(void) {
     if (result != 0) return 20 + result;
     result = test_duplicate_alias_conflict_rejected();
     if (result != 0) return 30 + result;
+    result = test_overlapping_outputs_rejected();
+    if (result != 0) return 40 + result;
     puts("XB9_122_CROSS_IMAGE_SELECTOR_NAME_INTERNING_OK");
     puts("XB9_122_MAPPED_SELECTOR_ALIAS_TO_CANONICAL_ID_OK");
     puts("XB9_122_CAPACITY_MALFORMED_AND_ALIAS_CONFLICT_REJECTED_OK");
