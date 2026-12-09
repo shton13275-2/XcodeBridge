@@ -322,6 +322,51 @@ static int xb9_test_failed_build_is_atomic(void) {
     return 0;
 }
 
+static int xb9_test_metadata_registry_without_reader_fails_closed(void) {
+    xb9_objc_runtime_class_candidate classes[2];
+    xb9_objc_runtime_method_candidate methods[2];
+    xb9_objc_selector_entry entries[2];
+    xb9_objc_selector_alias aliases[4];
+    xb9_objc_runtime_object_binding objects[1] = {
+        { (uintptr_t)0x1001u, 1u }
+    };
+    xb9_objc_runtime_registry_storage storage = {0};
+    xb9_objc_dispatch_thunk thunk = {0};
+    xb9_test_entry entry;
+    size_t entry_count = 0u, alias_count = 0u;
+    uintptr_t actual;
+    int result = 0;
+
+    if (xb9_build_selector_candidates(
+            classes, methods, entries, &entry_count, aliases, &alias_count) != 0)
+        return 1;
+    if (xb9_objc_runtime_registry_build(
+            classes, 2u, methods, 2u, entries, entry_count,
+            aliases, alias_count, objects, 1u, &storage) !=
+            XB9_OBJC_RUNTIME_REGISTRY_OK)
+        return 2;
+    if (xb9_objc_dispatch_thunk_create(
+            &storage.super2_binding, &thunk) != XB9_OBJC_DISPATCH_THUNK_OK) {
+        result = 3;
+        goto cleanup;
+    }
+
+    entry = (xb9_test_entry)thunk.entry_point;
+    /* 0x7000 is deliberately not a host pointer. No reader means a
+     * metadata-backed registry must reject it before any dereference. */
+    actual = entry((uintptr_t)0x7000u, (uintptr_t)g_selref_selector, 3u);
+    if (actual != 0u) result = 4;
+
+cleanup:
+    if (xb9_objc_dispatch_thunk_destroy(&thunk) !=
+        XB9_OBJC_DISPATCH_THUNK_OK)
+        result = 5;
+    if (xb9_objc_runtime_registry_destroy(&storage) !=
+        XB9_OBJC_RUNTIME_REGISTRY_OK)
+        result = 6;
+    return result;
+}
+
 int main(void) {
     int result = xb9_test_registry_to_dispatch();
     if (result != 0) return 10 + result;
@@ -329,6 +374,8 @@ int main(void) {
     if (result != 0) return 30 + result;
     result = xb9_test_guest_class_addresses_are_unique();
     if (result != 0) return 50 + result;
+    result = xb9_test_metadata_registry_without_reader_fails_closed();
+    if (result != 0) return 70 + result;
 
     puts("XB9_124_REGISTRATION_CANDIDATES_BUILD_IMMUTABLE_DISPATCH_REGISTRY_OK");
     puts("XB9_124_SELREF_ALIASES_NORMALIZE_TO_CANONICAL_SEL_OK");
@@ -336,6 +383,7 @@ int main(void) {
     puts("XB9_125_GUEST_OBJC_SUPER_TRANSLATED_ONLY_THROUGH_CHECKED_READER_OK");
     puts("XB9_125_UNREADABLE_SUPER_UNKNOWN_CLASS_AND_NIL_FAIL_CLOSED_OK");
     puts("XB9_125_GUEST_CLASS_ADDRESS_MAPPING_IS_UNIQUE_AND_REQUIRED_OK");
+    puts("XB9_125_MAPPED_CLASS_REGISTRY_WITHOUT_READER_FAILS_CLOSED_OK");
     puts("XB9_124_UNKNOWN_SELECTOR_AND_RECEIVER_FAIL_CLOSED_OK");
     puts("XB9_124_REGISTRY_BUILD_FAILURE_IS_ATOMIC_OK");
     return 0;
