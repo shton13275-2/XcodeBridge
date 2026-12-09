@@ -1,5 +1,8 @@
 name: XB9-118 Windows Objective-C Mach-O metadata reader
 on:
+  push:
+    branches:
+      - xb9-118-objc-macho-metadata-reader
   pull_request:
     paths:
       - "runtime/windows/objc_metadata_reader.c"
@@ -14,7 +17,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: xb9-windows-objc-macho-metadata-reader-\${{ github.event.pull_request.number || github.ref }}
+  group: xb9-windows-objc-macho-metadata-reader-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
   metadata-reader:
