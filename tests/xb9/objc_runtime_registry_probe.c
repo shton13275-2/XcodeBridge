@@ -296,6 +296,26 @@ static int xb9_test_guest_class_addresses_are_unique(void) {
             &storage) != XB9_OBJC_RUNTIME_REGISTRY_MALFORMED_CANDIDATES ||
         storage.owner_cookie != 0u || storage.owned_classes != NULL)
         return 3;
+
+    classes[1].class_vm_address = UINT64_C(0x2000);
+    classes[1].class_host_address = classes[0].class_host_address;
+    if (xb9_objc_runtime_registry_build_with_guest_memory_reader(
+            classes, 2u, methods, 2u, entries, entry_count,
+            aliases, alias_count, objects, 1u,
+            xb9_test_guest_memory_read, &g_guest_super_descriptor,
+            &storage) != XB9_OBJC_RUNTIME_REGISTRY_MALFORMED_CANDIDATES ||
+        storage.owner_cookie != 0u || storage.owned_classes != NULL)
+        return 4;
+
+    classes[1].class_host_address = (uintptr_t)0xB000u;
+    classes[1].class_vm_address = (uint64_t)classes[0].class_host_address;
+    if (xb9_objc_runtime_registry_build_with_guest_memory_reader(
+            classes, 2u, methods, 2u, entries, entry_count,
+            aliases, alias_count, objects, 1u,
+            xb9_test_guest_memory_read, &g_guest_super_descriptor,
+            &storage) != XB9_OBJC_RUNTIME_REGISTRY_MALFORMED_CANDIDATES ||
+        storage.owner_cookie != 0u || storage.owned_classes != NULL)
+        return 5;
     return 0;
 }
 
