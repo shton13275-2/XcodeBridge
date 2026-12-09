@@ -86,8 +86,15 @@ static int test_cycle_is_atomic(void) {
     return 0;
 }
 int main(void) {
-    int result=test_ordinal_and_local_resolution(); if(result!=0)return 10+result;
+    int result;
+    puts("XB9_120_BEGIN_DEPENDENCY_ORDINAL_TEST");
+    fflush(stdout);
+    result=test_ordinal_and_local_resolution(); if(result!=0)return 10+result;
+    puts("XB9_120_BEGIN_AMBIGUITY_TEST");
+    fflush(stdout);
     result=test_ambiguous_and_capacity(); if(result!=0)return 20+result;
+    puts("XB9_120_BEGIN_CYCLE_TEST");
+    fflush(stdout);
     result=test_cycle_is_atomic(); if(result!=0)return 30+result;
     puts("XB9_120_DEPENDENCY_ORDINAL_AND_INSTALL_NAME_LINKING_OK");
     puts("XB9_120_LOCAL_IMPORTED_UNRESOLVED_AND_AMBIGUOUS_PARENTS_OK");
