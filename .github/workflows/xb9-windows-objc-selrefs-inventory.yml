@@ -1,0 +1,67 @@
+name: XB9-123 Windows Objective-C selrefs inventory
+on:
+  push:
+    branches:
+      - xb9-123-objc-selrefs-inventory
+  pull_request:
+    paths:
+      - "runtime/windows/objc_selrefs_reader.c"
+      - "runtime/windows/objc_selrefs_reader.h"
+      - "runtime/windows/objc_selrefs_plan.c"
+      - "runtime/windows/objc_selrefs_plan.h"
+      - "runtime/windows/objc_selector_pool.c"
+      - "runtime/windows/objc_selector_pool.h"
+      - "runtime/windows/objc_runtime_registration_plan.c"
+      - "runtime/windows/objc_runtime_registration_plan.h"
+      - "runtime/windows/objc_class_graph.c"
+      - "runtime/windows/objc_class_graph.h"
+      - "runtime/windows/macho_chained_fixups.c"
+      - "runtime/windows/macho_chained_fixups.h"
+      - "tests/xb9/windows_objc_selrefs_reader_probe.c"
+      - "tests/xb9/windows_objc_selrefs_plan_probe.c"
+      - "tests/xb9/windows_objc_selector_pool_probe.c"
+      - ".github/workflows/xb9-windows-objc-selrefs-inventory.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: xb9-windows-objc-selrefs-inventory-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  selrefs-inventory:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile and validate Objective-C selector references
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/objc-selrefs-inventory"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $probeExe = Join-Path $out "windows_objc_selrefs_reader_probe.exe"
+          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_chained_fixups.c runtime/windows/objc_selrefs_reader.c tests/xb9/windows_objc_selrefs_reader_probe.c "/Fe:$probeExe"
+          if ($LASTEXITCODE -ne 0) { throw "Objective-C selrefs reader compilation failed: $LASTEXITCODE" }
+          & "$probeExe"
+          if ($LASTEXITCODE -ne 0) { throw "Objective-C selrefs reader probe failed: $LASTEXITCODE" }
+      - name: Compile and validate mapped selector reference candidates
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/objc-selrefs-inventory"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $probeExe = Join-Path $out "windows_objc_selrefs_plan_probe.exe"
+          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/objc_selrefs_plan.c tests/xb9/windows_objc_selrefs_plan_probe.c "/Fe:$probeExe"
+          if ($LASTEXITCODE -ne 0) { throw "Mapped selrefs plan compilation failed: $LASTEXITCODE" }
+          & "$probeExe"
+          if ($LASTEXITCODE -ne 0) { throw "Mapped selrefs plan probe failed: $LASTEXITCODE" }
+      - name: Compile and validate unified selector pool
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/objc-selrefs-inventory"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $probeExe = Join-Path $out "windows_objc_selector_pool_probe.exe"
+          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/objc_selector_pool.c tests/xb9/windows_objc_selector_pool_probe.c "/Fe:$probeExe"
+          if ($LASTEXITCODE -ne 0) { throw "Unified selector pool compilation failed: $LASTEXITCODE" }
+          & "$probeExe"
+          if ($LASTEXITCODE -ne 0) { throw "Unified selector pool probe failed: $LASTEXITCODE" }

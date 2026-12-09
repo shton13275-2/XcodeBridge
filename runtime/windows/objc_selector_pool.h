@@ -2,6 +2,7 @@
 #define XB9_OBJC_SELECTOR_POOL_H
 
 #include "objc_runtime_registration_plan.h"
+#include "objc_selrefs_plan.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -47,6 +48,24 @@ typedef enum xb9_objc_selector_pool_status {
 xb9_objc_selector_pool_status xb9_objc_selector_pool_build(
     const xb9_objc_runtime_method_candidate *methods,
     size_t method_count,
+    xb9_objc_selector_entry *out_entries,
+    size_t entry_capacity,
+    size_t *out_entry_count,
+    xb9_objc_selector_alias *out_aliases,
+    size_t alias_capacity,
+    size_t *out_alias_count);
+
+/*
+ * Build the method-list selector pool and add every validated __objc_selrefs
+ * target as another address alias. A selector referenced only by selrefs is
+ * interned as a new entry. The selref pointer slot itself is metadata; the
+ * SEL value represented by that slot is selector_host_address.
+ */
+xb9_objc_selector_pool_status xb9_objc_selector_pool_build_with_selrefs(
+    const xb9_objc_runtime_method_candidate *methods,
+    size_t method_count,
+    const xb9_objc_runtime_selref_candidate *selrefs,
+    size_t selref_count,
     xb9_objc_selector_entry *out_entries,
     size_t entry_capacity,
     size_t *out_entry_count,

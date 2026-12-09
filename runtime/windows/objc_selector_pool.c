@@ -227,3 +227,180 @@ const char *xb9_objc_selector_pool_status_name(
     default: return "unknown";
     }
 }
+
+
+xb9_objc_selector_pool_status xb9_objc_selector_pool_build_with_selrefs(
+    const xb9_objc_runtime_method_candidate *methods,
+    size_t method_count,
+    const xb9_objc_runtime_selref_candidate *selrefs,
+    size_t selref_count,
+    xb9_objc_selector_entry *out_entries,
+    size_t entry_capacity,
+    size_t *out_entry_count,
+    xb9_objc_selector_alias *out_aliases,
+    size_t alias_capacity,
+    size_t *out_alias_count) {
+    xb9_objc_selector_entry *staged_entries = NULL;
+    xb9_objc_selector_alias *staged_aliases = NULL;
+    size_t staged_entry_count = 0u, staged_alias_count = 0u, index;
+    xb9_objc_selector_pool_status status;
+
+    if (out_entry_count == NULL || out_alias_count == NULL)
+        return XB9_OBJC_SELECTOR_POOL_INVALID_ARGUMENT;
+    if ((method_count != 0u && methods == NULL) ||
+        (selref_count != 0u && selrefs == NULL) ||
+        (entry_capacity != 0u && out_entries == NULL) ||
+        (alias_capacity != 0u && out_aliases == NULL) ||
+        method_count > XB9_OBJC_SELECTOR_POOL_MAX_ALIASES ||
+        selref_count > XB9_OBJC_SELECTOR_POOL_MAX_ALIASES ||
+        method_count > XB9_OBJC_SELECTOR_POOL_MAX_ALIASES - selref_count ||
+        entry_capacity > XB9_OBJC_SELECTOR_POOL_MAX_ENTRIES ||
+        alias_capacity > XB9_OBJC_SELECTOR_POOL_MAX_ALIASES ||
+        entry_capacity > SIZE_MAX / sizeof(*staged_entries) ||
+        alias_capacity > SIZE_MAX / sizeof(*staged_aliases))
+        return XB9_OBJC_SELECTOR_POOL_INVALID_ARGUMENT;
+
+    if (out_entry_count == out_alias_count ||
+        xb9_selector_ranges_overlap(
+            out_entry_count, sizeof(*out_entry_count),
+            out_alias_count, sizeof(*out_alias_count)) ||
+        xb9_selector_ranges_overlap(
+            out_entry_count, sizeof(*out_entry_count),
+            out_entries, entry_capacity * sizeof(*out_entries)) ||
+        xb9_selector_ranges_overlap(
+            out_entry_count, sizeof(*out_entry_count),
+            out_aliases, alias_capacity * sizeof(*out_aliases)) ||
+        xb9_selector_ranges_overlap(
+            out_alias_count, sizeof(*out_alias_count),
+            out_entries, entry_capacity * sizeof(*out_entries)) ||
+        xb9_selector_ranges_overlap(
+            out_alias_count, sizeof(*out_alias_count),
+            out_aliases, alias_capacity * sizeof(*out_aliases)) ||
+        xb9_selector_ranges_overlap(
+            out_entries, entry_capacity * sizeof(*out_entries),
+            out_aliases, alias_capacity * sizeof(*out_aliases)) ||
+        xb9_selector_ranges_overlap(
+            out_entries, entry_capacity * sizeof(*out_entries),
+            methods, method_count * sizeof(*methods)) ||
+        xb9_selector_ranges_overlap(
+            out_aliases, alias_capacity * sizeof(*out_aliases),
+            methods, method_count * sizeof(*methods)) ||
+        xb9_selector_ranges_overlap(
+            out_entries, entry_capacity * sizeof(*out_entries),
+            selrefs, selref_count * sizeof(*selrefs)) ||
+        xb9_selector_ranges_overlap(
+            out_aliases, alias_capacity * sizeof(*out_aliases),
+            selrefs, selref_count * sizeof(*selrefs)) ||
+        xb9_selector_ranges_overlap(
+            out_entry_count, sizeof(*out_entry_count),
+            methods, method_count * sizeof(*methods)) ||
+        xb9_selector_ranges_overlap(
+            out_alias_count, sizeof(*out_alias_count),
+            methods, method_count * sizeof(*methods)) ||
+        xb9_selector_ranges_overlap(
+            out_entry_count, sizeof(*out_entry_count),
+            selrefs, selref_count * sizeof(*selrefs)) ||
+        xb9_selector_ranges_overlap(
+            out_alias_count, sizeof(*out_alias_count),
+            selrefs, selref_count * sizeof(*selrefs)))
+        return XB9_OBJC_SELECTOR_POOL_INVALID_ARGUMENT;
+
+    *out_entry_count = 0u;
+    *out_alias_count = 0u;
+    staged_entries = (xb9_objc_selector_entry *)calloc(
+        entry_capacity == 0u ? 1u : entry_capacity,
+        sizeof(*staged_entries));
+    staged_aliases = (xb9_objc_selector_alias *)calloc(
+        alias_capacity == 0u ? 1u : alias_capacity,
+        sizeof(*staged_aliases));
+    if (staged_entries == NULL || staged_aliases == NULL) {
+        status = XB9_OBJC_SELECTOR_POOL_ALLOCATION_FAILED;
+        goto cleanup_with_selrefs;
+    }
+
+    status = xb9_objc_selector_pool_build(
+        methods, method_count, staged_entries, entry_capacity,
+        &staged_entry_count, staged_aliases, alias_capacity,
+        &staged_alias_count);
+    if (status != XB9_OBJC_SELECTOR_POOL_OK)
+        goto cleanup_with_selrefs;
+
+    for (index = 0u; index < selref_count; ++index) {
+        const xb9_objc_runtime_selref_candidate *selref = &selrefs[index];
+        size_t name_length, entry_index, alias_index;
+        uint64_t slot_value = 0u;
+        xb9_objc_selector_id identifier;
+
+        if (selref->slot_host_address == 0u ||
+            (selref->slot_host_address & (uintptr_t)7u) != 0u ||
+            selref->selector_host_address == 0u ||
+            !xb9_selector_valid_name(
+                selref->selector, XB9_OBJC_METADATA_NAME_CAPACITY,
+                &name_length)) {
+            status = XB9_OBJC_SELECTOR_POOL_MALFORMED_METHOD;
+            goto cleanup_with_selrefs;
+        }
+        memcpy(&slot_value, (const void *)selref->slot_host_address,
+               sizeof(slot_value));
+        if (slot_value != (uint64_t)selref->selector_host_address ||
+            memcmp((const void *)selref->selector_host_address,
+                   selref->selector, name_length + 1u) != 0) {
+            status = XB9_OBJC_SELECTOR_POOL_MALFORMED_METHOD;
+            goto cleanup_with_selrefs;
+        }
+
+        entry_index = xb9_selector_find_name(
+            staged_entries, staged_entry_count, selref->selector);
+        if (entry_index == SIZE_MAX) {
+            if (staged_entry_count >= entry_capacity ||
+                staged_entry_count >= XB9_OBJC_SELECTOR_POOL_MAX_ENTRIES) {
+                status = XB9_OBJC_SELECTOR_POOL_CAPACITY_EXCEEDED;
+                goto cleanup_with_selrefs;
+            }
+            entry_index = staged_entry_count++;
+            identifier = (xb9_objc_selector_id)entry_index + 1u;
+            staged_entries[entry_index].identifier = identifier;
+            staged_entries[entry_index].canonical_host_address =
+                selref->selector_host_address;
+            memcpy(staged_entries[entry_index].name,
+                   selref->selector, name_length + 1u);
+        } else {
+            identifier = staged_entries[entry_index].identifier;
+        }
+
+        alias_index = xb9_selector_find_alias(
+            staged_aliases, staged_alias_count,
+            selref->selector_host_address);
+        if (alias_index != SIZE_MAX) {
+            if (staged_aliases[alias_index].identifier != identifier) {
+                status = XB9_OBJC_SELECTOR_POOL_ALIAS_COLLISION;
+                goto cleanup_with_selrefs;
+            }
+        } else {
+            if (staged_alias_count >= alias_capacity ||
+                staged_alias_count >= XB9_OBJC_SELECTOR_POOL_MAX_ALIASES) {
+                status = XB9_OBJC_SELECTOR_POOL_CAPACITY_EXCEEDED;
+                goto cleanup_with_selrefs;
+            }
+            staged_aliases[staged_alias_count].mapped_selector_address =
+                selref->selector_host_address;
+            staged_aliases[staged_alias_count].identifier = identifier;
+            ++staged_alias_count;
+        }
+    }
+
+    if (staged_entry_count != 0u)
+        memcpy(out_entries, staged_entries,
+               staged_entry_count * sizeof(*staged_entries));
+    if (staged_alias_count != 0u)
+        memcpy(out_aliases, staged_aliases,
+               staged_alias_count * sizeof(*staged_aliases));
+    *out_entry_count = staged_entry_count;
+    *out_alias_count = staged_alias_count;
+    status = XB9_OBJC_SELECTOR_POOL_OK;
+
+cleanup_with_selrefs:
+    free(staged_entries);
+    free(staged_aliases);
+    return status;
+}
