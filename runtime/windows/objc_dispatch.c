@@ -180,26 +180,31 @@ xb9_objc_imp XB9_OBJC_WIN64_ABI xb9_objc_dispatch_resolve_win64(
     const xb9_objc_dispatch_binding *binding,
     uintptr_t receiver_or_super,
     xb9_objc_selector selector,
-    uint32_t *out_status) {
+    uint32_t *out_status,
+    uintptr_t *out_guest_receiver) {
     xb9_objc_imp implementation = NULL;
     xb9_objc_dispatch_status status;
+    uintptr_t guest_receiver = receiver_or_super;
 
-    if (out_status == NULL) return NULL;
+    if (out_status == NULL || out_guest_receiver == NULL) return NULL;
     *out_status = (uint32_t)XB9_OBJC_DISPATCH_INVALID_ARGUMENT;
+    *out_guest_receiver = 0u;
     if (xb9_objc_dispatch_binding_validate(binding) !=
         XB9_OBJC_DISPATCH_OK)
         return NULL;
 
     if (binding->kind == XB9_OBJC_DISPATCH_SUPER2) {
+        const xb9_objc_super *super_record =
+            (const xb9_objc_super *)receiver_or_super;
+        if (super_record != NULL) guest_receiver = super_record->receiver;
         status = xb9_objc_runtime_resolve_super2(
-            binding->registry,
-            (const xb9_objc_super *)receiver_or_super,
-            selector, &implementation);
+            binding->registry, super_record, selector, &implementation);
     } else {
         status = xb9_objc_runtime_resolve(
             binding->registry, receiver_or_super, selector, &implementation);
     }
 
     *out_status = (uint32_t)status;
+    if (status == XB9_OBJC_DISPATCH_OK) *out_guest_receiver = guest_receiver;
     return status == XB9_OBJC_DISPATCH_OK ? implementation : NULL;
 }
