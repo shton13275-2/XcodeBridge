@@ -47,6 +47,8 @@ struct xb9_objc_class {
     size_t method_count;
     /* Preferred guest VM address of this class_t from the owning Mach-O. */
     uint64_t guest_class_address;
+    /* Host address produced by the Mach-O mapper after pointer rebasing. */
+    uintptr_t mapped_class_address;
 };
 
 /* Guest object addresses are opaque tokens here. The prototype deliberately
