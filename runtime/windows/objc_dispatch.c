@@ -407,22 +407,24 @@ xb9_objc_imp XB9_OBJC_WIN64_ABI xb9_objc_dispatch_resolve_win64(
             }
         } else {
             size_t class_index;
-            int has_guest_class_addresses = 0;
+            int has_mapped_class_addresses = 0;
             for (class_index = 0u;
                  class_index < binding->registry->class_count;
                  ++class_index) {
-                if (binding->registry->classes[class_index]
-                        ->guest_class_address != 0u) {
-                    has_guest_class_addresses = 1;
+                const xb9_objc_class *class_object =
+                    binding->registry->classes[class_index];
+                if (class_object->guest_class_address != 0u ||
+                    class_object->mapped_class_address != 0u) {
+                    has_mapped_class_addresses = 1;
                     break;
                 }
             }
 
             /* The host-pointer compatibility path is limited to the original
-             * synthetic XB9-117 registry, whose classes have no guest VM
-             * addresses. A metadata-backed registry without a reader fails
-             * closed instead of reinterpreting a guest address as host memory. */
-            if (has_guest_class_addresses ||
+             * synthetic XB9-117 registry, whose classes have neither guest VM
+             * nor mapped host addresses. A metadata-backed registry without a
+             * reader fails closed instead of reinterpreting a guest address. */
+            if (has_mapped_class_addresses ||
                 binding->registry->class_count == 0u) {
                 status = XB9_OBJC_DISPATCH_SUPER_DESCRIPTOR_UNREADABLE;
             } else {
