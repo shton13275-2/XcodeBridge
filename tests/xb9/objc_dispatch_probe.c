@@ -71,12 +71,12 @@ static const xb9_objc_method g_derived_methods[] = {
 
 static const xb9_objc_class g_base_class = {
     "XB9Base", NULL, g_base_methods,
-    sizeof(g_base_methods) / sizeof(g_base_methods[0]), 0u
+    sizeof(g_base_methods) / sizeof(g_base_methods[0]), 0u, 0u
 };
 
 static const xb9_objc_class g_derived_class = {
     "XB9Derived", &g_base_class, g_derived_methods,
-    sizeof(g_derived_methods) / sizeof(g_derived_methods[0]), 0u
+    sizeof(g_derived_methods) / sizeof(g_derived_methods[0]), 0u, 0u
 };
 
 static const xb9_objc_class *const g_classes[] = {
