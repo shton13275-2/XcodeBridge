@@ -5,7 +5,7 @@
 extern "C" {
 #endif
 #define XB9_OBJC_CLASS_GRAPH_MAX_IMAGES 64u
-#define XB9_OBJC_CLASS_GRAPH_MAX_CLASSES 8192u
+#define XB9_OBJC_CLASS_GRAPH_MAX_CLASSES 4096u
 #define XB9_OBJC_CLASS_GRAPH_NAME_LIMIT 1024u
 typedef struct xb9_objc_metadata_image_view {
     const char *install_name;
