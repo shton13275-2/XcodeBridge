@@ -160,8 +160,8 @@ static int initialize_context(test_context *context) {
                TEST_VM_BASE + 0x748u, TEST_VM_BASE + 0x940u, TEST_VM_BASE + 0xB10u,
                1u, "childMethod", "q@:q");
     set_method(&context->base_methods[0],
-               TEST_VM_BASE + 0x708u, TEST_VM_BASE + 0xB00u,
-               0u, "baseMethod", "v@:");
+               TEST_VM_BASE + 0x708u, TEST_VM_BASE + 0x930u,
+               TEST_VM_BASE + 0xB00u, 0u, "baseMethod", "v@:");
 
     context->root_dependencies[0] = TEST_DEPENDENCY_NAME;
     context->metadata_images[0].install_name =
