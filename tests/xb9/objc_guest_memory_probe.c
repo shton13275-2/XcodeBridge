@@ -77,8 +77,8 @@ static void xb9_initialize_application(void) {
 }
 
 static int xb9_test_application_segment_aliases(void) {
-    uintptr_t root_host = (uintptr_t)(g_root_mapping + 0x10u);
-    uintptr_t dylib_host = (uintptr_t)(g_dylib_mapping + 0x30u);
+    uintptr_t root_host = (uintptr_t)(g_root_mapping + 0x20u);
+    uintptr_t dylib_host = (uintptr_t)(g_dylib_mapping + 0x40u);
 
     xb9_objc_guest_memory_space_init(&g_space);
     if (xb9_objc_guest_memory_space_add_application(
