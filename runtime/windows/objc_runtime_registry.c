@@ -28,6 +28,8 @@ static int xb9_runtime_storage_is_empty(
         storage->registry.selector_entry_count == 0u &&
         storage->registry.selector_aliases == NULL &&
         storage->registry.selector_alias_count == 0u &&
+        storage->registry.read_guest_memory == NULL &&
+        storage->registry.guest_memory_context == NULL &&
         storage->ordinary_binding.registry == NULL &&
         storage->super2_binding.registry == NULL &&
         storage->class_count == 0u &&
@@ -91,18 +93,30 @@ static int xb9_runtime_class_name_unique(
     return 1;
 }
 
-static int xb9_runtime_class_host_unique(
+static int xb9_runtime_class_addresses_unique(
     const xb9_objc_runtime_class_candidate *classes,
     size_t prior_count,
-    uintptr_t host_address) {
+    uint64_t guest_vm_address,
+    uintptr_t mapped_host_address) {
     size_t index;
+    if (guest_vm_address == 0u || mapped_host_address == 0u ||
+        (guest_vm_address & UINT64_C(7)) != 0u ||
+        (mapped_host_address & (uintptr_t)7u) != 0u)
+        return 0;
     for (index = 0u; index < prior_count; ++index) {
-        if (classes[index].class_host_address == host_address) return 0;
+        uint64_t prior_guest = classes[index].class_vm_address;
+        uintptr_t prior_host = classes[index].class_host_address;
+        if (prior_guest == guest_vm_address ||
+            prior_host == mapped_host_address ||
+            prior_guest == (uint64_t)mapped_host_address ||
+            (uint64_t)prior_host == guest_vm_address)
+            return 0;
     }
     return 1;
 }
 
-xb9_objc_runtime_registry_status xb9_objc_runtime_registry_build(
+xb9_objc_runtime_registry_status
+xb9_objc_runtime_registry_build_with_guest_memory_reader(
     const xb9_objc_runtime_class_candidate *classes,
     size_t class_count,
     const xb9_objc_runtime_method_candidate *methods,
@@ -113,6 +127,8 @@ xb9_objc_runtime_registry_status xb9_objc_runtime_registry_build(
     size_t selector_alias_count,
     const xb9_objc_runtime_object_binding *objects,
     size_t object_count,
+    xb9_objc_guest_memory_read_fn read_guest_memory,
+    void *guest_memory_context,
     xb9_objc_runtime_registry_storage *out_storage) {
     xb9_objc_runtime_registry_storage staged = {0};
     uint8_t *method_seen = NULL;
@@ -237,10 +253,12 @@ xb9_objc_runtime_registry_status xb9_objc_runtime_registry_build(
         if (!xb9_runtime_string_valid(
                 candidate->name, XB9_OBJC_METADATA_NAME_CAPACITY) ||
             candidate->class_host_address == 0u ||
+            (candidate->class_vm_address & (uint64_t)7u) != 0u ||
             !xb9_runtime_class_name_unique(
                 classes, index, candidate->name) ||
-            !xb9_runtime_class_host_unique(
-                classes, index, candidate->class_host_address) ||
+            !xb9_runtime_class_addresses_unique(
+                classes, index, candidate->class_vm_address,
+                candidate->class_host_address) ||
             candidate->first_method > method_count ||
             candidate->method_count > method_count - candidate->first_method) {
             status = XB9_OBJC_RUNTIME_REGISTRY_MALFORMED_CANDIDATES;
@@ -276,6 +294,8 @@ xb9_objc_runtime_registry_status xb9_objc_runtime_registry_build(
                candidate->name, name_length + 1u);
         runtime_class->name = staged.owned_class_names +
             index * XB9_OBJC_METADATA_NAME_CAPACITY;
+        runtime_class->guest_class_address = candidate->class_vm_address;
+        runtime_class->mapped_class_address = candidate->class_host_address;
         runtime_class->method_count = candidate->method_count;
         runtime_class->methods = candidate->method_count == 0u
             ? NULL : &staged.owned_methods[candidate->first_method];
@@ -394,6 +414,8 @@ xb9_objc_runtime_registry_status xb9_objc_runtime_registry_build(
     staged.registry.selector_entry_count = selector_entry_count;
     staged.registry.selector_aliases = staged.owned_selector_aliases;
     staged.registry.selector_alias_count = selector_alias_count;
+    staged.registry.read_guest_memory = read_guest_memory;
+    staged.registry.guest_memory_context = guest_memory_context;
     staged.ordinary_binding.registry = &staged.registry;
     staged.ordinary_binding.kind = XB9_OBJC_DISPATCH_ORDINARY;
     staged.super2_binding.registry = &staged.registry;
@@ -425,6 +447,25 @@ cleanup:
     free(selector_seen);
     xb9_runtime_storage_release_fields(&staged);
     return status;
+}
+
+xb9_objc_runtime_registry_status xb9_objc_runtime_registry_build(
+    const xb9_objc_runtime_class_candidate *classes,
+    size_t class_count,
+    const xb9_objc_runtime_method_candidate *methods,
+    size_t method_count,
+    const xb9_objc_selector_entry *selector_entries,
+    size_t selector_entry_count,
+    const xb9_objc_selector_alias *selector_aliases,
+    size_t selector_alias_count,
+    const xb9_objc_runtime_object_binding *objects,
+    size_t object_count,
+    xb9_objc_runtime_registry_storage *out_storage) {
+    return xb9_objc_runtime_registry_build_with_guest_memory_reader(
+        classes, class_count, methods, method_count,
+        selector_entries, selector_entry_count,
+        selector_aliases, selector_alias_count,
+        objects, object_count, NULL, NULL, out_storage);
 }
 
 xb9_objc_runtime_registry_status xb9_objc_runtime_registry_destroy(

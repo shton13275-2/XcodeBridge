@@ -21,6 +21,65 @@ static int xb9_objc_selector_name_valid(
            name[0] != '\0';
 }
 
+static const xb9_objc_class *xb9_objc_class_for_guest_pointer(
+    const xb9_objc_registry *registry,
+    uint64_t guest_class_pointer) {
+    size_t index;
+    if (registry == NULL || guest_class_pointer == 0u) return NULL;
+    for (index = 0u; index < registry->class_count; ++index) {
+        const xb9_objc_class *class_object = registry->classes[index];
+        if (class_object != NULL &&
+            (class_object->guest_class_address == guest_class_pointer ||
+             (uint64_t)class_object->mapped_class_address ==
+                 guest_class_pointer))
+            return class_object;
+    }
+    return NULL;
+}
+
+typedef struct xb9_objc_guest_super_record {
+    uint64_t receiver;
+    uint64_t current_class;
+} xb9_objc_guest_super_record;
+
+/* Translate the public two-pointer guest objc_super record only through the
+ * caller-supplied checked reader. Never cast a guest address to a host pointer. */
+static xb9_objc_dispatch_status xb9_objc_guest_super2_translate(
+    const xb9_objc_registry *registry,
+    uintptr_t guest_descriptor_address,
+    xb9_objc_super *out_super) {
+    xb9_objc_guest_super_record guest_record;
+    const xb9_objc_class *current_class;
+
+    if (registry == NULL || out_super == NULL ||
+        registry->read_guest_memory == NULL)
+        return XB9_OBJC_DISPATCH_INVALID_ARGUMENT;
+    if (sizeof(uintptr_t) != sizeof(uint64_t) ||
+        guest_descriptor_address == 0u ||
+        (guest_descriptor_address & (sizeof(uint64_t) - 1u)) != 0u ||
+        (uint64_t)guest_descriptor_address >
+            UINT64_MAX - (uint64_t)sizeof(guest_record))
+        return XB9_OBJC_DISPATCH_SUPER_DESCRIPTOR_UNREADABLE;
+
+    memset(&guest_record, 0, sizeof(guest_record));
+    if (!registry->read_guest_memory(
+            registry->guest_memory_context,
+            (uint64_t)guest_descriptor_address,
+            &guest_record, sizeof(guest_record)))
+        return XB9_OBJC_DISPATCH_SUPER_DESCRIPTOR_UNREADABLE;
+
+    if (guest_record.receiver == 0u)
+        return XB9_OBJC_DISPATCH_NIL_RECEIVER;
+    current_class = xb9_objc_class_for_guest_pointer(
+        registry, guest_record.current_class);
+    if (current_class == NULL)
+        return XB9_OBJC_DISPATCH_UNKNOWN_CLASS;
+
+    out_super->receiver = (uintptr_t)guest_record.receiver;
+    out_super->current_class = current_class;
+    return XB9_OBJC_DISPATCH_OK;
+}
+
 static xb9_objc_dispatch_status xb9_objc_normalize_selector(
     const xb9_objc_registry *registry,
     xb9_objc_selector incoming_selector,
@@ -75,6 +134,8 @@ xb9_objc_dispatch_status xb9_objc_registry_validate(
 
     if (registry == NULL ||
         (registry->class_count != 0u && registry->classes == NULL) ||
+        (registry->read_guest_memory == NULL &&
+         registry->guest_memory_context != NULL) ||
         (registry->object_count != 0u && registry->objects == NULL) ||
         registry->class_count > 4096u ||
         registry->object_count > 16384u ||
@@ -133,6 +194,23 @@ xb9_objc_dispatch_status xb9_objc_registry_validate(
             (class_object->method_count != 0u && class_object->methods == NULL))
             return XB9_OBJC_DISPATCH_INVALID_REGISTRY;
 
+        if (registry->read_guest_memory != NULL) {
+            if (class_object->guest_class_address == 0u ||
+                class_object->mapped_class_address == 0u)
+                return XB9_OBJC_DISPATCH_INVALID_REGISTRY;
+            for (other_index = 0u; other_index < class_index; ++other_index) {
+                const xb9_objc_class *prior = registry->classes[other_index];
+                if (prior->guest_class_address ==
+                        class_object->guest_class_address ||
+                    prior->mapped_class_address ==
+                        class_object->mapped_class_address ||
+                    prior->guest_class_address ==
+                        (uint64_t)class_object->mapped_class_address ||
+                    (uint64_t)prior->mapped_class_address ==
+                        class_object->guest_class_address)
+                    return XB9_OBJC_DISPATCH_INVALID_REGISTRY;
+            }
+        }
         for (other_index = 0u; other_index < class_index; ++other_index) {
             if (registry->classes[other_index] == class_object)
                 return XB9_OBJC_DISPATCH_INVALID_REGISTRY;
@@ -317,11 +395,47 @@ xb9_objc_imp XB9_OBJC_WIN64_ABI xb9_objc_dispatch_resolve_win64(
         return NULL;
 
     if (binding->kind == XB9_OBJC_DISPATCH_SUPER2) {
-        const xb9_objc_super *super_record =
-            (const xb9_objc_super *)receiver_or_super;
-        if (super_record != NULL) guest_receiver = super_record->receiver;
-        status = xb9_objc_runtime_resolve_super2(
-            binding->registry, super_record, selector, &implementation);
+        if (binding->registry->read_guest_memory != NULL) {
+            xb9_objc_super translated_super;
+            status = xb9_objc_guest_super2_translate(
+                binding->registry, receiver_or_super, &translated_super);
+            if (status == XB9_OBJC_DISPATCH_OK) {
+                guest_receiver = translated_super.receiver;
+                status = xb9_objc_runtime_resolve_super2(
+                    binding->registry, &translated_super, selector,
+                    &implementation);
+            }
+        } else {
+            size_t class_index;
+            int has_mapped_class_addresses = 0;
+            for (class_index = 0u;
+                 class_index < binding->registry->class_count;
+                 ++class_index) {
+                const xb9_objc_class *class_object =
+                    binding->registry->classes[class_index];
+                if (class_object->guest_class_address != 0u ||
+                    class_object->mapped_class_address != 0u) {
+                    has_mapped_class_addresses = 1;
+                    break;
+                }
+            }
+
+            /* The host-pointer compatibility path is limited to the original
+             * synthetic XB9-117 registry, whose classes have neither guest VM
+             * nor mapped host addresses. A metadata-backed registry without a
+             * reader fails closed instead of reinterpreting a guest address. */
+            if (has_mapped_class_addresses ||
+                binding->registry->class_count == 0u) {
+                status = XB9_OBJC_DISPATCH_SUPER_DESCRIPTOR_UNREADABLE;
+            } else {
+                const xb9_objc_super *super_record =
+                    (const xb9_objc_super *)receiver_or_super;
+                if (super_record != NULL)
+                    guest_receiver = super_record->receiver;
+                status = xb9_objc_runtime_resolve_super2(
+                    binding->registry, super_record, selector, &implementation);
+            }
+        }
     } else {
         status = xb9_objc_runtime_resolve(
             binding->registry, receiver_or_super, selector, &implementation);

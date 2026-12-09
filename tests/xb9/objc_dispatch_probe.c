@@ -71,12 +71,12 @@ static const xb9_objc_method g_derived_methods[] = {
 
 static const xb9_objc_class g_base_class = {
     "XB9Base", NULL, g_base_methods,
-    sizeof(g_base_methods) / sizeof(g_base_methods[0])
+    sizeof(g_base_methods) / sizeof(g_base_methods[0]), 0u, 0u
 };
 
 static const xb9_objc_class g_derived_class = {
     "XB9Derived", &g_base_class, g_derived_methods,
-    sizeof(g_derived_methods) / sizeof(g_derived_methods[0])
+    sizeof(g_derived_methods) / sizeof(g_derived_methods[0]), 0u, 0u
 };
 
 static const xb9_objc_class *const g_classes[] = {
@@ -90,7 +90,7 @@ static const xb9_objc_object_class g_objects[] = {
 static const xb9_objc_registry g_registry = {
     g_classes, sizeof(g_classes) / sizeof(g_classes[0]),
     g_objects, sizeof(g_objects) / sizeof(g_objects[0]),
-    NULL, 0u, NULL, 0u
+    NULL, 0u, NULL, 0u, NULL, NULL
 };
 
 typedef struct xb9_thread_probe {
