@@ -28,6 +28,7 @@ typedef struct xb9_objc_class_graph_node {
     size_t class_index;
     size_t superclass_image_index;
     size_t superclass_class_index;
+    size_t superclass_flat_index;
     xb9_objc_superclass_resolution superclass_resolution;
 } xb9_objc_class_graph_node;
 typedef enum xb9_objc_class_graph_status {
