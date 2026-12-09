@@ -14,6 +14,7 @@ on:
       - "tests/xb9/objc_dispatch_probe.c"
       - "tests/xb9/objc_runtime_registry_probe.c"
       - "docs/architecture/xb9-124-objc-registry-dispatch-integration.md"
+      - "docs/architecture/xb9-125-objc-super-guest-memory-reader.md"
       - ".github/workflows/xb9-windows-objc-registry-dispatch.yml"
   workflow_dispatch:
 
@@ -55,6 +56,7 @@ jobs:
             "XB9_125_GUEST_OBJC_SUPER_TRANSLATED_ONLY_THROUGH_CHECKED_READER_OK",
             "XB9_125_UNREADABLE_SUPER_UNKNOWN_CLASS_AND_NIL_FAIL_CLOSED_OK",
             "XB9_125_GUEST_CLASS_ADDRESS_MAPPING_IS_UNIQUE_AND_REQUIRED_OK",
+            "XB9_125_MAPPED_CLASS_REGISTRY_WITHOUT_READER_FAILS_CLOSED_OK",
             "XB9_124_UNKNOWN_SELECTOR_AND_RECEIVER_FAIL_CLOSED_OK",
             "XB9_124_REGISTRY_BUILD_FAILURE_IS_ATOMIC_OK"
           )
