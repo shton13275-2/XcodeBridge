@@ -85,7 +85,7 @@ static void xb9_initialize_classes(
     classes[0].first_method = 0u;
     classes[0].method_count = 1u;
     classes[0].class_vm_address = UINT64_C(0x1000);
-    classes[0].class_host_address = (uintptr_t)0x1000u;
+    classes[0].class_host_address = (uintptr_t)0xA000u;
     classes[0].superclass_host_address = 0u;
     classes[0].superclass_resolution = XB9_OBJC_SUPERCLASS_ROOT;
     memcpy(classes[0].name, "Base", sizeof("Base"));
@@ -96,8 +96,8 @@ static void xb9_initialize_classes(
     classes[1].first_method = 1u;
     classes[1].method_count = 1u;
     classes[1].class_vm_address = UINT64_C(0x2000);
-    classes[1].class_host_address = (uintptr_t)0x2000u;
-    classes[1].superclass_host_address = (uintptr_t)0x1000u;
+    classes[1].class_host_address = (uintptr_t)0xB000u;
+    classes[1].superclass_host_address = (uintptr_t)0xA000u;
     classes[1].superclass_resolution = XB9_OBJC_SUPERCLASS_RESOLVED_LOCAL;
     memcpy(classes[1].name, "Derived", sizeof("Derived"));
 }
@@ -171,6 +171,7 @@ static int xb9_test_registry_to_dispatch(void) {
         storage.registry.class_count != 2u ||
         storage.registry.selector_alias_count != 3u ||
         storage.registry.classes[1]->guest_class_address != UINT64_C(0x2000) ||
+        storage.registry.classes[1]->mapped_class_address != (uintptr_t)0xB000u ||
         storage.registry.read_guest_memory != xb9_test_guest_memory_read ||
         storage.registry.classes[1]->superclass !=
             storage.registry.classes[0] ||
@@ -192,7 +193,9 @@ static int xb9_test_registry_to_dispatch(void) {
     ordinary_entry = (xb9_test_entry)ordinary_thunk.entry_point;
     super_entry = (xb9_test_entry)super_thunk.entry_point;
     g_guest_super_descriptor.receiver = UINT64_C(0x1001);
-    g_guest_super_descriptor.current_class = UINT64_C(0x2000);
+    /* The mapped class pointer is distinct from its preferred VM address,
+     * matching the host-address rebases written by the Mach-O loader. */
+    g_guest_super_descriptor.current_class = UINT64_C(0xB000);
 
     actual = ordinary_entry(
         (uintptr_t)0x1001u, (uintptr_t)g_selref_selector, 7u);
@@ -223,7 +226,7 @@ static int xb9_test_registry_to_dispatch(void) {
         result = 8;
         goto cleanup;
     }
-    g_guest_super_descriptor.current_class = UINT64_C(0x2000);
+    g_guest_super_descriptor.current_class = UINT64_C(0xB000);
     g_guest_super_descriptor.receiver = 0u;
     if (super_entry(
             (uintptr_t)0x7000u, (uintptr_t)g_selref_selector, 9u) != 0u) {
