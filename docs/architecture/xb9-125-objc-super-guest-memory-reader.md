@@ -12,7 +12,7 @@ Remove the host-pointer assumption from the real `objc_msgSendSuper2` dispatch p
 - For super2 sends with a configured reader, require an aligned, nonzero descriptor address whose full two-pointer range does not overflow the 64-bit address space. Copy the descriptor through the callback, preserve its guest receiver, and resolve its `current_class` only by exact match against registered `class_vm_address` values.
 - Pass the translated host-side class record to the existing superclass lookup. The assembly gateway still restores the original guest receiver into RDI and canonical selector into RSI before tail-transferring to the selected IMP.
 - Fail closed for unreadable/misaligned descriptors, unknown guest Class addresses, and nil receivers. No `isa` bits or private object layout are read.
-- Preserve the legacy host-readable super descriptor only when no guest reader is installed; this remains a synthetic-fixture compatibility path, not the production guest-memory path.
+- Preserve the legacy host-readable super descriptor only when no guest reader is installed and every registered class has a zero guest-class address. This remains the XB9-117 synthetic-fixture compatibility path; a metadata-backed registry without a reader fails closed.
 
 ## Validation
 
@@ -22,6 +22,7 @@ The Windows 2025 registry/dispatch workflow compiles with Clang `-Wall -Wextra -
 - An unreadable guest descriptor is rejected without dereferencing that numeric address as a host pointer.
 - Unknown class addresses and nil receivers fail closed without entering an IMP.
 - Zero or duplicate guest class VM addresses are rejected while registry output remains unpublished.
+- A metadata-backed registry created without a guest-memory reader rejects super2 before treating the descriptor address as host memory.
 - The inherited XB9-117 host-readable synthetic `objc_super` regression remains intact.
 
 ## Boundaries
