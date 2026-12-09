@@ -13,6 +13,28 @@ static char g_derived_selector[] = "copy";
 static char g_selref_selector[] = "copy";
 static char g_unknown_selector[] = "unknown";
 
+typedef struct xb9_test_guest_super_descriptor {
+    uint64_t receiver;
+    uint64_t current_class;
+} xb9_test_guest_super_descriptor;
+
+static xb9_test_guest_super_descriptor g_guest_super_descriptor;
+
+static int xb9_test_guest_memory_read(
+    void *context,
+    uint64_t guest_address,
+    void *out_buffer,
+    size_t size) {
+    const xb9_test_guest_super_descriptor *descriptor =
+        (const xb9_test_guest_super_descriptor *)context;
+    if (descriptor == NULL || out_buffer == NULL ||
+        guest_address != UINT64_C(0x7000) ||
+        size != sizeof(*descriptor))
+        return 0;
+    memcpy(out_buffer, descriptor, sizeof(*descriptor));
+    return 1;
+}
+
 static uintptr_t XB9_OBJC_SYSV_ABI xb9_base_copy_imp(
     uintptr_t receiver, uintptr_t selector, uintptr_t value) {
     if (selector != (uintptr_t)g_base_selector) return 0u;
@@ -126,7 +148,6 @@ static int xb9_test_registry_to_dispatch(void) {
     xb9_objc_dispatch_thunk super_thunk = {0};
     xb9_test_entry ordinary_entry;
     xb9_test_entry super_entry;
-    xb9_objc_super super_record;
     size_t entry_count = 0u, alias_count = 0u;
     uintptr_t actual;
     int result = 0;
@@ -139,15 +160,18 @@ static int xb9_test_registry_to_dispatch(void) {
         strcmp(entries[0].name, "copy") != 0)
         return 2;
 
-    if (xb9_objc_runtime_registry_build(
+    if (xb9_objc_runtime_registry_build_with_guest_memory_reader(
             classes, 2u, methods, 2u, entries, entry_count,
-            aliases, alias_count, objects, 1u, &storage) !=
-            XB9_OBJC_RUNTIME_REGISTRY_OK)
+            aliases, alias_count, objects, 1u,
+            xb9_test_guest_memory_read, &g_guest_super_descriptor,
+            &storage) != XB9_OBJC_RUNTIME_REGISTRY_OK)
         return 3;
     if (storage.ordinary_binding.registry != &storage.registry ||
         storage.super2_binding.registry != &storage.registry ||
         storage.registry.class_count != 2u ||
         storage.registry.selector_alias_count != 3u ||
+        storage.registry.classes[1]->guest_class_address != UINT64_C(0x2000) ||
+        storage.registry.read_guest_memory != xb9_test_guest_memory_read ||
         storage.registry.classes[1]->superclass !=
             storage.registry.classes[0] ||
         storage.registry.classes[1]->methods[0].selector != 1u)
@@ -165,8 +189,8 @@ static int xb9_test_registry_to_dispatch(void) {
 
     ordinary_entry = (xb9_test_entry)ordinary_thunk.entry_point;
     super_entry = (xb9_test_entry)super_thunk.entry_point;
-    super_record.receiver = (uintptr_t)0x1001u;
-    super_record.current_class = storage.registry.classes[1];
+    g_guest_super_descriptor.receiver = UINT64_C(0x1001);
+    g_guest_super_descriptor.current_class = UINT64_C(0x2000);
 
     actual = ordinary_entry(
         (uintptr_t)0x1001u, (uintptr_t)g_selref_selector, 7u);
@@ -175,10 +199,33 @@ static int xb9_test_registry_to_dispatch(void) {
         goto cleanup;
     }
 
+    /* 0x7000 is a guest address, not a host pointer. The registry must
+     * obtain the public objc_super fields only through the checked reader. */
     actual = super_entry(
-        (uintptr_t)&super_record, (uintptr_t)g_selref_selector, 9u);
+        (uintptr_t)0x7000u, (uintptr_t)g_selref_selector, 9u);
     if (actual != (uintptr_t)0xB000u + (uintptr_t)0x1001u + 9u) {
         result = 6;
+        goto cleanup;
+    }
+
+    /* Unreadable descriptors, unknown guest Class addresses, and nil
+     * receivers all fail closed without entering an IMP. */
+    if (super_entry(
+            (uintptr_t)0x7010u, (uintptr_t)g_selref_selector, 9u) != 0u) {
+        result = 7;
+        goto cleanup;
+    }
+    g_guest_super_descriptor.current_class = UINT64_C(0xDEAD);
+    if (super_entry(
+            (uintptr_t)0x7000u, (uintptr_t)g_selref_selector, 9u) != 0u) {
+        result = 8;
+        goto cleanup;
+    }
+    g_guest_super_descriptor.current_class = UINT64_C(0x2000);
+    g_guest_super_descriptor.receiver = 0u;
+    if (super_entry(
+            (uintptr_t)0x7000u, (uintptr_t)g_selref_selector, 9u) != 0u) {
+        result = 9;
         goto cleanup;
     }
 
@@ -188,7 +235,7 @@ static int xb9_test_registry_to_dispatch(void) {
             (uintptr_t)0xDEADu, (uintptr_t)g_selref_selector, 1u) != 0u ||
         ordinary_entry(
             0u, (uintptr_t)g_selref_selector, 1u) != 0u) {
-        result = 7;
+        result = 10;
         goto cleanup;
     }
 
@@ -248,6 +295,8 @@ int main(void) {
     puts("XB9_124_REGISTRATION_CANDIDATES_BUILD_IMMUTABLE_DISPATCH_REGISTRY_OK");
     puts("XB9_124_SELREF_ALIASES_NORMALIZE_TO_CANONICAL_SEL_OK");
     puts("XB9_124_ORDINARY_OVERRIDE_AND_SUPER2_DISPATCH_OK");
+    puts("XB9_125_GUEST_OBJC_SUPER_TRANSLATED_ONLY_THROUGH_CHECKED_READER_OK");
+    puts("XB9_125_UNREADABLE_SUPER_UNKNOWN_CLASS_AND_NIL_FAIL_CLOSED_OK");
     puts("XB9_124_UNKNOWN_SELECTOR_AND_RECEIVER_FAIL_CLOSED_OK");
     puts("XB9_124_REGISTRY_BUILD_FAILURE_IS_ATOMIC_OK");
     return 0;
