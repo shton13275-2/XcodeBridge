@@ -27,7 +27,7 @@ static xb9_objc_dispatch_status xb9_objc_normalize_selector(
     xb9_objc_selector *out_lookup_selector,
     uintptr_t *out_imp_selector) {
     xb9_objc_selector_id identifier = 0u;
-    xb9_objc_selector_pool_status pool_status;
+    size_t low = 0u, high;
 
     if (registry == NULL || incoming_selector == 0u ||
         out_lookup_selector == NULL || out_imp_selector == NULL)
@@ -39,15 +39,24 @@ static xb9_objc_dispatch_status xb9_objc_normalize_selector(
         return XB9_OBJC_DISPATCH_OK;
     }
 
-    pool_status = xb9_objc_selector_pool_resolve(
-        (const xb9_objc_selector_alias *)registry->selector_aliases,
-        registry->selector_alias_count, (uintptr_t)incoming_selector,
-        &identifier);
-    if (pool_status == XB9_OBJC_SELECTOR_POOL_NOT_FOUND)
-        return XB9_OBJC_DISPATCH_METHOD_NOT_FOUND;
-    if (pool_status != XB9_OBJC_SELECTOR_POOL_OK ||
-        identifier == 0u ||
-        identifier > (xb9_objc_selector_id)registry->selector_entry_count)
+    /* Registry construction sorts aliases once. Keep the hot dispatch path
+     * logarithmic even when an image set contributes many distinct SELs. */
+    high = registry->selector_alias_count;
+    while (low < high) {
+        size_t middle = low + (high - low) / 2u;
+        uintptr_t candidate =
+            registry->selector_aliases[middle].mapped_selector_address;
+        if (candidate < (uintptr_t)incoming_selector) {
+            low = middle + 1u;
+        } else if (candidate > (uintptr_t)incoming_selector) {
+            high = middle;
+        } else {
+            identifier = registry->selector_aliases[middle].identifier;
+            break;
+        }
+    }
+    if (identifier == 0u) return XB9_OBJC_DISPATCH_METHOD_NOT_FOUND;
+    if (identifier > (xb9_objc_selector_id)registry->selector_entry_count)
         return XB9_OBJC_DISPATCH_INVALID_REGISTRY;
 
     if (registry->selector_entries[identifier - 1u].identifier != identifier ||
@@ -102,7 +111,6 @@ xb9_objc_dispatch_status xb9_objc_registry_validate(
              ++alias_index) {
             const xb9_objc_selector_alias *alias =
                 &registry->selector_aliases[alias_index];
-            size_t prior;
             if (alias->mapped_selector_address == 0u ||
                 alias->identifier == 0u ||
                 alias->identifier >
@@ -113,12 +121,6 @@ xb9_objc_dispatch_status xb9_objc_registry_validate(
                  alias->mapped_selector_address)
                 )
                 return XB9_OBJC_DISPATCH_INVALID_REGISTRY;
-            for (prior = 0u; prior < alias_index; ++prior) {
-                if (registry->selector_aliases[prior]
-                        .mapped_selector_address ==
-                    alias->mapped_selector_address)
-                    return XB9_OBJC_DISPATCH_INVALID_REGISTRY;
-            }
         }
     }
 
