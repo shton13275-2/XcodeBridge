@@ -64,7 +64,9 @@ typedef struct xb9_objc_runtime_registry_storage {
  * candidates, a canonical selector pool, and an explicit guest-object map.
  * Candidate superclass indexes are flattened class-array indexes. Selector
  * aliases are copied and sorted by mapped address for bounded binary lookup.
- * Output storage is published only after the complete registry validates.
+ * Class records retain both preferred guest VM and rebased host mapping
+ * addresses so objc_super.current_class can be resolved without dereferencing
+ * either pointer. Output is published only after complete validation.
  */
 xb9_objc_runtime_registry_status xb9_objc_runtime_registry_build(
     const xb9_objc_runtime_class_candidate *classes,
