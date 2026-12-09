@@ -211,7 +211,6 @@ xb9_objc_selrefs_plan_status xb9_objc_selrefs_plan_build(
             out_candidates, candidate_capacity * sizeof(*out_candidates),
             image_views, image_view_count * sizeof(*image_views)))
         return XB9_OBJC_SELREFS_PLAN_INVALID_ARGUMENT;
-    *out_candidate_count = 0u;
     if (discovery == NULL || application == NULL ||
         (image_view_count != 0u && image_views == NULL) ||
         image_view_count != discovery->image_count ||
