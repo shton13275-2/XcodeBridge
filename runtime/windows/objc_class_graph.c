@@ -1,7 +1,6 @@
 #include "objc_class_graph.h"
 #include <stdlib.h>
 #include <string.h>
-#include <stdio.h>
 #define XB9_OBJC_CLASS_SYMBOL_PREFIX "_OBJC_CLASS_$_"
 static int bounded_string(const char *value, size_t capacity, size_t *length) {
     const char *end;
@@ -102,15 +101,13 @@ static xb9_objc_class_graph_status resolve_parent(
     const xb9_objc_metadata_image_view *images, size_t image_count,
     size_t image_index, size_t class_index,
     const size_t *image_bases,
-    xb9_objc_class_graph_node *node, size_t *parent_flat_index) {
+    xb9_objc_class_graph_node *node) {
     const xb9_objc_metadata_image_view *image = &images[image_index];
     const xb9_objc_metadata_class *record = &image->classes[class_index];
     size_t target_image = image_index, target_class, matches, i;
     const char *target_name;
     int imported = 0;
-    *parent_flat_index = SIZE_MAX;
-    printf("XB9_120_PARENT_INIT class=%zu value=%llu\\n", class_index,
-           (unsigned long long)*parent_flat_index); fflush(stdout);
+    node->superclass_flat_index = SIZE_MAX;
     node->image_index = image_index;
     node->class_index = class_index;
     node->superclass_image_index = SIZE_MAX;
@@ -184,14 +181,13 @@ static xb9_objc_class_graph_status resolve_parent(
     if (target_image >= image_count ||
         image_bases[target_image] > SIZE_MAX - target_class)
         return XB9_OBJC_CLASS_GRAPH_MALFORMED_METADATA;
-    *parent_flat_index = image_bases[target_image] + target_class;
-    printf("XB9_120_PARENT_SET class=%zu target=%zu value=%llu\\n",
-           class_index, target_class,
-           (unsigned long long)*parent_flat_index); fflush(stdout);
+    node->superclass_flat_index = image_bases[target_image] + target_class;
     return XB9_OBJC_CLASS_GRAPH_OK;
 }
 static int graph_has_cycle(
-    const size_t *parents, size_t count, uint8_t *colors) {
+    const xb9_objc_class_graph_node *nodes,
+    size_t count,
+    uint8_t *colors) {
     size_t start;
     memset(colors, 0, count * sizeof(*colors));
     for (start = 0u; start < count; ++start) {
@@ -204,12 +200,12 @@ static int graph_has_cycle(
             if (colors[cursor] == 2u)
                 break;
             colors[cursor] = 1u;
-            cursor = parents[cursor];
+            cursor = nodes[cursor].superclass_flat_index;
         }
         cursor = start;
         while (cursor != SIZE_MAX && cursor < count &&
                colors[cursor] == 1u) {
-            size_t next_cursor = parents[cursor];
+            size_t next_cursor = nodes[cursor].superclass_flat_index;
             colors[cursor] = 2u;
             cursor = next_cursor;
         }
@@ -223,7 +219,6 @@ xb9_objc_class_graph_status xb9_objc_class_graph_link(
     size_t *out_node_count) {
     size_t image_bases[XB9_OBJC_CLASS_GRAPH_MAX_IMAGES];
     xb9_objc_class_graph_node *staged = NULL;
-    size_t parents[XB9_OBJC_CLASS_GRAPH_MAX_CLASSES];
     uint8_t colors[XB9_OBJC_CLASS_GRAPH_MAX_CLASSES];
     size_t total = 0u, i, cursor = 0u;
     xb9_objc_class_graph_status status;
@@ -232,10 +227,8 @@ xb9_objc_class_graph_status xb9_objc_class_graph_link(
     *out_node_count = 0u;
     if (node_capacity != 0u && out_nodes == NULL)
         return XB9_OBJC_CLASS_GRAPH_INVALID_ARGUMENT;
-    puts("XB9_120_GRAPH_VALIDATE_BEGIN"); fflush(stdout);
     status = validate_images(images, image_count, &total);
     if (status != XB9_OBJC_CLASS_GRAPH_OK) return status;
-    printf("XB9_120_GRAPH_VALIDATE_OK total=%zu images=%zu\\n", total, image_count); fflush(stdout);
     if (total > node_capacity)
         return XB9_OBJC_CLASS_GRAPH_CAPACITY_EXCEEDED;
     if (total == 0u) return XB9_OBJC_CLASS_GRAPH_OK;
@@ -245,36 +238,23 @@ xb9_objc_class_graph_status xb9_objc_class_graph_link(
     }
     if (total > SIZE_MAX / sizeof(*staged))
         return XB9_OBJC_CLASS_GRAPH_CAPACITY_EXCEEDED;
-    puts("XB9_120_GRAPH_ALLOC_BEGIN"); fflush(stdout);
     staged = (xb9_objc_class_graph_node *)calloc(total, sizeof(*staged));
     if (staged == NULL) {
         status = XB9_OBJC_CLASS_GRAPH_CAPACITY_EXCEEDED;
         goto cleanup;
     }
-    for (i = 0u; i < total; ++i) {
-        parents[i] = SIZE_MAX;
-        colors[i] = 0u;
-    }
-    puts("XB9_120_GRAPH_ALLOC_OK"); fflush(stdout);
+    memset(colors, 0, total * sizeof(*colors));
     for (i = 0u; i < image_count; ++i) {
         size_t j;
         for (j = 0u; j < images[i].class_count; ++j) {
-            printf("XB9_120_GRAPH_RESOLVE %zu %zu\\n", i, j); fflush(stdout);
             status = resolve_parent(images, image_count, i, j,
-                image_bases, &staged[cursor], &parents[cursor]);
+                image_bases, &staged[cursor]);
             if (status != XB9_OBJC_CLASS_GRAPH_OK) goto cleanup;
             ++cursor;
         }
     }
-    puts("XB9_120_GRAPH_RESOLVE_OK"); fflush(stdout);
     {
-        int cycle_status;
-        size_t debug_index;
-        for (debug_index = 0u; debug_index < total; ++debug_index)
-            printf("XB9_120_PARENT[%zu]=%zu\\n", debug_index, parents[debug_index]);
-        cycle_status = graph_has_cycle(parents, total, colors);
-        printf("XB9_120_CYCLE_STATUS=%d\\n", cycle_status);
-        fflush(stdout);
+        int cycle_status = graph_has_cycle(staged, total, colors);
         if (cycle_status != 0) {
             status = cycle_status > 0
                 ? XB9_OBJC_CLASS_GRAPH_CYCLE_DETECTED
@@ -282,13 +262,10 @@ xb9_objc_class_graph_status xb9_objc_class_graph_link(
             goto cleanup;
         }
     }
-    puts("XB9_120_GRAPH_CYCLE_CHECK_OK"); fflush(stdout);
     memcpy(out_nodes, staged, total * sizeof(*staged));
-    puts("XB9_120_GRAPH_COPY_OK"); fflush(stdout);
     *out_node_count = total;
     status = XB9_OBJC_CLASS_GRAPH_OK;
 cleanup:
-    puts("XB9_120_GRAPH_CLEANUP"); fflush(stdout);
     free(staged);
     return status;
 }
