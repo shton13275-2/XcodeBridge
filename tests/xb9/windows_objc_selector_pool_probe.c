@@ -124,8 +124,7 @@ static int test_overlapping_outputs_rejected(void) {
     size_t entry_count = 55u, alias_count = 66u;
 
     memset(&method, 0, sizeof(method));
-    method.selector_host_address = (uintptr_t)copy;
-    copy_string(method.selector, sizeof(method.selector), "copy");
+    set_method(&method, (uintptr_t)copy, "copy");
     if (xb9_objc_selector_pool_build(
             &method, 1u,
             entries, 1u, &entry_count,
