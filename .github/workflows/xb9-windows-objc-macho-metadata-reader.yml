@@ -1,0 +1,40 @@
+name: XB9-118 Windows Objective-C Mach-O metadata reader
+on:
+  pull_request:
+    paths:
+      - "runtime/windows/objc_metadata_reader.c"
+      - "runtime/windows/objc_metadata_reader.h"
+      - "runtime/windows/macho_file_reader.c"
+      - "runtime/windows/macho_file_reader.h"
+      - "runtime/windows/macho_dylib_metadata.c"
+      - "runtime/windows/macho_dylib_metadata.h"
+      - "tests/xb9/windows_objc_metadata_reader_probe.c"
+      - ".github/workflows/xb9-windows-objc-macho-metadata-reader.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: xb9-windows-objc-macho-metadata-reader-\${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  metadata-reader:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile read-only Objective-C metadata reader
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/objc-metadata-reader"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $exe = Join-Path $out "windows_objc_metadata_reader_probe.exe"
+          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_dylib_metadata.c runtime/windows/macho_file_reader.c runtime/windows/objc_metadata_reader.c tests/xb9/windows_objc_metadata_reader_probe.c "/Fe:$exe"
+          if ($LASTEXITCODE -ne 0) { throw "Objective-C metadata reader compilation failed: $LASTEXITCODE" }
+      - name: Read a Mach-O file and inspect Objective-C metadata
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/objc-metadata-reader"
+          & "$out/windows_objc_metadata_reader_probe.exe" "$out/objc-metadata-fixture.macho"
+          if ($LASTEXITCODE -ne 0) { throw "Objective-C metadata reader probe failed: $LASTEXITCODE" }
