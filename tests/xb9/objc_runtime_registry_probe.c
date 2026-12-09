@@ -174,8 +174,10 @@ static int xb9_test_registry_to_dispatch(void) {
         storage.registry.read_guest_memory != xb9_test_guest_memory_read ||
         storage.registry.classes[1]->superclass !=
             storage.registry.classes[0] ||
-        storage.registry.classes[1]->methods[0].selector != 1u)
+        storage.registry.classes[1]->methods[0].selector != 1u) {
+        result = 11;
         goto cleanup;
+    }
 
     if (xb9_objc_dispatch_thunk_create(
             &storage.ordinary_binding, &ordinary_thunk) !=
@@ -252,6 +254,40 @@ cleanup:
     return result;
 }
 
+static int xb9_test_guest_class_addresses_are_unique(void) {
+    xb9_objc_runtime_class_candidate classes[2];
+    xb9_objc_runtime_method_candidate methods[2];
+    xb9_objc_selector_entry entries[2];
+    xb9_objc_selector_alias aliases[4];
+    xb9_objc_runtime_object_binding objects[1] = {
+        { (uintptr_t)0x1001u, 1u }
+    };
+    xb9_objc_runtime_registry_storage storage = {0};
+    size_t entry_count = 0u, alias_count = 0u;
+
+    if (xb9_build_selector_candidates(
+            classes, methods, entries, &entry_count, aliases, &alias_count) != 0)
+        return 1;
+    classes[1].class_vm_address = classes[0].class_vm_address;
+    if (xb9_objc_runtime_registry_build_with_guest_memory_reader(
+            classes, 2u, methods, 2u, entries, entry_count,
+            aliases, alias_count, objects, 1u,
+            xb9_test_guest_memory_read, &g_guest_super_descriptor,
+            &storage) != XB9_OBJC_RUNTIME_REGISTRY_MALFORMED_CANDIDATES ||
+        storage.owner_cookie != 0u || storage.owned_classes != NULL)
+        return 2;
+
+    classes[1].class_vm_address = 0u;
+    if (xb9_objc_runtime_registry_build_with_guest_memory_reader(
+            classes, 2u, methods, 2u, entries, entry_count,
+            aliases, alias_count, objects, 1u,
+            xb9_test_guest_memory_read, &g_guest_super_descriptor,
+            &storage) != XB9_OBJC_RUNTIME_REGISTRY_MALFORMED_CANDIDATES ||
+        storage.owner_cookie != 0u || storage.owned_classes != NULL)
+        return 3;
+    return 0;
+}
+
 static int xb9_test_failed_build_is_atomic(void) {
     xb9_objc_runtime_class_candidate classes[2];
     xb9_objc_runtime_method_candidate methods[2];
@@ -291,12 +327,15 @@ int main(void) {
     if (result != 0) return 10 + result;
     result = xb9_test_failed_build_is_atomic();
     if (result != 0) return 30 + result;
+    result = xb9_test_guest_class_addresses_are_unique();
+    if (result != 0) return 50 + result;
 
     puts("XB9_124_REGISTRATION_CANDIDATES_BUILD_IMMUTABLE_DISPATCH_REGISTRY_OK");
     puts("XB9_124_SELREF_ALIASES_NORMALIZE_TO_CANONICAL_SEL_OK");
     puts("XB9_124_ORDINARY_OVERRIDE_AND_SUPER2_DISPATCH_OK");
     puts("XB9_125_GUEST_OBJC_SUPER_TRANSLATED_ONLY_THROUGH_CHECKED_READER_OK");
     puts("XB9_125_UNREADABLE_SUPER_UNKNOWN_CLASS_AND_NIL_FAIL_CLOSED_OK");
+    puts("XB9_125_GUEST_CLASS_ADDRESS_MAPPING_IS_UNIQUE_AND_REQUIRED_OK");
     puts("XB9_124_UNKNOWN_SELECTOR_AND_RECEIVER_FAIL_CLOSED_OK");
     puts("XB9_124_REGISTRY_BUILD_FAILURE_IS_ATOMIC_OK");
     return 0;
