@@ -66,15 +66,14 @@ xb9_objc_selector_pool_status xb9_objc_selector_pool_build(
 
     if (out_entry_count == NULL || out_alias_count == NULL)
         return XB9_OBJC_SELECTOR_POOL_INVALID_ARGUMENT;
-    *out_entry_count = 0u;
-    *out_alias_count = 0u;
     if ((method_count != 0u && methods == NULL) ||
         (entry_capacity != 0u && out_entries == NULL) ||
         (alias_capacity != 0u && out_aliases == NULL) ||
         entry_capacity > XB9_OBJC_SELECTOR_POOL_MAX_ENTRIES ||
         alias_capacity > XB9_OBJC_SELECTOR_POOL_MAX_ALIASES ||
-        method_count > XB9_OBJC_SELECTOR_POOL_MAX_ALIASES ||
-        out_entry_count == out_alias_count ||
+        method_count > XB9_OBJC_SELECTOR_POOL_MAX_ALIASES)
+        return XB9_OBJC_SELECTOR_POOL_INVALID_ARGUMENT;
+    if (out_entry_count == out_alias_count ||
         xb9_selector_ranges_overlap(
             out_entry_count, sizeof(*out_entry_count),
             out_alias_count, sizeof(*out_alias_count)) ||
@@ -100,6 +99,9 @@ xb9_objc_selector_pool_status xb9_objc_selector_pool_build(
             out_alias_count, sizeof(*out_alias_count),
             methods, method_count * sizeof(*methods)))
         return XB9_OBJC_SELECTOR_POOL_INVALID_ARGUMENT;
+
+    *out_entry_count = 0u;
+    *out_alias_count = 0u;
     if (method_count == 0u)
         return XB9_OBJC_SELECTOR_POOL_OK;
 
