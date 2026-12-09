@@ -204,6 +204,16 @@ int main(int argc,char **argv) {
        methods[0].implementation_vm_address!=VM_BASE+0xB00u||
        methods[1].implementation_vm_address!=VM_BASE+0xB10u)
         return 22;
+
+    /* Unsupported pointer formats must not modify caller-owned records. */
+    classes[0].name[0]='Q';
+    class_count=77u; method_count=77u;
+    put16le(slice+0xC00u+42u,2u);
+    status=xb9_objc_metadata_inspect_macho_with_chained_fixups(
+        slice,slice_size,classes,4u,&class_count,methods,4u,&method_count);
+    if(status!=XB9_OBJC_METADATA_UNSUPPORTED_FORMAT||
+       class_count!=0u||method_count!=0u||classes[0].name[0]!='Q')
+        return 23;
     xb_macho_free_file_slice(slice);
 
     puts("XB9_118_REAL_MACHO_FILE_TO_OBJC_CLASS_METHOD_METADATA_OK");
