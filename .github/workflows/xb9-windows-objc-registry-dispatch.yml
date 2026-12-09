@@ -1,4 +1,4 @@
-name: XB9-124 Windows Objective-C registry dispatch integration
+name: XB9-126 Windows Objective-C guest memory and dispatch integration
 
 on:
   pull_request:
@@ -31,7 +31,7 @@ concurrency:
 
 jobs:
   registry-dispatch:
-    name: Build and exercise mapped Objective-C registry dispatch
+    name: Build and exercise Objective-C guest memory and registry dispatch
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
@@ -102,7 +102,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: xb9-124-objc-registry-dispatch
+          name: xb9-126-objc-guest-memory-space
           path: build/xb9/objc-registry-dispatch
           if-no-files-found: warn
           retention-days: 14
