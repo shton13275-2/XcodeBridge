@@ -32,21 +32,12 @@ static int test_ordinal_and_local_resolution(void) {
     set_class(&base[0],"Parent",0x2000u,0u);
     set_class(&base[1],"LocalChild",0x2040u,0x2000u);
     memset(images,0,sizeof(images));
-    puts("XB9_120_TEST1_INPUTS_READY"); fflush(stdout);
     images[0].dependency_install_names=deps; images[0].dependency_count=1u;
     images[0].classes=app; images[0].class_count=2u;
     images[1].install_name="@rpath/libBase.dylib";
     images[1].classes=base; images[1].class_count=2u;
-    puts("XB9_120_TEST1_BEFORE_LINK"); fflush(stdout);
-    {
-        xb9_objc_class_graph_status status =
-            xb9_objc_class_graph_link(images,2u,nodes,4u,&count);
-        printf("XB9_120_TEST1_STATUS=%u COUNT=%zu\\n",
-               (unsigned)status, count);
-        fflush(stdout);
-        if(status!=XB9_OBJC_CLASS_GRAPH_OK||count!=4u)return 1;
-    }
-    puts("XB9_120_TEST1_AFTER_LINK"); fflush(stdout);
+    if(xb9_objc_class_graph_link(images,2u,nodes,4u,&count)!=
+       XB9_OBJC_CLASS_GRAPH_OK||count!=4u)return 1;
     if(nodes[0].superclass_resolution!=XB9_OBJC_SUPERCLASS_RESOLVED_IMPORTED||
        nodes[0].superclass_image_index!=1u||
        nodes[0].superclass_class_index!=0u)return 2;
@@ -96,14 +87,8 @@ static int test_cycle_is_atomic(void) {
 }
 int main(void) {
     int result;
-    puts("XB9_120_BEGIN_DEPENDENCY_ORDINAL_TEST");
-    fflush(stdout);
     result=test_ordinal_and_local_resolution(); if(result!=0)return 10+result;
-    puts("XB9_120_BEGIN_AMBIGUITY_TEST");
-    fflush(stdout);
     result=test_ambiguous_and_capacity(); if(result!=0)return 20+result;
-    puts("XB9_120_BEGIN_CYCLE_TEST");
-    fflush(stdout);
     result=test_cycle_is_atomic(); if(result!=0)return 30+result;
     puts("XB9_120_DEPENDENCY_ORDINAL_AND_INSTALL_NAME_LINKING_OK");
     puts("XB9_120_LOCAL_IMPORTED_UNRESOLVED_AND_AMBIGUOUS_PARENTS_OK");
