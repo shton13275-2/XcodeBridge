@@ -359,7 +359,6 @@ xb9_objc_registration_status xb9_objc_runtime_registration_plan_build(
     xb9_objc_runtime_method_candidate *staged_methods = NULL;
     xb9_objc_class_graph_node *graph_nodes = NULL;
     size_t class_count = 0u, method_count = 0u;
-    size_t image_class_bases[XB9_OBJC_CLASS_GRAPH_MAX_IMAGES];
     size_t image_method_bases[XB9_OBJC_CLASS_GRAPH_MAX_IMAGES];
     size_t image_index, class_index, method_index, flat_class = 0u;
     xb9_objc_registration_status status;
@@ -436,7 +435,6 @@ xb9_objc_registration_status xb9_objc_runtime_registration_plan_build(
          ++image_index) {
         const xb9_objc_metadata_image_view *view =
             &metadata_images[image_index];
-        image_class_bases[image_index] = flat_class;
         image_method_bases[image_index] = method_index;
 
         for (class_index = 0u;
