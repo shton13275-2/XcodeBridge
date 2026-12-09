@@ -54,7 +54,9 @@ static xb9_objc_dispatch_status xb9_objc_guest_super2_translate(
         return XB9_OBJC_DISPATCH_INVALID_ARGUMENT;
     if (sizeof(uintptr_t) != sizeof(uint64_t) ||
         guest_descriptor_address == 0u ||
-        (guest_descriptor_address & (sizeof(uint64_t) - 1u)) != 0u)
+        (guest_descriptor_address & (sizeof(uint64_t) - 1u)) != 0u ||
+        (uint64_t)guest_descriptor_address >
+            UINT64_MAX - (uint64_t)sizeof(guest_record))
         return XB9_OBJC_DISPATCH_SUPER_DESCRIPTOR_UNREADABLE;
 
     memset(&guest_record, 0, sizeof(guest_record));
