@@ -1,14 +1,15 @@
 /*
- * XB9-117: Signature-agnostic x86_64 SysV Objective-C dispatch gateway.
+ * XB9-124: Signature-agnostic x86_64 SysV Objective-C dispatch gateway.
  *
  * R10 contains an immutable xb9_objc_dispatch_binding supplied by the W^X
  * entry stub. The gateway snapshots all six SysV GP argument registers,
  * XMM0..XMM7 (low 128 bits), and RAX/AL, calls the resolver with Win64 ABI,
- * then restores the original guest call state and tail-jumps to the IMP.
+ * then restores the original guest call state, substitutes the canonical SEL,
+ * and tail-jumps to the selected IMP.
  *
  * The original RSP/return address and stack arguments are never rewritten.
  * AVX upper halves and exception propagation across this boundary are not
- * covered by this first prototype.
+ * covered by this prototype.
  */
 
 .intel_syntax noprefix
@@ -22,13 +23,18 @@ xb9_objc_dispatch_entry_gateway:
     .seh_stackalloc 264
     .seh_endprologue
 
+    /* Preserve RAX before using it to form Win64 stack arguments. */
+    mov qword ptr [rsp + 48], rax
     mov qword ptr [rsp + 232], r10
     lea rax, [rsp + 240]
     mov qword ptr [rsp + 32], rax
-    mov dword ptr [rsp + 40], 2
+    lea rax, [rsp + 248]
+    mov qword ptr [rsp + 40], rax
+    mov qword ptr [rsp + 240], 0
+    mov qword ptr [rsp + 248], 0
+    mov dword ptr [rsp + 256], 2
 
-    /* Preserve the caller's return-state scratch and all SysV GP arguments. */
-    mov qword ptr [rsp + 48], rax
+    /* Preserve all SysV GP arguments. */
     mov qword ptr [rsp + 56], rdi
     mov qword ptr [rsp + 64], rsi
     mov qword ptr [rsp + 72], rdx
@@ -47,17 +53,18 @@ xb9_objc_dispatch_entry_gateway:
     movdqu xmmword ptr [rsp + 216], xmm7
 
     /* Win64: RCX=binding, RDX=original RDI, R8=original RSI,
-     * R9=status*, fifth stack argument=out_guest_receiver*. */
+     * R9=status*, fifth stack arg=out_guest_receiver*,
+     * sixth stack arg=out_canonical_selector*. */
     mov rcx, qword ptr [rsp + 232]
     mov rdx, qword ptr [rsp + 56]
     mov r8, qword ptr [rsp + 64]
-    lea r9, [rsp + 40]
+    lea r9, [rsp + 256]
     call xb9_objc_dispatch_resolve_win64
 
-    /* Keep the selected guest IMP in a volatile register across restoration. */
+    /* Keep the selected guest IMP and outputs across register restoration. */
     mov r11, rax
     mov r10, qword ptr [rsp + 240]
-    cmp dword ptr [rsp + 40], 0
+    cmp dword ptr [rsp + 256], 0
     jne .Ldispatch_nil_or_error
     test r11, r11
     jz .Ldispatch_nil_or_error
@@ -73,7 +80,7 @@ xb9_objc_dispatch_entry_gateway:
 
     mov rax, qword ptr [rsp + 48]
     mov rdi, r10
-    mov rsi, qword ptr [rsp + 64]
+    mov rsi, qword ptr [rsp + 248]
     mov rdx, qword ptr [rsp + 72]
     mov rcx, qword ptr [rsp + 80]
     mov r8, qword ptr [rsp + 88]
