@@ -99,7 +99,8 @@ static size_t find_class_by_name(
 }
 static xb9_objc_class_graph_status resolve_parent(
     const xb9_objc_metadata_image_view *images, size_t image_count,
-    size_t image_index, size_t class_index, size_t image_base,
+    size_t image_index, size_t class_index,
+    const size_t *image_bases,
     xb9_objc_class_graph_node *node, size_t *parent_flat_index) {
     const xb9_objc_metadata_image_view *image = &images[image_index];
     const xb9_objc_metadata_class *record = &image->classes[class_index];
@@ -177,7 +178,10 @@ static xb9_objc_class_graph_status resolve_parent(
     }
     node->superclass_image_index = target_image;
     node->superclass_class_index = target_class;
-    *parent_flat_index = image_base + target_class;
+    if (target_image >= image_count ||
+        image_bases[target_image] > SIZE_MAX - target_class)
+        return XB9_OBJC_CLASS_GRAPH_MALFORMED_METADATA;
+    *parent_flat_index = image_bases[target_image] + target_class;
     return XB9_OBJC_CLASS_GRAPH_OK;
 }
 static int graph_has_cycle(
@@ -186,20 +190,27 @@ static int graph_has_cycle(
     memset(colors, 0, count * sizeof(*colors));
     for (start = 0u; start < count; ++start) {
         size_t cursor = start;
-        while (cursor != SIZE_MAX && colors[cursor] == 0u) {
+        while (cursor != SIZE_MAX) {
+            if (cursor >= count)
+                return -1;
+            if (colors[cursor] == 1u)
+                return 1;
+            if (colors[cursor] == 2u)
+                break;
             colors[cursor] = 1u;
             cursor = parents[cursor];
         }
-        if (cursor != SIZE_MAX && colors[cursor] == 1u)
-            return 1;
         cursor = start;
-        while (cursor != SIZE_MAX && colors[cursor] == 1u) {
+        while (cursor != SIZE_MAX && cursor < count &&
+               colors[cursor] == 1u) {
+            size_t next_cursor = parents[cursor];
             colors[cursor] = 2u;
-            cursor = parents[cursor];
+            cursor = next_cursor;
         }
     }
     return 0;
 }
+
 xb9_objc_class_graph_status xb9_objc_class_graph_link(
     const xb9_objc_metadata_image_view *images, size_t image_count,
     xb9_objc_class_graph_node *out_nodes, size_t node_capacity,
@@ -238,14 +249,19 @@ xb9_objc_class_graph_status xb9_objc_class_graph_link(
         size_t j;
         for (j = 0u; j < images[i].class_count; ++j) {
             status = resolve_parent(images, image_count, i, j,
-                image_bases[i], &staged[cursor], &parents[cursor]);
+                image_bases, &staged[cursor], &parents[cursor]);
             if (status != XB9_OBJC_CLASS_GRAPH_OK) goto cleanup;
             ++cursor;
         }
     }
-    if (graph_has_cycle(parents, total, colors)) {
-        status = XB9_OBJC_CLASS_GRAPH_CYCLE_DETECTED;
-        goto cleanup;
+    {
+        int cycle_status = graph_has_cycle(parents, total, colors);
+        if (cycle_status != 0) {
+            status = cycle_status > 0
+                ? XB9_OBJC_CLASS_GRAPH_CYCLE_DETECTED
+                : XB9_OBJC_CLASS_GRAPH_MALFORMED_METADATA;
+            goto cleanup;
+        }
     }
     memcpy(out_nodes, staged, total * sizeof(*staged));
     *out_node_count = total;
