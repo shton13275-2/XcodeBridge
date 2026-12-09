@@ -314,14 +314,22 @@ xb9_objc_metadata_status xb9_objc_metadata_inspect_selrefs_macho(
     xb_chained_fixups_status fixup_status;
     xb9_objc_metadata_status status = XB9_OBJC_METADATA_OK;
 
-    if (out_count == NULL) return XB9_OBJC_METADATA_INVALID_ARGUMENT;
+    if (out_count == NULL ||
+        selref_capacity > XB9_OBJC_METADATA_MAX_SELREFS ||
+        selref_capacity > SIZE_MAX / sizeof(*staged))
+        return XB9_OBJC_METADATA_INVALID_ARGUMENT;
+    if (xb9_selref_overlap(
+            out_count, sizeof(*out_count), out_selrefs,
+            selref_capacity * sizeof(*out_selrefs)) ||
+        xb9_selref_overlap(
+            out_count, sizeof(*out_count), slice_bytes, slice_size) ||
+        xb9_selref_overlap(
+            out_selrefs, selref_capacity * sizeof(*out_selrefs),
+            slice_bytes, slice_size))
+        return XB9_OBJC_METADATA_INVALID_ARGUMENT;
     *out_count = 0u;
     if (slice_bytes == NULL ||
-        (selref_capacity != 0u && out_selrefs == NULL) ||
-        selref_capacity > XB9_OBJC_METADATA_MAX_SELREFS ||
-        selref_capacity > SIZE_MAX / sizeof(*staged) ||
-        xb9_selref_overlap(out_count, sizeof(*out_count), out_selrefs,
-                          selref_capacity * sizeof(*out_selrefs)))
+        (selref_capacity != 0u && out_selrefs == NULL))
         return XB9_OBJC_METADATA_INVALID_ARGUMENT;
     if (!xb9_selref_parse_layout(slice_bytes, slice_size, &layout))
         return XB9_OBJC_METADATA_MALFORMED_IMAGE;
