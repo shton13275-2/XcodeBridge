@@ -93,25 +93,24 @@ static int xb9_runtime_class_name_unique(
     return 1;
 }
 
-static int xb9_runtime_class_host_unique(
+static int xb9_runtime_class_addresses_unique(
     const xb9_objc_runtime_class_candidate *classes,
     size_t prior_count,
-    uintptr_t host_address) {
+    uint64_t guest_vm_address,
+    uintptr_t mapped_host_address) {
     size_t index;
+    if (guest_vm_address == 0u || mapped_host_address == 0u ||
+        (guest_vm_address & UINT64_C(7)) != 0u ||
+        (mapped_host_address & (uintptr_t)7u) != 0u)
+        return 0;
     for (index = 0u; index < prior_count; ++index) {
-        if (classes[index].class_host_address == host_address) return 0;
-    }
-    return 1;
-}
-
-static int xb9_runtime_class_guest_address_unique(
-    const xb9_objc_runtime_class_candidate *classes,
-    size_t prior_count,
-    uint64_t guest_address) {
-    size_t index;
-    if (guest_address == 0u) return 0;
-    for (index = 0u; index < prior_count; ++index) {
-        if (classes[index].class_vm_address == guest_address) return 0;
+        uint64_t prior_guest = classes[index].class_vm_address;
+        uintptr_t prior_host = classes[index].class_host_address;
+        if (prior_guest == guest_vm_address ||
+            prior_host == mapped_host_address ||
+            prior_guest == (uint64_t)mapped_host_address ||
+            (uint64_t)prior_host == guest_vm_address)
+            return 0;
     }
     return 1;
 }
@@ -257,10 +256,9 @@ xb9_objc_runtime_registry_build_with_guest_memory_reader(
             (candidate->class_vm_address & (uint64_t)7u) != 0u ||
             !xb9_runtime_class_name_unique(
                 classes, index, candidate->name) ||
-            !xb9_runtime_class_host_unique(
-                classes, index, candidate->class_host_address) ||
-            !xb9_runtime_class_guest_address_unique(
-                classes, index, candidate->class_vm_address) ||
+            !xb9_runtime_class_addresses_unique(
+                classes, index, candidate->class_vm_address,
+                candidate->class_host_address) ||
             candidate->first_method > method_count ||
             candidate->method_count > method_count - candidate->first_method) {
             status = XB9_OBJC_RUNTIME_REGISTRY_MALFORMED_CANDIDATES;
@@ -297,6 +295,7 @@ xb9_objc_runtime_registry_build_with_guest_memory_reader(
         runtime_class->name = staged.owned_class_names +
             index * XB9_OBJC_METADATA_NAME_CAPACITY;
         runtime_class->guest_class_address = candidate->class_vm_address;
+        runtime_class->mapped_class_address = candidate->class_host_address;
         runtime_class->method_count = candidate->method_count;
         runtime_class->methods = candidate->method_count == 0u
             ? NULL : &staged.owned_methods[candidate->first_method];
