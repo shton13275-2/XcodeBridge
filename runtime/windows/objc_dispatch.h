@@ -73,8 +73,9 @@ typedef struct xb9_objc_registry {
     void *guest_memory_context;
 } xb9_objc_registry;
 
-/* Public objc_super-shaped test record. This prototype expects a host-readable
- * record; a guest-memory reader/mapping layer is a later integration step. */
+/* Host-side resolved form of objc_super used after the guest descriptor has
+ * been copied through xb9_objc_guest_memory_read_fn and its Class address has
+ * been matched to the registry. */
 typedef struct xb9_objc_super {
     uintptr_t receiver;
     const xb9_objc_class *current_class;
