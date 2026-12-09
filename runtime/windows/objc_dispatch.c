@@ -396,14 +396,33 @@ xb9_objc_imp XB9_OBJC_WIN64_ABI xb9_objc_dispatch_resolve_win64(
                     &implementation);
             }
         } else {
-            /* Compatibility path for XB9-117's synthetic host-readable test
-             * descriptor only. Real guest mappings must install a reader. */
-            const xb9_objc_super *super_record =
-                (const xb9_objc_super *)receiver_or_super;
-            if (super_record != NULL)
-                guest_receiver = super_record->receiver;
-            status = xb9_objc_runtime_resolve_super2(
-                binding->registry, super_record, selector, &implementation);
+            size_t class_index;
+            int has_guest_class_addresses = 0;
+            for (class_index = 0u;
+                 class_index < binding->registry->class_count;
+                 ++class_index) {
+                if (binding->registry->classes[class_index]
+                        ->guest_class_address != 0u) {
+                    has_guest_class_addresses = 1;
+                    break;
+                }
+            }
+
+            /* The host-pointer compatibility path is limited to the original
+             * synthetic XB9-117 registry, whose classes have no guest VM
+             * addresses. A metadata-backed registry without a reader fails
+             * closed instead of reinterpreting a guest address as host memory. */
+            if (has_guest_class_addresses ||
+                binding->registry->class_count == 0u) {
+                status = XB9_OBJC_DISPATCH_SUPER_DESCRIPTOR_UNREADABLE;
+            } else {
+                const xb9_objc_super *super_record =
+                    (const xb9_objc_super *)receiver_or_super;
+                if (super_record != NULL)
+                    guest_receiver = super_record->receiver;
+                status = xb9_objc_runtime_resolve_super2(
+                    binding->registry, super_record, selector, &implementation);
+            }
         }
     } else {
         status = xb9_objc_runtime_resolve(
