@@ -28,7 +28,8 @@ typedef struct xb9_objc_class xb9_objc_class;
 /* Read-only translation boundary for guest virtual memory. The callback
  * copies exactly size bytes into out_buffer and returns nonzero only when the
  * complete guest range is readable. It must never expose a guest pointer as a
- * directly dereferenceable host pointer. */
+ * directly dereferenceable host pointer. It is called on concurrent dispatch
+ * paths and must be thread-safe and reentrant. */
 typedef int (*xb9_objc_guest_memory_read_fn)(
     void *context,
     uint64_t guest_address,
