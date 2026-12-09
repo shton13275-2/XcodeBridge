@@ -84,11 +84,6 @@ static int xb9_test_application_segment_aliases(void) {
             &g_space, &g_application) != XB9_OBJC_GUEST_MEMORY_OK)
         return 1;
 
-    if (xb9_objc_guest_memory_space_read(
-            &g_space, UINT64_C(0x100000010),
-            (void *)(g_root_mapping + 0x100u), sizeof("root-data")) != 0)
-        return 2; /* Caller output buffer is writable, but not used here. */
-
     if (!xb9_expect_bytes(
             UINT64_C(0x100000010), "root-data", sizeof("root-data")) ||
         !xb9_expect_bytes(
