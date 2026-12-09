@@ -1,0 +1,47 @@
+name: XB9-121 Windows Objective-C runtime registration plan
+on:
+  push:
+    branches:
+      - xb9-121-objc-runtime-registration-plan
+  pull_request:
+    paths:
+      - "runtime/windows/objc_runtime_registration_plan.c"
+      - "runtime/windows/objc_runtime_registration_plan.h"
+      - "runtime/windows/objc_class_graph.c"
+      - "runtime/windows/objc_class_graph.h"
+      - "runtime/windows/objc_metadata_reader.h"
+      - "runtime/windows/macho_runtime_application.h"
+      - "runtime/windows/macho_runtime_dependency_mapping.h"
+      - "runtime/windows/macho_runtime_dependency_discovery.h"
+      - "runtime/windows/macho_loader_core.h"
+      - "runtime/windows/macho_dylib_image_mapper.h"
+      - "tests/xb9/windows_objc_runtime_registration_plan_probe.c"
+      - ".github/workflows/xb9-windows-objc-runtime-registration-plan.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: xb9-windows-objc-runtime-registration-plan-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  registration-plan:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile mapped Objective-C registration plan
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/objc-registration-plan"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $exe = Join-Path $out "windows_objc_runtime_registration_plan_probe.exe"
+          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/objc_class_graph.c runtime/windows/objc_runtime_registration_plan.c tests/xb9/windows_objc_runtime_registration_plan_probe.c "/Fe:$exe"
+          if ($LASTEXITCODE -ne 0) { throw "Objective-C runtime registration plan compilation failed: $LASTEXITCODE" }
+      - name: Validate mapped class, superclass, and IMP candidates
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/objc-registration-plan"
+          & "$out/windows_objc_runtime_registration_plan_probe.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Objective-C runtime registration plan probe failed: $LASTEXITCODE" }
