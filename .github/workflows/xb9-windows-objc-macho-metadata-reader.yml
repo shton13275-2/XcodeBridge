@@ -7,6 +7,9 @@ on:
     paths:
       - "runtime/windows/objc_metadata_reader.c"
       - "runtime/windows/objc_metadata_reader.h"
+      - "runtime/windows/objc_metadata_chained_fixups.c"
+      - "runtime/windows/macho_chained_fixups.c"
+      - "runtime/windows/macho_chained_fixups.h"
       - "runtime/windows/macho_file_reader.c"
       - "runtime/windows/macho_file_reader.h"
       - "runtime/windows/macho_dylib_metadata.c"
@@ -33,7 +36,7 @@ jobs:
           $out = Join-Path $env:GITHUB_WORKSPACE "build/xb9/objc-metadata-reader"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           $exe = Join-Path $out "windows_objc_metadata_reader_probe.exe"
-          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_dylib_metadata.c runtime/windows/macho_file_reader.c runtime/windows/objc_metadata_reader.c tests/xb9/windows_objc_metadata_reader_probe.c "/Fe:$exe"
+          & cl /nologo /W4 /WX /std:c11 /TC /I runtime/windows runtime/windows/macho_dylib_metadata.c runtime/windows/macho_file_reader.c runtime/windows/macho_chained_fixups.c runtime/windows/objc_metadata_reader.c runtime/windows/objc_metadata_chained_fixups.c tests/xb9/windows_objc_metadata_reader_probe.c "/Fe:$exe"
           if ($LASTEXITCODE -ne 0) { throw "Objective-C metadata reader compilation failed: $LASTEXITCODE" }
       - name: Read a Mach-O file and inspect Objective-C metadata
         shell: pwsh
