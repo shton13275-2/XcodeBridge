@@ -83,6 +83,9 @@ static int xb9_test_application_segment_aliases(void) {
     if (xb9_objc_guest_memory_space_add_application(
             &g_space, &g_application) != XB9_OBJC_GUEST_MEMORY_OK)
         return 1;
+    if (xb9_objc_guest_memory_space_seal(&g_space) !=
+        XB9_OBJC_GUEST_MEMORY_OK)
+        return 2;
 
     if (!xb9_expect_bytes(
             UINT64_C(0x100000010), "root-data", sizeof("root-data")) ||
@@ -117,6 +120,7 @@ static int xb9_test_explicit_stack_range_and_seal(void) {
     uintptr_t stack_address = (uintptr_t)stack_bytes;
     size_t index;
 
+    xb9_objc_guest_memory_space_init(&g_space);
     for (index = 0u; index < sizeof(stack_bytes); ++index)
         stack_bytes[index] = (uint8_t)(index + 1u);
 
