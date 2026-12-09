@@ -212,6 +212,14 @@ static int xb9_test_registry_to_dispatch(void) {
         result = 6;
         goto cleanup;
     }
+    /* Also accept the preferred guest VM pointer when a caller retains it. */
+    g_guest_super_descriptor.current_class = UINT64_C(0x2000);
+    actual = super_entry(
+        (uintptr_t)0x7000u, (uintptr_t)g_selref_selector, 9u);
+    if (actual != (uintptr_t)0xB000u + (uintptr_t)0x1001u + 9u) {
+        result = 12;
+        goto cleanup;
+    }
 
     /* Unreadable descriptors, unknown guest Class addresses, and nil
      * receivers all fail closed without entering an IMP. */
