@@ -19,12 +19,18 @@ typedef enum xb9_objc_metadata_status {
 typedef struct xb9_objc_metadata_class {
     uint64_t class_vm_address;
     uint64_t superclass_vm_address;
+    uint8_t superclass_is_bound;
+    int32_t superclass_library_ordinal;
+    int64_t superclass_import_addend;
+    char superclass_import_symbol[XB9_OBJC_METADATA_NAME_CAPACITY];
     size_t first_method;
     size_t method_count;
     char name[XB9_OBJC_METADATA_NAME_CAPACITY];
 } xb9_objc_metadata_class;
 typedef struct xb9_objc_metadata_method {
+    uint64_t entry_vm_address;
     uint64_t implementation_vm_address;
+    uint8_t relative_entry;
     char selector[XB9_OBJC_METADATA_NAME_CAPACITY];
     char type_encoding[XB9_OBJC_METADATA_NAME_CAPACITY];
 } xb9_objc_metadata_method;
@@ -47,6 +53,24 @@ xb9_objc_metadata_status xb9_objc_metadata_inspect_macho(
     xb9_objc_metadata_class *classes, size_t class_capacity,
     size_t *class_count, xb9_objc_metadata_method *methods,
     size_t method_capacity, size_t *method_count);
+
+/*
+ * Chained-fixup-aware variant. It validates LC_DYLD_CHAINED_FIXUPS with the
+ * existing bounded x86_64 format-6 collector, applies same-image REBASE
+ * intents to a private scratch copy, then inspects that copy. BIND intents
+ * on superclass fields are retained as unresolved symbol metadata; the parser
+ * does not load dependencies or resolve external classes. Other bound
+ * metadata pointers that are required to inspect the class/method records
+ * remain unsupported and fail closed.
+ *
+ * The original input bytes and caller buffers are never modified on failure.
+ */
+xb9_objc_metadata_status xb9_objc_metadata_inspect_macho_with_chained_fixups(
+    const uint8_t *slice_bytes, size_t slice_size,
+    xb9_objc_metadata_class *classes, size_t class_capacity,
+    size_t *class_count, xb9_objc_metadata_method *methods,
+    size_t method_capacity, size_t *method_count);
+
 const char *xb9_objc_metadata_status_name(xb9_objc_metadata_status status);
 #ifdef __cplusplus
 }
