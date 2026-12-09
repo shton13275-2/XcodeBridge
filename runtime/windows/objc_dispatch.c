@@ -1,5 +1,7 @@
 #include "objc_dispatch.h"
 
+#include "objc_selector_pool.h"
+
 #include <string.h>
 
 static int xb9_objc_registry_contains_class(
@@ -13,14 +15,107 @@ static int xb9_objc_registry_contains_class(
     return 0;
 }
 
+static int xb9_objc_selector_name_valid(
+    const char *name, size_t capacity) {
+    return name != NULL && memchr(name, '\0', capacity) != NULL &&
+           name[0] != '\0';
+}
+
+static xb9_objc_dispatch_status xb9_objc_normalize_selector(
+    const xb9_objc_registry *registry,
+    xb9_objc_selector incoming_selector,
+    xb9_objc_selector *out_lookup_selector,
+    uintptr_t *out_imp_selector) {
+    xb9_objc_selector_id identifier = 0u;
+    xb9_objc_selector_pool_status pool_status;
+
+    if (registry == NULL || incoming_selector == 0u ||
+        out_lookup_selector == NULL || out_imp_selector == NULL)
+        return XB9_OBJC_DISPATCH_INVALID_ARGUMENT;
+
+    if (registry->selector_alias_count == 0u) {
+        *out_lookup_selector = incoming_selector;
+        *out_imp_selector = incoming_selector;
+        return XB9_OBJC_DISPATCH_OK;
+    }
+
+    pool_status = xb9_objc_selector_pool_resolve(
+        (const xb9_objc_selector_alias *)registry->selector_aliases,
+        registry->selector_alias_count, (uintptr_t)incoming_selector,
+        &identifier);
+    if (pool_status == XB9_OBJC_SELECTOR_POOL_NOT_FOUND)
+        return XB9_OBJC_DISPATCH_METHOD_NOT_FOUND;
+    if (pool_status != XB9_OBJC_SELECTOR_POOL_OK ||
+        identifier == 0u ||
+        identifier > (xb9_objc_selector_id)registry->selector_entry_count)
+        return XB9_OBJC_DISPATCH_INVALID_REGISTRY;
+
+    if (registry->selector_entries[identifier - 1u].identifier != identifier ||
+        registry->selector_entries[identifier - 1u].canonical_host_address == 0u)
+        return XB9_OBJC_DISPATCH_INVALID_REGISTRY;
+
+    *out_lookup_selector = (xb9_objc_selector)identifier;
+    *out_imp_selector = registry->selector_entries[identifier - 1u]
+                            .canonical_host_address;
+    return XB9_OBJC_DISPATCH_OK;
+}
+
 xb9_objc_dispatch_status xb9_objc_registry_validate(
     const xb9_objc_registry *registry) {
-    size_t class_index, object_index;
+    size_t class_index, object_index, alias_index;
 
     if (registry == NULL ||
         (registry->class_count != 0u && registry->classes == NULL) ||
-        (registry->object_count != 0u && registry->objects == NULL))
+        (registry->object_count != 0u && registry->objects == NULL) ||
+        registry->class_count > 4096u ||
+        registry->object_count > 16384u ||
+        registry->selector_entry_count > XB9_OBJC_SELECTOR_POOL_MAX_ENTRIES ||
+        registry->selector_alias_count > XB9_OBJC_SELECTOR_POOL_MAX_ALIASES)
         return XB9_OBJC_DISPATCH_INVALID_ARGUMENT;
+
+    if (registry->selector_alias_count == 0u) {
+        if (registry->selector_aliases != NULL ||
+            registry->selector_entry_count != 0u ||
+            registry->selector_entries != NULL)
+            return XB9_OBJC_DISPATCH_INVALID_REGISTRY;
+    } else {
+        if (registry->selector_aliases == NULL ||
+            registry->selector_entries == NULL ||
+            registry->selector_entry_count == 0u)
+            return XB9_OBJC_DISPATCH_INVALID_REGISTRY;
+
+        for (alias_index = 0u;
+             alias_index < registry->selector_entry_count;
+             ++alias_index) {
+            const xb9_objc_selector_entry *entry =
+                &registry->selector_entries[alias_index];
+            if (entry->identifier !=
+                    (xb9_objc_selector_id)(alias_index + 1u) ||
+                entry->canonical_host_address == 0u ||
+                !xb9_objc_selector_name_valid(
+                    entry->name, XB9_OBJC_METADATA_NAME_CAPACITY))
+                return XB9_OBJC_DISPATCH_INVALID_REGISTRY;
+        }
+
+        for (alias_index = 0u;
+             alias_index < registry->selector_alias_count;
+             ++alias_index) {
+            const xb9_objc_selector_alias *alias =
+                &registry->selector_aliases[alias_index];
+            size_t prior;
+            if (alias->mapped_selector_address == 0u ||
+                alias->identifier == 0u ||
+                alias->identifier >
+                    (xb9_objc_selector_id)registry->selector_entry_count)
+                return XB9_OBJC_DISPATCH_INVALID_REGISTRY;
+            for (prior = 0u; prior < alias_index; ++prior) {
+                if (registry->selector_aliases[prior]
+                        .mapped_selector_address ==
+                    alias->mapped_selector_address)
+                    return XB9_OBJC_DISPATCH_INVALID_REGISTRY;
+            }
+        }
+    }
 
     for (class_index = 0u; class_index < registry->class_count; ++class_index) {
         const xb9_objc_class *class_object = registry->classes[class_index];
@@ -46,7 +141,10 @@ xb9_objc_dispatch_status xb9_objc_registry_validate(
             const xb9_objc_method *method =
                 &class_object->methods[method_index];
             size_t duplicate_index;
-            if (method->selector == 0u || method->implementation == NULL)
+            if (method->selector == 0u || method->implementation == NULL ||
+                (registry->selector_alias_count != 0u &&
+                 method->selector >
+                    (xb9_objc_selector)registry->selector_entry_count))
                 return XB9_OBJC_DISPATCH_INVALID_REGISTRY;
             for (duplicate_index = 0u; duplicate_index < method_index;
                  ++duplicate_index) {
@@ -121,6 +219,8 @@ xb9_objc_dispatch_status xb9_objc_runtime_resolve(
     xb9_objc_imp *out_implementation) {
     const xb9_objc_class *class_object;
     xb9_objc_dispatch_status status;
+    xb9_objc_selector lookup_selector = 0u;
+    uintptr_t ignored_imp_selector = 0u;
 
     if (out_implementation == NULL || selector == 0u)
         return XB9_OBJC_DISPATCH_INVALID_ARGUMENT;
@@ -133,8 +233,12 @@ xb9_objc_dispatch_status xb9_objc_runtime_resolve(
     class_object = xb9_objc_class_for_receiver(registry, receiver);
     if (class_object == NULL) return XB9_OBJC_DISPATCH_UNKNOWN_RECEIVER;
 
+    status = xb9_objc_normalize_selector(
+        registry, selector, &lookup_selector, &ignored_imp_selector);
+    if (status != XB9_OBJC_DISPATCH_OK) return status;
+
     *out_implementation =
-        xb9_objc_find_implementation(registry, class_object, selector);
+        xb9_objc_find_implementation(registry, class_object, lookup_selector);
     return *out_implementation != NULL
         ? XB9_OBJC_DISPATCH_OK : XB9_OBJC_DISPATCH_METHOD_NOT_FOUND;
 }
@@ -146,6 +250,8 @@ xb9_objc_dispatch_status xb9_objc_runtime_resolve_super2(
     xb9_objc_imp *out_implementation) {
     xb9_objc_dispatch_status status;
     const xb9_objc_class *lookup_start;
+    xb9_objc_selector lookup_selector = 0u;
+    uintptr_t ignored_imp_selector = 0u;
 
     if (out_implementation == NULL || super_record == NULL || selector == 0u)
         return XB9_OBJC_DISPATCH_INVALID_ARGUMENT;
@@ -159,10 +265,14 @@ xb9_objc_dispatch_status xb9_objc_runtime_resolve_super2(
                                           super_record->current_class))
         return XB9_OBJC_DISPATCH_INVALID_REGISTRY;
 
+    status = xb9_objc_normalize_selector(
+        registry, selector, &lookup_selector, &ignored_imp_selector);
+    if (status != XB9_OBJC_DISPATCH_OK) return status;
+
     /* objc_msgSendSuper2 starts lookup at current_class->superclass. */
     lookup_start = super_record->current_class->superclass;
     *out_implementation =
-        xb9_objc_find_implementation(registry, lookup_start, selector);
+        xb9_objc_find_implementation(registry, lookup_start, lookup_selector);
     return *out_implementation != NULL
         ? XB9_OBJC_DISPATCH_OK : XB9_OBJC_DISPATCH_METHOD_NOT_FOUND;
 }
@@ -181,14 +291,20 @@ xb9_objc_imp XB9_OBJC_WIN64_ABI xb9_objc_dispatch_resolve_win64(
     uintptr_t receiver_or_super,
     xb9_objc_selector selector,
     uint32_t *out_status,
-    uintptr_t *out_guest_receiver) {
+    uintptr_t *out_guest_receiver,
+    uintptr_t *out_canonical_selector) {
     xb9_objc_imp implementation = NULL;
     xb9_objc_dispatch_status status;
     uintptr_t guest_receiver = receiver_or_super;
+    xb9_objc_selector lookup_selector = 0u;
+    uintptr_t canonical_selector = 0u;
 
-    if (out_status == NULL || out_guest_receiver == NULL) return NULL;
+    if (out_status == NULL || out_guest_receiver == NULL ||
+        out_canonical_selector == NULL)
+        return NULL;
     *out_status = (uint32_t)XB9_OBJC_DISPATCH_INVALID_ARGUMENT;
     *out_guest_receiver = 0u;
+    *out_canonical_selector = 0u;
     if (xb9_objc_dispatch_binding_validate(binding) !=
         XB9_OBJC_DISPATCH_OK)
         return NULL;
@@ -204,7 +320,17 @@ xb9_objc_imp XB9_OBJC_WIN64_ABI xb9_objc_dispatch_resolve_win64(
             binding->registry, receiver_or_super, selector, &implementation);
     }
 
+    if (status == XB9_OBJC_DISPATCH_OK) {
+        status = xb9_objc_normalize_selector(
+            binding->registry, selector, &lookup_selector,
+            &canonical_selector);
+    }
+
     *out_status = (uint32_t)status;
-    if (status == XB9_OBJC_DISPATCH_OK) *out_guest_receiver = guest_receiver;
-    return status == XB9_OBJC_DISPATCH_OK ? implementation : NULL;
+    if (status == XB9_OBJC_DISPATCH_OK) {
+        *out_guest_receiver = guest_receiver;
+        *out_canonical_selector = canonical_selector;
+        return implementation;
+    }
+    return NULL;
 }
