@@ -85,7 +85,8 @@ jobs:
             "XB9_126_EXECUTE_ONLY_AND_CROSS_SEGMENT_READS_REJECTED_OK",
             "XB9_126_EXPLICIT_STACK_RANGE_READABLE_AFTER_SEAL_OK",
             "XB9_126_APPLICATION_RANGE_BUILD_FAILURE_IS_ATOMIC_OK",
-            "XB9_126_REGION_OVERLAP_AND_ADDRESS_OVERFLOW_REJECTED_OK"
+            "XB9_126_REGION_OVERLAP_AND_ADDRESS_OVERFLOW_REJECTED_OK",
+            "XB9_126_UNCOMMITTED_OR_NOACCESS_HOST_RANGES_REJECTED_OK"
           )
           foreach ($marker in $required) {
             if (-not ($output -match [regex]::Escape($marker))) { throw "Missing evidence marker: $marker" }
