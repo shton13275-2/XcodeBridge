@@ -223,8 +223,8 @@ xb9_objc_class_graph_status xb9_objc_class_graph_link(
     size_t *out_node_count) {
     size_t image_bases[XB9_OBJC_CLASS_GRAPH_MAX_IMAGES];
     xb9_objc_class_graph_node *staged = NULL;
-    size_t *parents = NULL;
-    uint8_t *colors = NULL;
+    size_t parents[XB9_OBJC_CLASS_GRAPH_MAX_CLASSES];
+    uint8_t colors[XB9_OBJC_CLASS_GRAPH_MAX_CLASSES];
     size_t total = 0u, i, cursor = 0u;
     xb9_objc_class_graph_status status;
     if (out_node_count == NULL)
@@ -243,16 +243,17 @@ xb9_objc_class_graph_status xb9_objc_class_graph_link(
         image_bases[i] = cursor;
         cursor += images[i].class_count;
     }
-    if (total > SIZE_MAX / sizeof(*staged) ||
-        total > SIZE_MAX / sizeof(*parents))
+    if (total > SIZE_MAX / sizeof(*staged))
         return XB9_OBJC_CLASS_GRAPH_CAPACITY_EXCEEDED;
     puts("XB9_120_GRAPH_ALLOC_BEGIN"); fflush(stdout);
     staged = (xb9_objc_class_graph_node *)calloc(total, sizeof(*staged));
-    parents = (size_t *)malloc(total * sizeof(*parents));
-    colors = (uint8_t *)calloc(total, sizeof(*colors));
-    if (staged == NULL || parents == NULL || colors == NULL) {
+    if (staged == NULL) {
         status = XB9_OBJC_CLASS_GRAPH_CAPACITY_EXCEEDED;
         goto cleanup;
+    }
+    for (i = 0u; i < total; ++i) {
+        parents[i] = SIZE_MAX;
+        colors[i] = 0u;
     }
     puts("XB9_120_GRAPH_ALLOC_OK"); fflush(stdout);
     for (i = 0u; i < image_count; ++i) {
@@ -289,8 +290,6 @@ xb9_objc_class_graph_status xb9_objc_class_graph_link(
 cleanup:
     puts("XB9_120_GRAPH_CLEANUP"); fflush(stdout);
     free(staged);
-    free(parents);
-    free(colors);
     return status;
 }
 const char *xb9_objc_class_graph_status_name(
