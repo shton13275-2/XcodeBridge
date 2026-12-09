@@ -29,6 +29,7 @@ typedef struct xb9_objc_metadata_class {
 } xb9_objc_metadata_class;
 typedef struct xb9_objc_metadata_method {
     uint64_t entry_vm_address;
+    uint64_t selector_vm_address;
     uint64_t implementation_vm_address;
     uint8_t relative_entry;
     char selector[XB9_OBJC_METADATA_NAME_CAPACITY];
