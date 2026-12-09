@@ -254,6 +254,7 @@ xb9_objc_runtime_registry_build_with_guest_memory_reader(
         if (!xb9_runtime_string_valid(
                 candidate->name, XB9_OBJC_METADATA_NAME_CAPACITY) ||
             candidate->class_host_address == 0u ||
+            (candidate->class_vm_address & (uint64_t)7u) != 0u ||
             !xb9_runtime_class_name_unique(
                 classes, index, candidate->name) ||
             !xb9_runtime_class_host_unique(
