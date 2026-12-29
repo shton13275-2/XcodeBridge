@@ -90,3 +90,7 @@ Keep runtime and guest compiler reports separate. A missing report fails its che
 ### Mach-O import inspection correction
 
 Run 52530989502 passed both Linux controls and linked the basic and CharacterSet Mach-O probes, but the dyld-info output contained no symbol rows and the required symbol checks failed. Inspect undefined imports using llvm-nm in Darwin format instead, retaining all three required CharacterSet symbol checks and the existing runtime gates. This change does not establish runtime compatibility; the next CI run must verify it. No Apple SDK or proprietary runtime is added.
+
+### Verified Linux results after import inspection correction
+
+[Run 52532202026](https://github.com/shton13275-2/XcodeBridge/actions/runs/52532202026) passed the cross-build job. Linux job 162529196152 recorded exit 0 and exact success markers for swift-basic, swift-characters, swift-bridge and the XB12 AppKit window. X11 independently reported IsViewable at 480x260. The guest compiler remains launch_failed: DarlingCLT xcrun cannot find swiftc, and both guest-compiled fixtures remain blocked. WSL2 was still running at the time of this observation. These are limited fixture results, not Xcode support.
