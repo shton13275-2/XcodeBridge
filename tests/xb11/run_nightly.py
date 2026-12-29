@@ -48,6 +48,31 @@ def framework_inventory(root):
         name: sorted(paths) for name, paths in found.items()}}
 
 
+def framework_binaries(root, scan):
+    # Inspect actual runtime files, not SDK directories or framework names alone.
+    report = {}
+    for name, paths in scan["frameworks"].items():
+        entries = []
+        for path in paths:
+            if not path.startswith("/System/") or not path.endswith(".framework"):
+                continue
+            bundle = root / path.lstrip("/")
+            for relative in (name, "Versions/Current/" + name, "Versions/A/" + name):
+                candidate = bundle / relative
+                try:
+                    resolved = candidate.resolve(strict=True)
+                    if not resolved.is_relative_to(root.resolve()) or not resolved.is_file():
+                        continue
+                    with resolved.open("rb") as stream:
+                        magic = stream.read(4).hex()
+                    entries.append({"path": path + "/" + relative,
+                                    "size": resolved.stat().st_size, "magic": magic})
+                except OSError:
+                    continue
+        report[name] = entries
+    return {"status": "binary_inventory_only", "binaries": report}
+
+
 def observe_window(stop, evidence, screenshot):
     # Only inspect the isolated virtual display owned by this job.
     while not stop.wait(0.2):
@@ -122,8 +147,10 @@ def main():
         scan["darling_clt_version"] = guest.command(DARLING, [
             "/usr/bin/env", "DEVELOPER_DIR=" + DARLING_CLT, "/usr/bin/swiftc", "--version"])
         write_report(args.results, "nightly-tools.json", scan)
-        write_report(args.results, "xb13-framework-inventory.json",
-                     framework_inventory(Path("/opt/darling/libexec/darling")))
+        root = Path("/opt/darling/libexec/darling")
+        frameworks = framework_inventory(root)
+        write_report(args.results, "xb13-framework-inventory.json", frameworks)
+        write_report(args.results, "xb13-framework-binaries.json", framework_binaries(root, frameworks))
         native = guest.probe(DARLING, HERE)
         native["status"] = "passed" if guest.all_passed(native) else "not_passed"
         write_report(args.results, "swift-observation.json", native)
