@@ -116,3 +116,7 @@ Run 52536351553 detected identical framework names on Linux and WSL2: AttributeG
 ### XB13 isolated runtime loading
 
 The cross-build now generates six independent SDK-free Mach-O programs using the existing libSystem declaration stub. Each calls dlopen with RTLD_NOW (2) for one conventional runtime framework path and emits XB13_LOAD_OK only on success. The existing Linux and WSL2 runner records each result in xb13-framework-loads.json; failures are observational and do not alter the existing guest or AppKit gates. Fixtures are included in the checksum manifest. Loading does not prove API compatibility or GPU rendering. CI verification is pending.
+
+### XB13 verified loads and XB14 device probe
+
+Run 52537859175 verified all six framework loads on both Linux (job 162548777085) and WSL2 (job 162548777209), with exit 0, exact marker and empty stderr. The guest compiler gate remains failed. XB14 adds an independent SDK-free Metal probe resolving and invoking MTLCreateSystemDefaultDevice, requiring a non-null device. Exit 1 indicates load failure, 2 missing symbol, 3 no device. Results are observational; virtual CI may lack a suitable GPU. A device result does not establish hardware acceleration or rendering. No Apple SDK downloads. New probe CI pending.
