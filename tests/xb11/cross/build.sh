@@ -48,6 +48,9 @@ for name in basic characters bridge; do
     grep -Fq '_$s10Foundation12CharacterSetV8containsySbs7UnicodeO6ScalarVF' "$tmp/$name.imports"
   fi
 done
+bash "$here/compile-basic.sh" "$here/../basic.swift" "$tmp/adapter-basic"
+# Execute the adapter-produced binary in the existing guest fixture gate.
+cp "$tmp/adapter-basic" "$out/swift-basic"
 "$bin/clang" "${cflags[@]}" -I"$here" -c "$here/../../xb12/window.c" -o "$tmp/window.o"
 "${ld64[@]}" "${ldflags[@]}" "$tmp/window.o" -o "$out/window"
 (cd "$out" && sha256sum swift-* window > xb11.sha256)
