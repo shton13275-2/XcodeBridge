@@ -124,3 +124,7 @@ Run 52537859175 verified all six framework loads on both Linux (job 162548777085
 ### XB14 WebKit configuration probe
 
 An independent SDK-free Mach-O fixture loads WebKit, resolves WKWebView and WKWebViewConfiguration Objective-C classes, constructs a configuration and obtains its preferences. It emits XB14_WEBKIT_CONFIG_OK only after these checks. This does not create a web view, render HTML or access the network. Results are observational and CI verification is pending. SwiftUI API execution remains a separate future task requiring verified interfaces and ABI declarations.
+
+### XB14 device and buffer observations
+
+Run 52539649422: WebKit configuration passed both hosts. Metal device returned null on Linux (exit 3), but passed WSL2 with a Vulkan VK_ERROR_INCOMPATIBLE_DRIVER diagnostic for /dev/dri/renderD128. Hardware acceleration is unverified. New independent Metal buffer probe allocates 4096 shared bytes, checks length and contents, and verifies CPU writes/readback. This does not submit GPU commands or prove rendering. CI pending; existing gates unchanged.
