@@ -20,10 +20,10 @@ static int load_runtime(const char *framework) {
 static Object get(Object obj, const char *method) {
     return ((Object (*)(Object, Object))send)(obj, sel(method));
 }
-static Object string(const char *value) {
+static inline Object string(const char *value) {
     return ((Object (*)(Object, Object, const char *))send)(
         cls("NSString"), sel("stringWithUTF8String:"), value);
 }
-static int equal(Object a, Object b) {
+static inline int equal(Object a, Object b) {
     return a && b && ((ObjCBool (*)(Object, Object, Object))send)(a, sel("isEqual:"), b);
 }
