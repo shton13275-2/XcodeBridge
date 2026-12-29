@@ -166,6 +166,8 @@ def main():
         write_report(args.results, "xb13-framework-loads.json", loads)
         write_report(args.results, "xb14-metal-device.json",
                      run_fixture(args.fixtures / "metal-device", "XB14_METAL_DEVICE_OK"))
+        write_report(args.results, "xb14-webkit-config.json",
+                     run_fixture(args.fixtures / "webkit-config", "XB14_WEBKIT_CONFIG_OK"))
         # The other two required checks consume their own reports in separate jobs.
         return 0 if all(p["status"] == "passed" for p in probes.values()) else 1
     finally:
