@@ -1,0 +1,14 @@
+{
+  "date": "20261228",
+  "commit": "589edfaa27",
+  "archives": {
+    "macho": {
+      "sha256": "bcc38d2aa6ea1c2f76552cb3b077b7f66cee1505cf68075a0030f7feef3a6b24",
+      "size": 344695140
+    },
+    "host-x86_64": {
+      "sha256": "6987610aaea6582e84d52033d906c5b942a8b5e5f39b766be5852b791e0677c4",
+      "size": 6583436
+    }
+  }
+}
