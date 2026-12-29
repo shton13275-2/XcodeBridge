@@ -57,7 +57,8 @@ jobs:
       - name: Install pinned open-source Linux Swift and distribution linker
         run: |
           sudo apt-get update
-          sudo apt-get install -y lld
+          sudo apt-get install -y lld-18
+          /usr/bin/lld-18 -flavor darwin --version
           bash tests/xb11/cross/install.sh
       - name: Run native controls and inspect Mach-O bindings
         run: bash tests/xb11/cross/build.sh swift-fixtures

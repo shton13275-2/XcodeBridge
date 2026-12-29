@@ -64,6 +64,6 @@ Windows desktop integration, input handling and Xcode itself remain untested.
 
 Reproduce on fresh Ubuntu CI hosts with the checked-in workflow. Its Linux build
 uses bash tests/xb11/cross/build.sh OUT with XB_SWIFT_BIN set to the pinned
-toolchain's usr/bin, and XB_LD64 defaults to /usr/bin/ld64.lld. Run the original
+toolchain's usr/bin, and XB_LLD defaults to /usr/bin/lld-18 in Darwin mode. Run the original
 XB10 installer on each disposable runtime host before tests/xb11/run_nightly.sh.
 Keep runtime and guest compiler reports separate. A missing report fails its check.

@@ -6,9 +6,10 @@ out=$(mkdir -p "$1" && cd "$1" && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 bin=${XB_SWIFT_BIN:?set XB_SWIFT_BIN to the Swift 6.2 Linux usr/bin directory}
-ld64=${XB_LD64:-/usr/bin/ld64.lld}
+# Ubuntu 24.04 does not guarantee an unversioned ld64.lld alias.
+ld64=("${XB_LLD:-/usr/bin/lld-18}" -flavor darwin)
 "$bin/swiftc" --version
-"$ld64" --version
+"${ld64[@]}" --version
 for name in basic foundation; do
   "$bin/swiftc" "$here/../$name.swift" -o "$tmp/$name.elf"
   expected=XCODEBRIDGE_XB11_SWIFT_OK
@@ -33,7 +34,7 @@ for name in basic characters bridge; do
   python3 "$here/convert_ir.py" "$tmp/$name.ll" "$tmp/$name.darwin.ll"
   "$bin/clang" -target x86_64-apple-macosx11 -O2 -x ir -c "$tmp/$name.darwin.ll" -o "$tmp/$name.o"
   exe="$out/swift-$name"
-  "$ld64" "${ldflags[@]}" "$tmp/$name.o" "${link[@]}" -o "$exe"
+  "${ld64[@]}" "${ldflags[@]}" "$tmp/$name.o" "${link[@]}" -o "$exe"
   "$bin/llvm-objdump" --macho --dylibs-used --bind --lazy-bind "$exe" | tee "$tmp/$name.bind"
   grep -q '/usr/lib/swift/libswiftCore.dylib' "$tmp/$name.bind"
   if [[ $name == characters ]]; then
@@ -42,5 +43,5 @@ for name in basic characters bridge; do
   fi
 done
 "$bin/clang" "${cflags[@]}" -I"$here" -c "$here/../../xb12/window.c" -o "$tmp/window.o"
-"$ld64" "${ldflags[@]}" "$tmp/window.o" -o "$out/window"
+"${ld64[@]}" "${ldflags[@]}" "$tmp/window.o" -o "$out/window"
 (cd "$out" && sha256sum swift-* window > xb11.sha256)
