@@ -112,3 +112,7 @@ Run 52534640691 passed the adapter cross-build, both host execution jobs and App
 ### XB13 binary inventory
 
 Run 52536351553 detected identical framework names on Linux and WSL2: AttributeGraph, Combine, Metal, SwiftUI, SwiftUICore and WebKit. OpenAttributeGraph, OpenCombine and OpenSwiftUI were not detected under their own names. Both host jobs and AppKit gate passed; guest compiler gate failed. The next report, xb13-framework-binaries.json, checks conventional runtime executable locations under /System, records file size and magic bytes, excludes SDK paths and resolved files outside the installed Darling root. This is binary inventory only; loading and API behavior are not yet tested. No additional dependencies or Apple SDKs are downloaded.
+
+### XB13 isolated runtime loading
+
+The cross-build now generates six independent SDK-free Mach-O programs using the existing libSystem declaration stub. Each calls dlopen with RTLD_NOW (2) for one conventional runtime framework path and emits XB13_LOAD_OK only on success. The existing Linux and WSL2 runner records each result in xb13-framework-loads.json; failures are observational and do not alter the existing guest or AppKit gates. Fixtures are included in the checksum manifest. Loading does not prove API compatibility or GPU rendering. CI verification is pending.
