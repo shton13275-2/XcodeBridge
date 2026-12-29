@@ -104,3 +104,7 @@ Next priorities: evaluate an explicit host Swift/LLVM compiler adapter separatel
 ### Experimental host compiler adapter (XB11-6)
 
 Use `bash tests/xb11/cross/compile-basic.sh SOURCE.swift OUTPUT` with `XB_SWIFT_BIN` pointing to the pinned Linux Swift toolchain and optional `XB_LLD` pointing to LLD. It generates x86_64 macOS 13 Mach-O CLI executables for supported standard-library-only sources, using the existing verified interfaces and declaration stubs. Compiler/linker errors propagate; temporary files are cleaned. It is not a general SDK, Foundation compiler, or guest swiftc replacement. CI builds the basic fixture through the adapter and uses the existing Linux/WSL2 runtime checks. No Apple SDK is downloaded. Runtime verification is pending.
+
+### XB13 upstream framework inventory
+
+Run 52534640691 passed the adapter cross-build, both host execution jobs and AppKit gate; the guest compiler gate still failed. WSL2 emitted all four expected runtime markers. XB13 adds an inventory-only JSON report on both hosts for Combine, SwiftUI, SwiftUICore, OpenSwiftUI, OpenCombine, AttributeGraph, OpenAttributeGraph, Metal and WebKit. Matching filesystem entries are evidence of presence only, not ABI or runtime compatibility. Missing entries do not fail the existing gates. No new dependencies or Apple SDKs are downloaded. Next: inspect reports and design SDK-free runtime probes for available frameworks.
