@@ -108,3 +108,7 @@ Use `bash tests/xb11/cross/compile-basic.sh SOURCE.swift OUTPUT` with `XB_SWIFT_
 ### XB13 upstream framework inventory
 
 Run 52534640691 passed the adapter cross-build, both host execution jobs and AppKit gate; the guest compiler gate still failed. WSL2 emitted all four expected runtime markers. XB13 adds an inventory-only JSON report on both hosts for Combine, SwiftUI, SwiftUICore, OpenSwiftUI, OpenCombine, AttributeGraph, OpenAttributeGraph, Metal and WebKit. Matching filesystem entries are evidence of presence only, not ABI or runtime compatibility. Missing entries do not fail the existing gates. No new dependencies or Apple SDKs are downloaded. Next: inspect reports and design SDK-free runtime probes for available frameworks.
+
+### XB13 binary inventory
+
+Run 52536351553 detected identical framework names on Linux and WSL2: AttributeGraph, Combine, Metal, SwiftUI, SwiftUICore and WebKit. OpenAttributeGraph, OpenCombine and OpenSwiftUI were not detected under their own names. Both host jobs and AppKit gate passed; guest compiler gate failed. The next report, xb13-framework-binaries.json, checks conventional runtime executable locations under /System, records file size and magic bytes, excludes SDK paths and resolved files outside the installed Darling root. This is binary inventory only; loading and API behavior are not yet tested. No additional dependencies or Apple SDKs are downloaded.
