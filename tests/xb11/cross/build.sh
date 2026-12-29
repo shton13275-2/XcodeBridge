@@ -53,4 +53,20 @@ bash "$here/compile-basic.sh" "$here/../basic.swift" "$tmp/adapter-basic"
 cp "$tmp/adapter-basic" "$out/swift-basic"
 "$bin/clang" "${cflags[@]}" -I"$here" -c "$here/../../xb12/window.c" -o "$tmp/window.o"
 "${ld64[@]}" "${ldflags[@]}" "$tmp/window.o" -o "$out/window"
-(cd "$out" && sha256sum swift-* window > xb11.sha256)
+# Independent loader probes; a failed framework must not mask the others.
+for name in Combine SwiftUI SwiftUICore AttributeGraph Metal WebKit; do
+  location=Frameworks
+  if [[ $name == AttributeGraph ]]; then location=PrivateFrameworks; fi
+  cat > "$tmp/load.c" <<EOF
+extern void *dlopen(const char *, int);
+extern int puts(const char *);
+int main(void) {
+    if (!dlopen("/System/Library/$location/$name.framework/$name", 2)) return 1;
+    puts("XB13_LOAD_OK");
+    return 0;
+}
+EOF
+  "$bin/clang" "${cflags[@]}" -c "$tmp/load.c" -o "$tmp/load.o"
+  "${ld64[@]}" "${ldflags[@]}" "$tmp/load.o" -o "$out/load-$name"
+done
+(cd "$out" && sha256sum swift-* window load-* > xb11.sha256)
