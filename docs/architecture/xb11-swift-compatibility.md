@@ -120,3 +120,7 @@ The cross-build now generates six independent SDK-free Mach-O programs using the
 ### XB13 verified loads and XB14 device probe
 
 Run 52537859175 verified all six framework loads on both Linux (job 162548777085) and WSL2 (job 162548777209), with exit 0, exact marker and empty stderr. The guest compiler gate remains failed. XB14 adds an independent SDK-free Metal probe resolving and invoking MTLCreateSystemDefaultDevice, requiring a non-null device. Exit 1 indicates load failure, 2 missing symbol, 3 no device. Results are observational; virtual CI may lack a suitable GPU. A device result does not establish hardware acceleration or rendering. No Apple SDK downloads. New probe CI pending.
+
+### XB14 WebKit configuration probe
+
+An independent SDK-free Mach-O fixture loads WebKit, resolves WKWebView and WKWebViewConfiguration Objective-C classes, constructs a configuration and obtains its preferences. It emits XB14_WEBKIT_CONFIG_OK only after these checks. This does not create a web view, render HTML or access the network. Results are observational and CI verification is pending. SwiftUI API execution remains a separate future task requiring verified interfaces and ABI declarations.
