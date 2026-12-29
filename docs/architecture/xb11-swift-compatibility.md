@@ -34,32 +34,51 @@ The cross-build and AppKit checks run independently of this known failure.
 ### Cross-build scope
 
 - The [Swift.org Ubuntu 24.04 toolchain](https://www.swift.org/install/linux/ubuntu/24_04/)
-  is pinned at 6.2-RELEASE x86_64. Its checksum in tests/xb11/cross/install.sh
+  is pinned at 6.3.3-RELEASE x86_64. Its checksum in tests/xb11/cross/install.sh
   comes from an archive verified with the [Swift 6.x release key](https://www.swift.org/keys/active/),
   fingerprint 52BB7E3DE28A71BE22EC05FFEF80A866B47A981F. CI verifies the pin before extraction.
-- Run both original sources as Linux controls. Swift emits optimized x86_64 LLVM IR
-  using Linux modules with autolinking disabled. A fixture-specific script maps the
-  section names, rejecting unexpected sections. The matching Clang backend selects
-  the Mach-O target. Ubuntu ld64.lld links against small, project-authored symbol
-  declarations. CI records the imports. All runtime implementations come from Darling.
-- This experiment assumes compatible calling conventions and data layouts only for
-  the individually tested paths. The method cannot translate arbitrary Linux APIs,
-  Darwin modules or Swift ABIs. Do not infer general Swift compatibility.
+- Run both original sources as Linux controls. Then use Swift's Darwin target
+  (x86_64-apple-macosx13) directly. Fetch six public Swift standard-library
+  interfaces from the [Darling Swift submodule](https://github.com/darlinghq/darling-swift/tree/23d5126e38f969c9f42b6373b0fb656089145b4f/stdlib-modules)
+  pinned by [Darling 589edfaa27](https://github.com/darlinghq/darling/tree/589edfaa27445445949b383bb52ce27e45c2b208).
+  Verify each SHA-256 in tests/xb11/cross/interfaces.json before compilation.
+  Use these files only inside a temporary build directory.
+- For the Foundation test, the project supplies a declaration-only interface
+  exposing two members of the resilient CharacterSet type. It supplies no
+  implementation. LLD links against small project-authored symbol declarations.
+  Inspect the resulting dynamic imports, including the type metadata accessor.
+  The actual runtime code must be supplied by Darling on each host.
+- The interface covers only the declared subset. These results cannot establish
+  general Swift ABI compatibility or support for a complete Foundation module.
 - swift-basic uses the unchanged Swift array reduction and print. swift-characters
   imports Foundation and calls CharacterSet.decimalDigits.contains with a digit and a
-  letter. The build verifies both dynamic imports. swift-bridge separately sends
+  letter. The build checks both functions and type metadata. swift-bridge separately sends
   Swift text and bytes through a C adapter to NSString and NSData. These tests are
   distinct from importing the original NSString/Data program using a guest compiler.
 - Each host verifies identical executable checksums, the Mach-O header, an exact
   success line and exit 0. The workflow only uploads project fixtures and reports.
   No SDK or third-party runtime is uploaded.
 
+### Previous cross-build observations
+
+In [run 52529052218](https://github.com/shton13275-2/XcodeBridge/actions/runs/52529052218),
+both hosts ran the Swift 6.2 basic and bridge probes successfully. The experimental
+Linux IR conversion failed on CharacterSet with exit 138 on both hosts. The
+direct Darwin build replaces that conversion. The alternate DarlingCLT xcrun
+found ld but could not locate swiftc. On Linux the test window was viewable
+at 480 by 260 pixels. WSL2 reported an X11 authorization error before display.
+
 ### XB12
 
 The independent C/Objective-C test opens AppKit under Xvfb. It creates a named
 window and text field, checks title and edited text, observes visibility before
 and after hiding, and exits. A separate X11 observer must see that exact title
-with IsViewable while it is open. This covers a virtual display on the CI host.
+with IsViewable while it is open. Xvfb runs with TCP disabled. On the
+disposable WSL2 runner a dedicated unprivileged user owns the new display,
+its temporary X11 credentials and the Darling prefix. Where available,
+appkit-window.png captures just the test window. The strict check uses
+both AppKit's internal state and X11 visibility. A screenshot alone cannot pass.
+This covers a virtual display on the CI host.
 Windows desktop integration, input handling and Xcode itself remain untested.
 
 Reproduce on fresh Ubuntu CI hosts with the checked-in workflow. Its Linux build

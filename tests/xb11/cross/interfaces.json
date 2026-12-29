@@ -1,0 +1,11 @@
+{
+  "commit": "23d5126e38f969c9f42b6373b0fb656089145b4f",
+  "modules": {
+    "Swift": "42b87b60eb505ac92d78e4e538d774686dad204a8f33d4e4a70df32ac71fc772",
+    "SwiftOnoneSupport": "8a239bd6f38571318ee3cc611fce2ac5556571c0dd0e4eac90e2a89cb3a26d92",
+    "_Builtin_float": "49bf7945ac9b3df41c52bd90a382394080054aa5088f366b9a4df3b1b0f345c7",
+    "_Concurrency": "7477c1d22768bfd59e856bf275bc7af38d73b14dac8d2f5e8d3313724808989e",
+    "_RegexParser": "a504506cff3e9b91cf7a90e360dcb7dae74730f85c0d8651abc1006f5d44a363",
+    "_StringProcessing": "aa2f28b1d79c1a4278e48d3c58800dd2cfc7ff989c31f1ad0df524c50f995237"
+  }
+}

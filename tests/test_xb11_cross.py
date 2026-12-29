@@ -1,4 +1,7 @@
 import importlib.util
+import hashlib
+import json
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -13,28 +16,39 @@ def load(name):
     return module
 
 
-ir = load("cross/convert_ir.py")
+interfaces = load("cross/interfaces.py")
 nightly = load("run_nightly.py")
 verify = load("verify_results.py")
-SAMPLE = '''target triple = "x86_64-unknown-linux-gnu"
-@_swift1_autolink_entries = private constant [0 x i8] zeroinitializer, section ".swift1_autolink_entries"
-@entry = private constant i32 0, section "swift5_entry"
-define i32 @main() { ret i32 0 }
-'''
 
 
 class CrossTests(unittest.TestCase):
-    def test_preserve_function_and_map_sections(self):
-        output = ir.convert(SAMPLE)
-        self.assertIn('section "__TEXT,__swift5_entry"', output)
-        self.assertIn('section "__TEXT,__xb_autolink"', output)
-        self.assertEqual(output.splitlines()[-1], SAMPLE.splitlines()[-1])
+    def test_interfaces_are_pinned(self):
+        pin = json.loads(interfaces.PIN.read_text())
+        self.assertEqual(set(pin["modules"]), interfaces.MODULES)
+        for digest in pin["modules"].values():
+            self.assertRegex(digest, r"^[0-9a-f]{64}$")
+        pin["modules"]["../untrusted"] = "0" * 64
+        with self.assertRaises(ValueError):
+            interfaces.fetch(Path("."), pin, runner=None)
 
-    def test_reject_unexpected_ir(self):
-        for old, new in (("x86_64", "aarch64"), ("swift5_entry", "other"),
-                         ("[0 x i8]", "[1 x i8]"), ("@main", "@missing")):
-            with self.subTest(old=old), self.assertRaises(ValueError):
-                ir.convert(SAMPLE.replace(old, new))
+    def test_bad_hash_does_not_write_interface(self):
+        def download(argv, **kwargs):
+            return subprocess.CompletedProcess(argv, 0, b"changed contents")
+        with tempfile.TemporaryDirectory() as d:
+            pin = json.loads(interfaces.PIN.read_text())
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                interfaces.fetch(Path(d), pin, download)
+            self.assertFalse(list(Path(d).iterdir()))
+
+    def test_verified_interfaces_are_scoped(self):
+        def download(argv, **kwargs):
+            self.assertIn("darlinghq/darling-swift/" + pin["commit"], argv[-1])
+            return subprocess.CompletedProcess(argv, 0, b"test module")
+        pin = json.loads(interfaces.PIN.read_text())
+        pin["modules"] = dict.fromkeys(interfaces.MODULES, hashlib.sha256(b"test module").hexdigest())
+        with tempfile.TemporaryDirectory() as d:
+            interfaces.fetch(Path(d), pin, download)
+            self.assertEqual(len(list(Path(d).glob("*.swiftmodule/*.swiftinterface"))), len(interfaces.MODULES))
 
     def test_inventory_does_not_follow_symlink_directories(self):
         with tempfile.TemporaryDirectory() as d:

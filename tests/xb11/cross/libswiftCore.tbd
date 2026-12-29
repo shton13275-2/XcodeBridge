@@ -10,6 +10,6 @@ exports:
                '_$ss5print_9separator10terminatoryypd_S2StF',
                '_$ss11_StringGutsV16_slowWithCStringyxxSPys4Int8VGKXEKlF',
                '_$ss5Int32VN', '_$ss5UInt8VMn',
-               _swift_allocObject, _swift_getTypeByMangledNameInContext2,
+               _swift_allocObject, _swift_getTypeByMangledNameInContext,
                _swift_initStaticObject, _swift_release ]
 ...

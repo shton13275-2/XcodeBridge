@@ -9,7 +9,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "scripts"))
@@ -35,7 +34,7 @@ def inventory(root):
     return {"tools": sorted(found), "swift_module_files": module_files}
 
 
-def observe_window(stop, evidence):
+def observe_window(stop, evidence, screenshot):
     # Only inspect the isolated virtual display owned by this job.
     while not stop.wait(0.2):
         try:
@@ -49,12 +48,18 @@ def observe_window(stop, evidence):
                 if "Map State: IsViewable" in info.stdout:
                     evidence["viewable"] = True
                     evidence["window_info"] = info.stdout
+                    # Capture only the test window on this private virtual display.
+                    if not stop.wait(0.35):
+                        subprocess.run(["import", "-silent", "-window", match[1], str(screenshot)],
+                                       capture_output=True, timeout=4, check=True)
+                        evidence["screenshot"] = screenshot.name
                     return
         except (OSError, subprocess.SubprocessError) as error:
             evidence["observer_error"] = str(error)
 
 
-def run_fixture(source, marker, gui=False):
+def run_fixture(source, marker, screenshot=None):
+    gui = screenshot is not None
     if not guest.macho_executable(source):
         return {"status": "invalid_macho"}
     with tempfile.TemporaryDirectory(prefix="xb11-exec-") as tmp:
@@ -64,7 +69,7 @@ def run_fixture(source, marker, gui=False):
         stop = threading.Event()
         evidence = {"viewable": False}
         if gui:
-            observer = threading.Thread(target=observe_window, args=(stop, evidence), daemon=True)
+            observer = threading.Thread(target=observe_window, args=(stop, evidence, screenshot), daemon=True)
             observer.start()
         try:
             result = guest.command(DARLING, ["/Volumes/SystemRoot" + str(binary)])
@@ -110,7 +115,7 @@ def main():
         for name, marker in SWIFT.items():
             probes[name] = run_fixture(args.fixtures / name, marker)
             write_report(args.results, name + ".json", probes[name])
-        appkit = run_fixture(args.fixtures / "window", "XB12_APPKIT_OK", gui=True)
+        appkit = run_fixture(args.fixtures / "window", "XB12_APPKIT_OK", args.results / "appkit-window.png")
         write_report(args.results, "appkit.json", appkit)
         # The other two required checks consume their own reports in separate jobs.
         return 0 if all(p["status"] == "passed" for p in probes.values()) else 1
