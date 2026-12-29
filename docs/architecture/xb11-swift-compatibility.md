@@ -86,3 +86,7 @@ uses bash tests/xb11/cross/build.sh OUT with XB_SWIFT_BIN set to the pinned
 toolchain's usr/bin, and XB_LLD defaults to /usr/bin/lld-18 in Darwin mode. Run the original
 XB10 installer on each disposable runtime host before tests/xb11/run_nightly.sh.
 Keep runtime and guest compiler reports separate. A missing report fails its check.
+
+### Mach-O import inspection correction
+
+Run 52530989502 passed both Linux controls and linked the basic and CharacterSet Mach-O probes, but the dyld-info output contained no symbol rows and the required symbol checks failed. Inspect undefined imports using llvm-nm in Darwin format instead, retaining all three required CharacterSet symbol checks and the existing runtime gates. This change does not establish runtime compatibility; the next CI run must verify it. No Apple SDK or proprietary runtime is added.
