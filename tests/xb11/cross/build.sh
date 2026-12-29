@@ -41,9 +41,11 @@ for name in basic characters bridge; do
   "$bin/llvm-objdump" --macho --dylibs-used --dyld-info "$exe" | tee "$tmp/$name.bind"
   grep -q '/usr/lib/swift/libswiftCore.dylib' "$tmp/$name.bind"
   if [[ $name == characters ]]; then
-    grep -Fq '_$s10Foundation12CharacterSetVMa' "$tmp/$name.bind"
-    grep -Fq '_$s10Foundation12CharacterSetV13decimalDigitsACvgZ' "$tmp/$name.bind"
-    grep -Fq '_$s10Foundation12CharacterSetV8containsySbs7UnicodeO6ScalarVF' "$tmp/$name.bind"
+    # Inspect undefined imports independently of the dyld fixup encoding.
+    "$bin/llvm-nm" --undefined-only --format=darwin "$exe" | tee "$tmp/$name.imports"
+    grep -Fq '_$s10Foundation12CharacterSetVMa' "$tmp/$name.imports"
+    grep -Fq '_$s10Foundation12CharacterSetV13decimalDigitsACvgZ' "$tmp/$name.imports"
+    grep -Fq '_$s10Foundation12CharacterSetV8containsySbs7UnicodeO6ScalarVF' "$tmp/$name.imports"
   fi
 done
 "$bin/clang" "${cflags[@]}" -I"$here" -c "$here/../../xb12/window.c" -o "$tmp/window.o"
