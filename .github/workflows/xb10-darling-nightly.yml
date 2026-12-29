@@ -1,0 +1,124 @@
+name: XB10 Darling pinned Nightly
+on:
+  pull_request:
+    paths:
+      - 'config/darling-nightly.json'
+      - 'scripts/xb10_nightly*'
+      - 'scripts/probe_darling.py'
+      - 'tests/xb10/**'
+      - 'tests/test_xb10_nightly.py'
+      - 'docs/architecture/xb10-darling-integration.md'
+      - '.github/workflows/xb10-darling-nightly.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: xb10-nightly-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  fixtures:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test lock validation and existing probe harness
+        run: |
+          python3 -m unittest discover -s tests -p 'test_xb10_nightly.py' -v
+          python3 -m unittest discover -s tests -p 'test_probe_darling*.py' -v
+      - name: Build SDK-free Mach-O fixtures with LLVM
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld
+          bash tests/xb10/build.sh fixture
+          file fixture/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xb10-open-macho-fixtures
+          path: fixture/
+          if-no-files-found: error
+          retention-days: 7
+  linux:
+    needs: fixtures
+    runs-on: ubuntu-26.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: xb10-open-macho-fixtures
+          path: fixture
+      - name: Install and test verified Nightly on Linux
+        run: bash scripts/xb10_nightly_probe.sh "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/xb10-results"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb10-linux-observations
+          path: xb10-results/
+          if-no-files-found: warn
+          retention-days: 7
+  wsl2:
+    needs: fixtures
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: xb10-open-macho-fixtures
+          path: fixture
+      - name: Install and verify Ubuntu 26.04 on WSL2
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force xb10-results | Out-Null
+          $ErrorActionPreference = "Stop"
+          function Invoke-WslChecked([string[]]$Arguments) {
+            $lines = & wsl.exe @Arguments 2>&1
+            $code = $LASTEXITCODE
+            $output = (($lines | ForEach-Object { "$_" }) -join "`n") -replace "`0", ""
+            Write-Host $output
+            Add-Content -Path xb10-results/wsl-host.log -Value ($output + "`nexit=" + $code)
+            if ($code -ne 0) { throw "WSL command failed: $($Arguments -join ' ') ($code)" }
+            return $output
+          }
+          $null = Invoke-WslChecked @("--set-default-version", "2")
+          $online = Invoke-WslChecked @("--list", "--online")
+          $distro = "Ubuntu"
+          if ($online -match '(?im)^\s*Ubuntu-26\.04\s') { $distro = "Ubuntu-26.04" }
+          $listed = & wsl.exe --list --quiet 2>&1
+          $before = (($listed | ForEach-Object { "$_" }) -join "`n") -replace "`0", ""
+          if ($before -notmatch "(?im)^\s*$([regex]::Escape($distro))\s*$") {
+            $null = Invoke-WslChecked @("--install", "--distribution", $distro, "--no-launch", "--web-download")
+          }
+          $kernel = Invoke-WslChecked @("--distribution", $distro, "--user", "root", "--exec", "uname", "-r")
+          if ($kernel -notmatch '(?i)microsoft.*wsl2|wsl2.*microsoft') { throw "WSL2 not confirmed" }
+          $os = Invoke-WslChecked @("--distribution", $distro, "--user", "root", "--exec", "cat", "/etc/os-release")
+          if ($os -notmatch '(?m)^VERSION_ID="?26\.04"?\s*$') { throw "Ubuntu 26.04 is required; no automatic distro upgrade" }
+          "XB10_DISTRO=$distro" >> $env:GITHUB_ENV
+      - name: Run the same verified Nightly and fixtures inside WSL2
+        shell: pwsh
+        run: |
+          $workspace = $env:GITHUB_WORKSPACE
+          $driveRoot = [IO.Path]::GetPathRoot($workspace)
+          if (-not $driveRoot -or $driveRoot[1] -ne ':') { throw "Workspace is not a drive-letter path" }
+          $drive = $driveRoot.Substring(0,1).ToLowerInvariant()
+          $relative = $workspace.Substring($driveRoot.Length).Replace([char]92,[char]47)
+          $repo = "/mnt/$drive/$relative"
+          $script = (Get-Content -Raw scripts/xb10_nightly_probe.sh) -replace "`r`n", "`n"
+          $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($script))
+          $quoted = $repo.Replace("'", "'\''")
+          $command = "echo '$encoded' | base64 -d | XCODEBRIDGE_REQUIRE_WSL2=1 bash -s -- '$quoted' '$quoted/xb10-results'"
+          & wsl.exe --distribution $env:XB10_DISTRO --user root --exec bash -lc $command
+          if ($LASTEXITCODE -ne 0) { throw "XB10 WSL2 probe failed ($LASTEXITCODE)" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb10-wsl2-observations
+          path: xb10-results/
+          if-no-files-found: warn
+          retention-days: 7
