@@ -69,4 +69,21 @@ EOF
   "$bin/clang" "${cflags[@]}" -c "$tmp/load.c" -o "$tmp/load.o"
   "${ld64[@]}" "${ldflags[@]}" "$tmp/load.o" -o "$out/load-$name"
 done
-(cd "$out" && sha256sum swift-* window load-* > xb11.sha256)
+# Test a real public Metal API, independently of successful framework loading.
+cat > "$tmp/metal.c" <<'EOF'
+extern void *dlopen(const char *, int);
+extern void *dlsym(void *, const char *);
+extern int puts(const char *);
+int main(void) {
+    void *library = dlopen("/System/Library/Frameworks/Metal.framework/Metal", 2);
+    if (!library) return 1;
+    void *(*create)(void) = (void *(*)(void))dlsym(library, "MTLCreateSystemDefaultDevice");
+    if (!create) return 2;
+    if (!create()) return 3;
+    puts("XB14_METAL_DEVICE_OK");
+    return 0;
+}
+EOF
+"$bin/clang" "${cflags[@]}" -c "$tmp/metal.c" -o "$tmp/metal.o"
+"${ld64[@]}" "${ldflags[@]}" "$tmp/metal.o" -o "$out/metal-device"
+(cd "$out" && sha256sum swift-* window load-* metal-device > xb11.sha256)
