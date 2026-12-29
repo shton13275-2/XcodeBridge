@@ -86,4 +86,21 @@ int main(void) {
 EOF
 "$bin/clang" "${cflags[@]}" -c "$tmp/metal.c" -o "$tmp/metal.o"
 "${ld64[@]}" "${ldflags[@]}" "$tmp/metal.o" -o "$out/metal-device"
-(cd "$out" && sha256sum swift-* window load-* metal-device > xb11.sha256)
+cat > "$tmp/webkit.c" <<'EOF'
+#include "objc.h"
+int main(void) {
+    if (!load_runtime("/System/Library/Frameworks/WebKit.framework/WebKit")) return 1;
+    if (!cls("WKWebView") || !cls("WKWebViewConfiguration")) return 2;
+    Object pool = get(cls("NSAutoreleasePool"), "new");
+    if (!pool) return 3;
+    Object config = get(cls("WKWebViewConfiguration"), "new");
+    if (!config) return 4;
+    Object preferences = get(config, "preferences");
+    if (!preferences || !equal(string("XB14"), string("XB14"))) return 5;
+    puts("XB14_WEBKIT_CONFIG_OK");
+    return 0;
+}
+EOF
+"$bin/clang" "${cflags[@]}" -I"$here" -c "$tmp/webkit.c" -o "$tmp/webkit.o"
+"${ld64[@]}" "${ldflags[@]}" "$tmp/webkit.o" -o "$out/webkit-config"
+(cd "$out" && sha256sum swift-* window load-* metal-device webkit-config > xb11.sha256)
