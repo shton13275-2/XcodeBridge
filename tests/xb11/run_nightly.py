@@ -164,6 +164,8 @@ def main():
         for name in ("Combine", "SwiftUI", "SwiftUICore", "AttributeGraph", "Metal", "WebKit"):
             loads[name] = run_fixture(args.fixtures / ("load-" + name), "XB13_LOAD_OK")
         write_report(args.results, "xb13-framework-loads.json", loads)
+        write_report(args.results, "xb14-metal-device.json",
+                     run_fixture(args.fixtures / "metal-device", "XB14_METAL_DEVICE_OK"))
         # The other two required checks consume their own reports in separate jobs.
         return 0 if all(p["status"] == "passed" for p in probes.values()) else 1
     finally:
