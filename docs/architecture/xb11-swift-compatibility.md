@@ -94,3 +94,9 @@ Run 52530989502 passed both Linux controls and linked the basic and CharacterSet
 ### Verified Linux results after import inspection correction
 
 [Run 52532202026](https://github.com/shton13275-2/XcodeBridge/actions/runs/52532202026) passed the cross-build job. Linux job 162529196152 recorded exit 0 and exact success markers for swift-basic, swift-characters, swift-bridge and the XB12 AppKit window. X11 independently reported IsViewable at 480x260. The guest compiler remains launch_failed: DarlingCLT xcrun cannot find swiftc, and both guest-compiled fixtures remain blocked. WSL2 was still running at the time of this observation. These are limited fixture results, not Xcode support.
+
+### Verified WSL2 results and integration priorities
+
+[Run 52533080094](https://github.com/shton13275-2/XcodeBridge/actions/runs/52533080094) passed the cross-build, Linux and WSL2 jobs and the independent AppKit gate. WSL2 job 162531936568 recorded passing Swift basic, CharacterSet, bridge and AppKit fixtures, including X11 viewability. The guest compiler gate failed on both hosts; DarlingCLT xcrun cannot find swiftc. Keep this gate strict.
+
+Next priorities: evaluate an explicit host Swift/LLVM compiler adapter separately from the guest compiler gate; test WSLg desktop integration on a suitable Windows host; inventory the pinned Darling build for Combine and OpenSwiftUI before adding new dependencies; evaluate LLDB and SourceKit-LSP independently. These are proposed integration tasks, not implemented capabilities. Review upstream licenses and ABI requirements before importing code. Existing Apple SDK restrictions remain unchanged.
