@@ -128,3 +128,7 @@ An independent SDK-free Mach-O fixture loads WebKit, resolves WKWebView and WKWe
 ### XB14 device and buffer observations
 
 Run 52539649422: WebKit configuration passed both hosts. Metal device returned null on Linux (exit 3), but passed WSL2 with a Vulkan VK_ERROR_INCOMPATIBLE_DRIVER diagnostic for /dev/dri/renderD128. Hardware acceleration is unverified. New independent Metal buffer probe allocates 4096 shared bytes, checks length and contents, and verifies CPU writes/readback. This does not submit GPU commands or prove rendering. CI pending; existing gates unchanged.
+
+### XB14 build correction
+
+Run 52541034664 failed at compilation because the Metal buffer fixture does not use string() or equal() from objc.h and -Werror promotes unused-function warnings. Both optional helpers are now static inline; warning policy is unchanged. Runtime jobs were skipped, so buffer behavior remains unknown. Revalidate before moving to XB15.
