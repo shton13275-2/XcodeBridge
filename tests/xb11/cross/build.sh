@@ -103,4 +103,28 @@ int main(void) {
 EOF
 "$bin/clang" "${cflags[@]}" -I"$here" -c "$tmp/webkit.c" -o "$tmp/webkit.o"
 "${ld64[@]}" "${ldflags[@]}" "$tmp/webkit.o" -o "$out/webkit-config"
-(cd "$out" && sha256sum swift-* window load-* metal-device webkit-config > xb11.sha256)
+cat > "$tmp/metal-buffer.c" <<'EOF'
+#include "objc.h"
+int main(void) {
+    if (!load_runtime("/System/Library/Frameworks/Metal.framework/Metal")) return 1;
+    void *lib = dlopen("/System/Library/Frameworks/Metal.framework/Metal", 2);
+    Object (*create)(void) = (Object (*)(void))dlsym(lib, "MTLCreateSystemDefaultDevice");
+    if (!create) return 2;
+    Object device = create();
+    if (!device) return 3;
+    Object buffer = ((Object (*)(Object, Object, Word, Word))send)(
+        device, sel("newBufferWithLength:options:"), 4096, 0);
+    if (!buffer) return 4;
+    if (((Word (*)(Object, Object))send)(buffer, sel("length")) != 4096) return 5;
+    volatile unsigned char *bytes = get(buffer, "contents");
+    if (!bytes) return 6;
+    for (Word i = 0; i < 4096; ++i) bytes[i] = (unsigned char)(i ^ 0x5a);
+    for (Word i = 0; i < 4096; ++i)
+        if (bytes[i] != (unsigned char)(i ^ 0x5a)) return 7;
+    puts("XB14_METAL_BUFFER_OK");
+    return 0;
+}
+EOF
+"$bin/clang" "${cflags[@]}" -I"$here" -c "$tmp/metal-buffer.c" -o "$tmp/metal-buffer.o"
+"${ld64[@]}" "${ldflags[@]}" "$tmp/metal-buffer.o" -o "$out/metal-buffer"
+(cd "$out" && sha256sum swift-* window load-* metal-device webkit-config metal-buffer > xb11.sha256)
