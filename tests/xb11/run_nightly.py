@@ -34,6 +34,20 @@ def inventory(root):
     return {"tools": sorted(found), "swift_module_files": module_files}
 
 
+def framework_inventory(root):
+    names = {"Combine", "SwiftUI", "SwiftUICore", "OpenSwiftUI", "OpenCombine",
+             "AttributeGraph", "OpenAttributeGraph", "Metal", "WebKit"}
+    found = {name: [] for name in sorted(names)}
+    for folder, dirs, files in os.walk(root, followlinks=False):
+        for entry in dirs + files:
+            for name in names:
+                if entry in {name + ".framework", name + ".swiftmodule",
+                             "lib" + name + ".dylib", name + ".dylib"}:
+                    found[name].append("/" + str((Path(folder) / entry).relative_to(root)))
+    return {"status": "inventory_only", "frameworks": {
+        name: sorted(paths) for name, paths in found.items()}}
+
+
 def observe_window(stop, evidence, screenshot):
     # Only inspect the isolated virtual display owned by this job.
     while not stop.wait(0.2):
@@ -108,6 +122,8 @@ def main():
         scan["darling_clt_version"] = guest.command(DARLING, [
             "/usr/bin/env", "DEVELOPER_DIR=" + DARLING_CLT, "/usr/bin/swiftc", "--version"])
         write_report(args.results, "nightly-tools.json", scan)
+        write_report(args.results, "xb13-framework-inventory.json",
+                     framework_inventory(Path("/opt/darling/libexec/darling")))
         native = guest.probe(DARLING, HERE)
         native["status"] = "passed" if guest.all_passed(native) else "not_passed"
         write_report(args.results, "swift-observation.json", native)
