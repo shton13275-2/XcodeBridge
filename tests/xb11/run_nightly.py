@@ -1,0 +1,122 @@
+"""Independent reports for the guest compiler, host-built Swift and AppKit."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1] / "scripts"))
+import xb11_swift_probe as guest
+
+SWIFT = {"swift-basic": "XCODEBRIDGE_XB11_SWIFT_OK",
+         "swift-characters": "XB11_DIGITS_OK", "swift-bridge": "XB11_BRIDGE_OK"}
+DARLING = "/opt/darling/bin/darling"
+DARLING_CLT = "/Library/Developer/DarlingCLT"
+TOOLS = {"swift", "swiftc", "swift-driver", "swift-frontend", "xcrun", "ld"}
+
+
+def inventory(root):
+    found = []
+    module_files = 0
+    for folder, _, files in os.walk(root, followlinks=False):
+        for name in files:
+            if name in TOOLS:
+                path = Path(folder) / name
+                found.append("/" + str(path.relative_to(root)))
+            if name.endswith((".swiftmodule", ".swiftinterface")):
+                module_files += 1
+    return {"tools": sorted(found), "swift_module_files": module_files}
+
+
+def observe_window(stop, evidence):
+    # Only inspect the isolated virtual display owned by this job.
+    while not stop.wait(0.2):
+        try:
+            tree = subprocess.run(["xwininfo", "-root", "-tree"], capture_output=True,
+                                  text=True, errors="replace", timeout=3, check=True)
+            match = re.search(r'^\s*(0x[0-9a-fA-F]+) "XcodeBridge-XB12"', tree.stdout, re.M)
+            if match:
+                info = subprocess.run(["xwininfo", "-id", match[1]], capture_output=True,
+                                      text=True, timeout=3, check=True)
+                evidence["window_id"] = match[1]
+                if "Map State: IsViewable" in info.stdout:
+                    evidence["viewable"] = True
+                    evidence["window_info"] = info.stdout
+                    return
+        except (OSError, subprocess.SubprocessError) as error:
+            evidence["observer_error"] = str(error)
+
+
+def run_fixture(source, marker, gui=False):
+    if not guest.macho_executable(source):
+        return {"status": "invalid_macho"}
+    with tempfile.TemporaryDirectory(prefix="xb11-exec-") as tmp:
+        binary = Path(tmp) / source.name
+        shutil.copyfile(source, binary)
+        binary.chmod(0o755)
+        stop = threading.Event()
+        evidence = {"viewable": False}
+        if gui:
+            observer = threading.Thread(target=observe_window, args=(stop, evidence), daemon=True)
+            observer.start()
+        try:
+            result = guest.command(DARLING, ["/Volumes/SystemRoot" + str(binary)])
+        finally:
+            if gui:
+                stop.set()
+                observer.join(7)
+        success = guest.marker_passed(result, marker)
+        result["marker_and_exit_passed"] = success
+        if gui:
+            result["x11"] = evidence
+            success = success and evidence["viewable"]
+        result["status"] = "passed" if success else "failed"
+        return result
+
+
+def write_report(directory, name, report):
+    text = json.dumps(report, indent=2, ensure_ascii=True)
+    (directory / name).write_text(text + "\n", encoding="utf-8")
+    print(name, text, flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("fixtures", type=Path)
+    parser.add_argument("results", type=Path)
+    args = parser.parse_args()
+    args.results.mkdir(parents=True, exist_ok=True)
+    try:
+        scan = inventory(Path("/opt/darling/libexec/darling"))
+        scan["startup"] = guest.command(DARLING, ["uname", "-s"])
+        for name in ("ld", "swiftc"):
+            scan["find_" + name] = guest.command(DARLING, [
+                "/usr/bin/env", "DEVELOPER_DIR=" + DARLING_CLT, DARLING_CLT + "/usr/bin/xcrun",
+                "--find", name])
+        scan["darling_clt_version"] = guest.command(DARLING, [
+            "/usr/bin/env", "DEVELOPER_DIR=" + DARLING_CLT, "/usr/bin/swiftc", "--version"])
+        write_report(args.results, "nightly-tools.json", scan)
+        native = guest.probe(DARLING, HERE)
+        native["status"] = "passed" if guest.all_passed(native) else "not_passed"
+        write_report(args.results, "swift-observation.json", native)
+        probes = {}
+        for name, marker in SWIFT.items():
+            probes[name] = run_fixture(args.fixtures / name, marker)
+            write_report(args.results, name + ".json", probes[name])
+        appkit = run_fixture(args.fixtures / "window", "XB12_APPKIT_OK", gui=True)
+        write_report(args.results, "appkit.json", appkit)
+        # The other two required checks consume their own reports in separate jobs.
+        return 0 if all(p["status"] == "passed" for p in probes.values()) else 1
+    finally:
+        subprocess.run(["timeout", "20", DARLING, "shutdown"], check=False)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

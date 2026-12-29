@@ -1,0 +1,11 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ x86_64-macos ]
+install-name: /usr/lib/swift/libswiftFoundation.dylib
+current-version: 1.0
+compatibility-version: 1.0
+exports:
+  - targets: [ x86_64-macos ]
+    symbols: [ '_$s10Foundation12CharacterSetV13decimalDigitsACvgZ',
+               '_$s10Foundation12CharacterSetV8containsySbs7UnicodeO6ScalarVF' ]
+...
