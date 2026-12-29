@@ -160,6 +160,10 @@ def main():
             write_report(args.results, name + ".json", probes[name])
         appkit = run_fixture(args.fixtures / "window", "XB12_APPKIT_OK", args.results / "appkit-window.png")
         write_report(args.results, "appkit.json", appkit)
+        loads = {}
+        for name in ("Combine", "SwiftUI", "SwiftUICore", "AttributeGraph", "Metal", "WebKit"):
+            loads[name] = run_fixture(args.fixtures / ("load-" + name), "XB13_LOAD_OK")
+        write_report(args.results, "xb13-framework-loads.json", loads)
         # The other two required checks consume their own reports in separate jobs.
         return 0 if all(p["status"] == "passed" for p in probes.values()) else 1
     finally:
