@@ -1,6 +1,6 @@
 # XB10 — upstream Darling Nightly integration
 
-Status: experimental; runtime validation pending CI. XB9-126 remains unchanged at
+Status: XB10 runtime validation passed on Linux and Windows WSL2 in Actions run [52524866776](https://github.com/shton13275-2/XcodeBridge/actions/runs/52524866776), 2026-12-29 JST. Both fixtures emitted the expected token and exited 23; Windows reported kernel 6.18.58.1-microsoft-standard-WSL2. Python tests and Mach-O LLVM cross-check also passed. XB9-126 remains unchanged at
 `fb3c182f32a55ce127fb5170985d6cef689e17b2` (PR #168). XB10 is stacked on that
 commit rather than replacing the independently tested XB9 code.
 

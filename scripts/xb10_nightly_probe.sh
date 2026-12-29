@@ -49,5 +49,10 @@ print(json.dumps({"status": "presence_only", "paths": {p: (root / p).exists() fo
 PY
 { ls -l /dev/fuse || true; ps -eo pid,ppid,stat,etime,args | grep -E '[d]arling|[m]ldr|[v]chroot' || true; } > "$results/host-diagnostics.txt" 2>&1
 if [[ -f "$HOME/.darling/private/var/log/dserver.log" ]]; then cp "$HOME/.darling/private/var/log/dserver.log" "$results/dserver.log"; fi
+if [[ "${XCODEBRIDGE_XB11_SWIFT:-0}" = 1 ]]; then
+  if ! python3 "$repo/scripts/xb11_swift_probe.py" --darling "$darling" --sources "$repo/tests/xb11" --output "$results/swift-observation.json"; then
+    status=1
+  fi
+fi
 timeout 20 "$darling" shutdown || true
 exit "$status"
