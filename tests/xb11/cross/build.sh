@@ -320,14 +320,16 @@ EOF
 # Construct and destroy a real Text value using compiler-generated Swift ABI calls.
 cat > "$tmp/text-run.swift" <<'EOF'
 import SwiftUI
-@_silgen_name("puts") func puts(_ s: UnsafePointer<CChar>) -> Int32
+@_silgen_name("xb16_text_stage") func stage(_ number: Int32)
 @inline(never) func exercise(_ value: String) {
+    stage(2)
     let text = Text(value)
-    withExtendedLifetime(text) {
-        _ = "XB16_SWIFTUI_TEXT_OK".withCString { puts($0) }
-    }
+    stage(3)
+    withExtendedLifetime(text) { stage(4) }
 }
+stage(1)
 exercise("XcodeBridge")
+stage(5)
 EOF
 "$bin/swiftc" -target x86_64-apple-macosx13 -O -wmo -I "$tmp/modules" \
   -module-cache-path "$tmp/cache" -Xfrontend -disable-all-autolinking \
@@ -354,7 +356,20 @@ for name, path in [("SwiftUI", "/System/Library/Frameworks/SwiftUI.framework/Swi
         "install-name: " + path + "\nexports:\n  - targets: [ x86_64-macos ]\n" +
         "    symbols: " + json.dumps(groups[name]) + "\n...\n")
 PY
-"${ld64[@]}" "${ldflags[@]}" "$tmp/text-run.o" "$tmp/SwiftUI.tbd" "$tmp/swiftCore.tbd" -o "$out/swift-text"
+cat > "$tmp/text-stage.c" <<'EOF'
+extern long write(int, const void *, unsigned long);
+void xb16_text_stage(int number) {
+    switch (number) {
+    case 1: write(1, "TEXT_MAIN\n", 10); break;
+    case 2: write(1, "TEXT_BEFORE_INIT\n", 17); break;
+    case 3: write(1, "TEXT_AFTER_INIT\n", 16); break;
+    case 4: write(1, "TEXT_BEFORE_DESTROY\n", 20); break;
+    case 5: write(1, "XB16_SWIFTUI_TEXT_OK\n", 21); break;
+    }
+}
+EOF
+"$bin/clang" "${cflags[@]}" -c "$tmp/text-stage.c" -o "$tmp/text-stage.o"
+"${ld64[@]}" "${ldflags[@]}" "$tmp/text-run.o" "$tmp/text-stage.o" "$tmp/SwiftUI.tbd" "$tmp/swiftCore.tbd" -o "$out/swift-text"
 # Build a relocatable app with its own framework and the captured Swift edit.
 editor="$here/../../xb16"
 app="$out/XB16Editor.app/Contents"
