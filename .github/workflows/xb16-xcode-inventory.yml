@@ -4,12 +4,13 @@ on:
     paths:
       - '.github/workflows/xb16-xcode-inventory.yml'
       - 'scripts/xb16_xcode_inventory.py'
+      - 'scripts/xb16_select_xcode.py'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   inventory:
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -17,6 +18,7 @@ jobs:
           persist-credentials: false
       - name: Inspect installed Xcode executable and bundled frameworks
         run: |
+          export DEVELOPER_DIR="$(python3 scripts/xb16_select_xcode.py)"
           xcodebuild -version
           python3 scripts/xb16_xcode_inventory.py xcode-inventory.json
       - uses: actions/upload-artifact@v4
