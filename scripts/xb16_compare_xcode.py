@@ -10,11 +10,13 @@ def compare(inventory, root):
     root = Path(root).resolve(strict=True)
     rows = {}
     for image in inventory["images"]:
-        for line in image["dependencies"]:
-            match = re.match(r"^\s*(.+?)\s+\(compatibility version ", line)
-            if not match:
-                continue
-            dependency = match[1]
+        if "load_commands" in image:
+            entries = [(x["path"], x["kind"]) for x in image["load_commands"]
+                       if x["kind"] != "LC_RPATH"]
+        else:
+            entries = [(m[1], "unknown") for line in image["dependencies"]
+                       if (m := re.match(r"^\s*(.+?)\s+\(compatibility version ", line))]
+        for dependency, kind in entries:
             if dependency not in rows:
                 status = "requires_loader_context"
                 if dependency.startswith(("/System/", "/usr/lib/", "/Library/")):
@@ -27,10 +29,23 @@ def compare(inventory, root):
                         status = "runtime_path_not_found"
                 elif dependency.startswith("/"):
                     status = "other_absolute_path"
-                rows[dependency] = {"dependency": dependency, "status": status, "consumers": []}
+                rows[dependency] = {"dependency": dependency, "status": status, "consumers": [], "load_kinds": {}, "entry_load_kinds": []}
+            kinds = rows[dependency]["load_kinds"].setdefault(kind, [])
+            if image["path"] not in kinds:
+                kinds.append(image["path"])
+            if image["path"] == inventory.get("entry") and kind not in rows[dependency]["entry_load_kinds"]:
+                rows[dependency]["entry_load_kinds"].append(kind)
             if image["path"] not in rows[dependency]["consumers"]:
                 rows[dependency]["consumers"].append(image["path"])
     ordered = sorted(rows.values(), key=lambda row: (-len(row["consumers"]), row["dependency"]))
+    strong = {"LC_LOAD_DYLIB", "LC_REEXPORT_DYLIB", "LC_LOAD_UPWARD_DYLIB"}
+    for row in ordered:
+        row["strong_consumer_count"] = len({p for k, paths in row["load_kinds"].items()
+                                            if k in strong for p in paths})
+    missing = [row for row in ordered if row["status"] == "runtime_path_not_found"]
+    print("Missing paths with strong loads:", sum(row["strong_consumer_count"] > 0 for row in missing))
+    print("Missing direct strong entry loads:", [row["dependency"] for row in missing
+          if strong.intersection(row["entry_load_kinds"])])
     return {"xcode_version": inventory["xcode_version"], "runtime_verified": False,
             "counts": dict(Counter(row["status"] for row in ordered)),
             "dependencies": ordered, "source_errors": inventory.get("errors", [])}
