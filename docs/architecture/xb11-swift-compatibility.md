@@ -393,3 +393,6 @@ Run 52696396683 linked the Text executable but both guests exited 139 with empty
 Run 52698309884 failed at link with undefined _write because the project libSystem declaration omitted it. Added _write to tests/xb10/libSystem.tbd; no runtime implementation added. Runtime jobs were skipped, so the Text crash location remains unknown. Corrected CI pending.
 
 Run 52698309884 failed linking the diagnostic C object: undefined _write. The existing project libSystem.tbd declares _write; explicitly pass it after the objects to test library selection/order. This is an attempted linker fix, not a confirmed root cause or Text crash fix. Runtime jobs were skipped. CI pending.
+
+### XB16-5 startup-first track
+Run 52700672728 reproduced the Text crash after TEXT_BEFORE_DESTROY on both hosts. Keep this XB16-4 issue open; prioritize actual Xcode startup blockers over exhaustive GUI coverage. Added local bundle preflight: PYTHONPATH=src python -m xcodebridge.app_preflight /path/to/Xcode.app --output preflight.json. It reads bundle metadata and discovers Mach-O candidates, reports static dependency evidence, does not execute the app or upload inputs. CI uses the project editor only, with two expected images. Actual Xcode bundle is not available in CI; runtime launch remains unverified. XB17 remains the final numbered stage.
