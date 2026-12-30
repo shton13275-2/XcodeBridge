@@ -198,6 +198,8 @@ def main():
                      run_fixture(args.fixtures / "metal-buffer", "XB14_METAL_BUFFER_OK"))
         write_report(args.results, "xb16-quartz-layer.json",
                      run_fixture(args.fixtures / "quartz-layer", "XB16_QUARTZ_LAYER_OK"))
+        write_report(args.results, "xb16-cg-bitmap.json",
+                     run_fixture(args.fixtures / "cg-bitmap", "XB16_CG_BITMAP_OK"))
         # The other required checks consume their own reports in separate jobs.
         return 0 if all(p["status"] == "passed" for p in probes.values()) else 1
     finally:
