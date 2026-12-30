@@ -73,3 +73,5 @@ WSL2 execution remains a separate follow-up.
 
 Run the local reporting tests:
 `python3 -m unittest discover -s scripts -p xb16_runtime_symbols.py -v`.
+
+Manual run 52742241468 (#30) passed both jobs on 02ec40e: all 32 entry imports resolved at runtime via dlsym (AppKit 3, CoreFoundation 2, Foundation 1, libobjc 13, libSystem 13). The independent initialization check passed. Automatic run #29 was cancelled/skipped; the newer manual run supersedes it. This is Linux Darling with Xvfb, not WSL2 or actual Xcode execution. Next priority is WSL2 replication and local Xcode launch diagnostics; do not interpret symbol lookup as full ABI compatibility.
