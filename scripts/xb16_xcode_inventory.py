@@ -32,7 +32,13 @@ def main():
     for binary in targets:
         relative = str(binary.relative_to(bundle))
         try:
-            load_commands = command("otool", "-l", str(binary))
+            architectures = command("lipo", "-archs", str(binary))
+            if "x86_64" not in architectures.split():
+                images.append({"path": relative, "architectures": architectures,
+                               "load_commands": [], "dependencies": [],
+                               "analysis_status": "no_x86_64_slice"})
+                continue
+            load_commands = command("otool", "-arch", "x86_64", "-l", str(binary))
             commands = []
             for block in re.split(r"(?m)^Load command \d+\s*$", load_commands):
                 kind = re.search(r"(?m)^\s*cmd (LC_(?:LOAD_DYLIB|LOAD_WEAK_DYLIB|REEXPORT_DYLIB|LOAD_UPWARD_DYLIB|LAZY_LOAD_DYLIB|RPATH))\s*$", block)
@@ -40,18 +46,19 @@ def main():
                 if kind and name:
                     commands.append({"kind": kind[1], "path": name[1]})
             images.append({"path": relative, "load_commands": commands,
-                           "architectures": command("lipo", "-archs", str(binary)),
-                           "dependencies": command("otool", "-L", str(binary)).splitlines()[1:]})
+                           "architectures": architectures, "analysis_status": "x86_64",
+                           "dependencies": command("otool", "-arch", "x86_64", "-L", str(binary)).splitlines()[1:]})
         except (subprocess.SubprocessError, OSError) as error:
             errors.append({"path": relative, "error": str(error)})
     report = {"xcode_version": command("xcodebuild", "-version"),
               "bundle_identifier": info.get("CFBundleIdentifier"),
               "entry": str(entry.relative_to(bundle)), "images": images,
               "errors": errors, "runtime_verified": False,
-              "coverage": "main executable and top-level bundled frameworks"}
+              "coverage": "x86_64 slices of main executable and top-level bundled frameworks"}
     Path(sys.argv[1]).write_text(json.dumps(report, indent=2) + "\n")
     print("Xcode inventory:", report["xcode_version"], "images:", len(images), "errors:", len(errors))
-    if not images or images[0]["path"] != report["entry"]:
+    print("x86_64 images:", sum(x["analysis_status"] == "x86_64" for x in images))
+    if not images or images[0]["path"] != report["entry"] or images[0]["analysis_status"] != "x86_64":
         raise SystemExit("main executable inspection failed")
 
 
