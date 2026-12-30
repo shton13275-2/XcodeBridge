@@ -168,25 +168,39 @@ def extract_archive(archive, workdir, expected, extractor=None, version=None):
         if sys.platform == "darwin":
             subprocess.run(["/usr/bin/xip", "--expand", str(archive)], cwd=stage, check=True)
         elif sys.platform.startswith("linux"):
-            if extractor is None or not extractor.is_file():
-                raise ValueError("Linux requires a locally reviewed extract_xcode.py (--extractor)")
             bsdtar = shutil.which("bsdtar")
             if not bsdtar:
                 raise ValueError("install libarchive-tools (bsdtar) in WSL before extraction")
-            with subprocess.Popen([sys.executable, str(extractor), "-f", str(archive)],
-                                  stdout=subprocess.PIPE) as decoder:
-                try:
-                    subprocess.run([bsdtar, "-xpf", "-", "-C", str(stage)],
-                                   stdin=decoder.stdout, check=True)
-                finally:
-                    decoder.stdout.close()
-                    if decoder.poll() is None:
-                        # On reader failure, terminating the writer prevents a blocked pipe.
-                        if sys.exc_info()[0] is not None:
+            command = [bsdtar, "-xf", "-", "-C", str(stage), "--no-same-owner"]
+            if extractor is None:
+                from xcodebridge.xip_decode import xip_chunks
+                # Stream the bounded in-tree decoder directly into libarchive.
+                with subprocess.Popen(command, stdin=subprocess.PIPE) as unpack:
+                    try:
+                        with unpack.stdin:
+                            for chunk in xip_chunks(archive):
+                                unpack.stdin.write(chunk)
+                    except BaseException:
+                        if unpack.poll() is None:
+                            unpack.kill()
+                        unpack.wait()
+                        raise
+                    if unpack.wait():
+                        raise ValueError("archive extraction failed")
+            else:
+                if not extractor.is_file():
+                    raise ValueError("external XIP decoder does not exist")
+                with subprocess.Popen([sys.executable, str(extractor), "-f", str(archive)],
+                                      stdout=subprocess.PIPE) as decoder:
+                    try:
+                        subprocess.run(command, stdin=decoder.stdout, check=True)
+                    finally:
+                        decoder.stdout.close()
+                        if decoder.poll() is None and sys.exc_info()[0] is not None:
                             decoder.kill()
-                    decoder.wait()
-                if decoder.returncode:
-                    raise ValueError("XIP decoder failed")
+                        decoder.wait()
+                    if decoder.returncode:
+                        raise ValueError("XIP decoder failed")
         else:
             raise ValueError("use WSL2/Linux or macOS for XIP extraction")
         info = discover([stage], version)

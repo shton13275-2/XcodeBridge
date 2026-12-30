@@ -34,14 +34,16 @@ To use an official XIP already obtained locally from
 https://developer.apple.com/download/all/, supply a trusted independently
 obtained expected SHA-256. Apple may require account sign-in in the browser.
 No password or account cookie is collected by XcodeBridge. For Linux/WSL2,
-install libarchive-tools (bsdtar) and independently review and obtain the MIT
-licensed decoder at https://github.com/bitcoin-core/apple-sdk-tools/blob/master/extract_xcode.py.
-The decoder is not bundled, downloaded or executed by CI. Current Xcode
-archive compatibility with this decoder has not yet been verified.
+install libarchive-tools (bsdtar), for example with
+`sudo apt install libarchive-tools` on Ubuntu. The default XAR/PBZX decoder
+is now in-tree and uses Python's standard library. No external decoder script
+is needed. The optional --extractor switch remains available for a locally
+reviewed compatible decoder. Current Xcode archive compatibility has not
+yet been verified.
 
     PYTHONPATH=src python3 -m xcodebridge.xcode_setup \
       --archive /path/to/Xcode.xip --sha256 EXPECTED_SHA256 \
-      --extractor /path/to/extract_xcode.py --version 26.6 \
+      --version 26.6 \
       --output build/xb17/setup.json
 
 Use the WSL Linux filesystem (not /mnt/c) for the output workdir to preserve
@@ -58,7 +60,7 @@ For an official direct HTTPS download URL that works without credentials:
 
     PYTHONPATH=src python3 -m xcodebridge.xcode_setup \
       --download-url 'OFFICIAL_DIRECT_XIP_URL' --sha256 EXPECTED_SHA256 \
-      --extractor /path/to/extract_xcode.py --output build/xb17/setup.json
+      --output build/xb17/setup.json
 
 Only the explicitly allowed Apple download hosts and HTTPS redirects are
 accepted. Non-XIP responses (including login pages) are rejected; download
@@ -95,3 +97,40 @@ Tests use synthetic headers, fake archives, and mocked external commands.
 They do not fetch, extract or execute Apple software. Real authenticated
 download, real XIP extraction on WSL2 and actual Xcode execution remain
 unverified. Python CI is triggered by the changed source and tests.
+
+
+## XB17-2: integrated streaming decoder
+
+Baseline CI on f8931f0: Python #629, LLVM #447, Windows API #535 and
+XB16 inventory #40 all passed. All three XB16 inventory jobs passed.
+Darling integration #94 had a separate failing guest verification gate;
+its other runtime verification jobs passed.
+
+The decoder reads the XAR v1 compressed table, accepts one raw top-level
+Content member, and streams PBZX XZ/stored chunks into bsdtar. It rejects
+invalid ranges, multiple Content entries, unsupported encodings, truncated
+chunks, bad XZ streams and expanded-length mismatches. Memory limits are
+64 MiB per table/chunk and 256 MiB for the XZ dictionary; total decoded
+output is capped at 128 GiB. These are bounds on the decoder, not a total
+process memory or available disk guarantee. It does not perform XAR
+signature authentication. The existing trusted SHA-256 requirement and
+host-only actual archive policy are unchanged.
+
+Format reference: https://docs.rs/pbzx/latest/pbzx/format/struct.PbzxHeader.html
+and https://github.com/bitcoin-core/apple-sdk-tools/blob/master/extract_xcode.py.
+The implementation is independent of these projects. It accepts the
+documented chunk-length variant; unsupported archive layouts fail closed.
+
+Apple confirmed Xcode 26.6 build 17F113
+(https://developer.apple.com/news/releases/release-20260625a/).
+The release catalog distinguishes Universal and Apple Silicon downloads
+(https://xcodereleases.com/); use the Universal variant for this x86_64 route.
+No independently verified digest or archive has been obtained for that
+release in this environment.
+
+Validation: eight setup tests and five decoder tests passed locally.
+Two additional Linux extraction tests (synthetic CPIO with executable and
+symbolic link, and parent-traversal rejection) were skipped locally because
+bsdtar is absent. Python CI now explicitly installs libarchive-tools to run
+both tests. Neither these fixtures nor successful CI establish that the
+actual Apple XIP uses the supported layout or that Xcode launches.
