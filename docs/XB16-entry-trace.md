@@ -15,3 +15,5 @@ are terminal nodes. Presence does not verify symbols or launch, and a missing
 path does not establish a launch failure.
 
 Test with python -m unittest discover -s tests -p test_xb16_entry_trace.py
+
+Manual run 52719142051 succeeded: Xcode 26.6 (17F113), 297 x86_64 images, zero inspection errors; 192 present paths, 274 loader-context paths, 36 missing paths, 25 with strong loads. No direct strong missing path was reported. The entry trace visited only one image and had zero unresolved edges; this does not establish complete reachability. Added entry command diagnostics to investigate this limitation. New CI pending.
