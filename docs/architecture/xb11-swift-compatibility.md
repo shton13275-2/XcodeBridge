@@ -391,3 +391,5 @@ Run 52694497657 confirmed initializer symbol lookup on both hosts. Added experim
 Run 52696396683 linked the Text executable but both guests exited 139 with empty stdout/stderr. Added unbuffered C lifecycle markers before and after construction and after return from exercise, replacing buffered puts. Root cause remains unknown; CI pending. Existing guest compiler gate also failed.
 
 Run 52698309884 failed at link with undefined _write because the project libSystem declaration omitted it. Added _write to tests/xb10/libSystem.tbd; no runtime implementation added. Runtime jobs were skipped, so the Text crash location remains unknown. Corrected CI pending.
+
+Run 52698309884 failed linking the diagnostic C object: undefined _write. The existing project libSystem.tbd declares _write; explicitly pass it after the objects to test library selection/order. This is an attempted linker fix, not a confirmed root cause or Text crash fix. Runtime jobs were skipped. CI pending.
