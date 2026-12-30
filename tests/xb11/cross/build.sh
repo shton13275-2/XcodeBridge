@@ -230,6 +230,28 @@ int main(void) {
 EOF
 "$bin/clang" "${cflags[@]}" -c "$tmp/swiftui-symbol.c" -o "$tmp/swiftui-symbol.o"
 "${ld64[@]}" "${ldflags[@]}" "$tmp/swiftui-symbol.o" -o "$out/swiftui-symbol"
+# Invoke the Swift metadata accessor using the compiler's Swift calling convention.
+cat > "$tmp/swiftui-metadata.c" <<'EOF'
+extern void *dlopen(const char *, int);
+extern void *dlsym(void *, const char *);
+extern int puts(const char *);
+typedef struct { const void *metadata; unsigned long state; } MetadataResponse;
+typedef MetadataResponse (__attribute__((swiftcall)) *Accessor)(unsigned long);
+int main(void) {
+    void *lib = dlopen("/System/Library/Frameworks/SwiftUI.framework/SwiftUI", 2);
+    if (!lib) return 1;
+    Accessor accessor = (Accessor)dlsym(lib, "$s7SwiftUI4TextVMa");
+    if (!accessor) return 2;
+    MetadataResponse first = accessor(0);
+    MetadataResponse second = accessor(0);
+    if (!first.metadata || first.metadata != second.metadata) return 3;
+    if (first.state != 0 || second.state != 0) return 4;
+    puts("XB16_SWIFTUI_METADATA_OK");
+    return 0;
+}
+EOF
+"$bin/clang" "${cflags[@]}" -c "$tmp/swiftui-metadata.c" -o "$tmp/swiftui-metadata.o"
+"${ld64[@]}" "${ldflags[@]}" "$tmp/swiftui-metadata.o" -o "$out/swiftui-metadata"
 # Build a relocatable app with its own framework and the captured Swift edit.
 editor="$here/../../xb16"
 app="$out/XB16Editor.app/Contents"
@@ -268,6 +290,6 @@ report = {"with_provider": with_provider, "without_provider": without_provider}
 output.write_text(json.dumps(report, indent=2) + "\n")
 print("XB16 chained validation", json.dumps(report), flush=True)
 PY
-(cd "$out" && sha256sum swift-* window load-* metal-device webkit-config metal-buffer quartz-layer cg-bitmap swiftui-symbol xb16-live xb16-xpc \
+(cd "$out" && sha256sum swift-* window load-* metal-device webkit-config metal-buffer quartz-layer cg-bitmap swiftui-symbol swiftui-metadata xb16-live xb16-xpc \
   XB16Editor.app/Contents/{MacOS/XB16Editor,Frameworks/XB16Kit.framework/XB16Kit,Info.plist,Resources/*} \
   > xb11.sha256)
