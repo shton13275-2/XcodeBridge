@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import subprocess
 
 
 STRONG = {"LC_LOAD_DYLIB", "LC_REEXPORT_DYLIB", "LC_LOAD_UPWARD_DYLIB"}
@@ -67,7 +68,7 @@ def provider_aliases(path):
     return aliases
 
 
-def inspect_provider(path):
+def inspect_provider_native(path):
     # Reuse the project's metadata-only parser; never dlopen the provider.
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
     try:
@@ -89,6 +90,21 @@ def inspect_provider(path):
                if s.symbol_type & 0xe0 == 0 and s.symbol_type & 0x11 == 1
                and s.symbol_type & 0x0e in (0x02, 0x0e)}
     return exports, reexports, defined
+
+
+def inspect_provider(path):
+    try:
+        return inspect_provider_native(path)
+    except ValueError as error:
+        try:
+            output = subprocess.check_output(
+                ["llvm-nm", "--arch=x86_64", "--defined-only", "--extern-only",
+                 "--just-symbol-name", str(path)], text=True, timeout=60)
+        except (OSError, subprocess.SubprocessError) as fallback:
+            raise ValueError(f"{error}; LLVM fallback failed: {fallback}") from fallback
+        print("Provider symbol-table fallback:", path, str(error))
+        return set(), set(), {line.strip() for line in output.splitlines()
+                              if line.strip() and not line.endswith(":")}
 
 
 def compare_entry_symbols(inventory, rows, root, inspect=inspect_provider):
