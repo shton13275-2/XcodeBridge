@@ -1,0 +1,13 @@
+# Dispatch registration only. Select xb11-swift-runtime in Run workflow.
+name: XB16 actual Xcode inventory
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  select-development-branch:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "Select xb11-swift-runtime when dispatching this workflow."
+          exit 1
