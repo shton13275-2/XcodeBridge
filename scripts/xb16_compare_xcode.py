@@ -124,6 +124,8 @@ def compare_entry_symbols(inventory, rows, root, inspect=inspect_provider):
                                         "external_definition_observed" if symbol in defined else
                                         "not_observed_in_provider")
         findings.append(result)
+    for row in findings:
+        print("Entry symbol:", row["symbol"], row.get("dependency", row.get("provider")), row["status"], row.get("error", ""))
     counts = dict(Counter(row["status"] for row in findings))
     print("Entry symbol evidence:", source["status"], counts,
           "unparsed:", source.get("unparsed_lines"))
