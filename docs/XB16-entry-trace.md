@@ -36,3 +36,5 @@ unobserved symbols are not confirmed runtime failures (transitive
 re-exports, loader behavior and runtime-generated symbols are not followed).
 No binaries or SDKs are transferred. This is main-executable metadata only,
 not plugin coverage, ABI compatibility, or proof of Xcode startup.
+
+Run 52724719066 succeeded with 377 x86_64 images, zero inventory errors and 32 parsed entry imports. Provider inspection failed for 19 imports; 13 were not observed in their direct provider. Neither result proves missing runtime symbols. CI now prints each symbol, provider, classification and inspection error to identify the next concrete fix.
