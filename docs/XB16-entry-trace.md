@@ -19,3 +19,20 @@ Test with python -m unittest discover -s tests -p test_xb16_entry_trace.py
 Manual run 52719142051 succeeded: Xcode 26.6 (17F113), 297 x86_64 images, zero inspection errors; 192 present paths, 274 loader-context paths, 36 missing paths, 25 with strong loads. No direct strong missing path was reported. The entry trace visited only one image and had zero unresolved edges; this does not establish complete reachability. Added entry command diagnostics to investigate this limitation. New CI pending.
 
 Inventory now recursively searches the three bundled framework directories for framework executables and dylibs, without scanning Developer SDKs. Paths resolving outside the bundle are excluded. This broadens static coverage but does not inspect all plugins or runtime-loaded images. Run 52719627926 was cancelled; expanded coverage and entry diagnostics require a fresh CI run.
+
+
+## Entry symbol evidence
+
+The macOS inventory now captures undefined x86_64 main-executable symbols
+using `nm -m -u`. The Linux comparison matches the reported provider label
+against the entry load-command paths; ambiguous or unknown labels stay
+unmapped. For each unique existing provider, the in-tree Mach-O parser
+inspects the x86_64 dylib's export trie and external symbol definitions once.
+The report separates direct exports, re-exports, external definitions,
+unobserved symbols, and inspection failures; weak imports remain marked.
+Unparsed nm lines and unavailable source metadata remain explicit.
+Neither a re-export nor an external definition proves dyld resolution, and
+unobserved symbols are not confirmed runtime failures (transitive
+re-exports, loader behavior and runtime-generated symbols are not followed).
+No binaries or SDKs are transferred. This is main-executable metadata only,
+not plugin coverage, ABI compatibility, or proof of Xcode startup.
