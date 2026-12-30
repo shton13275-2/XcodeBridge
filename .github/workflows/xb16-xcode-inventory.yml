@@ -41,6 +41,8 @@ jobs:
           name: xb16-xcode-metadata
           path: xcode-metadata
       - name: Install and verify pinned Darling
+        env:
+          XCODEBRIDGE_INSTALL_ONLY: "1"
         run: bash scripts/xb10_nightly_probe.sh "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/xb10-results"
       - name: Compare actual Xcode metadata with installed Darling
         run: |
