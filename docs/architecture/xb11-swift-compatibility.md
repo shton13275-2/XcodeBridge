@@ -387,3 +387,5 @@ Run 52691043241 confirmed Text value-witness layout checks on Linux and WSL2. Ad
 Run 52692673030 compiled the Text client and emitted _$s7SwiftUI4TextVyACxcSyRzlufC; nine jobs passed, guest compiler failed. Added independent runtime lookup of that exact initializer (without Mach-O underscore), report xb16-swiftui-init-symbol.json. This does not invoke the initializer; link and construction remain unverified.
 
 Run 52694497657 confirmed initializer symbol lookup on both hosts. Added experimental Swift Text construction executable, compiler-generated ABI calls and declaration-only link stubs derived from undefined imports. The symbol assignment is provisional; linker and dyld must validate it. Report xb16-swiftui-text.json; CI pending, no rendering claimed.
+
+Run 52696396683 linked the Text executable but both guests exited 139 with empty stdout/stderr. Added unbuffered C lifecycle markers before and after construction and after return from exercise, replacing buffered puts. Root cause remains unknown; CI pending. Existing guest compiler gate also failed.
