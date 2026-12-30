@@ -1,5 +1,6 @@
 """Collect metadata only from the runner's selected Xcode installation."""
 import json
+import re
 import os
 import plistlib
 from pathlib import Path
@@ -31,7 +32,14 @@ def main():
     for binary in targets:
         relative = str(binary.relative_to(bundle))
         try:
-            images.append({"path": relative,
+            load_commands = command("otool", "-l", str(binary))
+            commands = []
+            for block in re.split(r"(?m)^Load command \d+\s*$", load_commands):
+                kind = re.search(r"(?m)^\s*cmd (LC_(?:LOAD_DYLIB|LOAD_WEAK_DYLIB|REEXPORT_DYLIB|LOAD_UPWARD_DYLIB|LAZY_LOAD_DYLIB|RPATH))\s*$", block)
+                name = re.search(r"(?m)^\s*(?:name|path) (.+?) \(offset \d+\)\s*$", block)
+                if kind and name:
+                    commands.append({"kind": kind[1], "path": name[1]})
+            images.append({"path": relative, "load_commands": commands,
                            "architectures": command("lipo", "-archs", str(binary)),
                            "dependencies": command("otool", "-L", str(binary)).splitlines()[1:]})
         except (subprocess.SubprocessError, OSError) as error:
