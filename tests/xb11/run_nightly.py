@@ -196,6 +196,8 @@ def main():
                      run_fixture(args.fixtures / "webkit-config", "XB14_WEBKIT_CONFIG_OK"))
         write_report(args.results, "xb14-metal-buffer.json",
                      run_fixture(args.fixtures / "metal-buffer", "XB14_METAL_BUFFER_OK"))
+        write_report(args.results, "xb16-quartz-layer.json",
+                     run_fixture(args.fixtures / "quartz-layer", "XB16_QUARTZ_LAYER_OK"))
         # The other required checks consume their own reports in separate jobs.
         return 0 if all(p["status"] == "passed" for p in probes.values()) else 1
     finally:
