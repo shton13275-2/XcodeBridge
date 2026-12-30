@@ -44,6 +44,8 @@ jobs:
         env:
           XCODEBRIDGE_INSTALL_ONLY: "1"
         run: bash scripts/xb10_nightly_probe.sh "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/xb10-results"
+      - name: Install LLVM symbol inspection tools
+        run: sudo apt-get update && sudo apt-get install -y llvm
       - name: Compare actual Xcode metadata with installed Darling
         run: |
           python3 scripts/xb16_compare_xcode.py xcode-metadata/xcode-inventory.json --output comparison.json
