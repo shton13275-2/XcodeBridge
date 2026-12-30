@@ -369,3 +369,7 @@ The build now links a separate static-only editor fixture with LLD -fixup_chains
 ### XB16-4 GUI compatibility entry
 
 Run 52682373674 confirmed four chained imports and resolved _xb16_insertion with its provider, while omitting the provider produced dependency_image_not_supplied. XB16-3 diagnostic baseline is verified; actual Xcode inputs and legacy binding coverage remain open. XB16-4 starts with a QuartzCore CALayer probe that creates parent and child layers, verifies superlayer identity, round-trips opacity and removes the child. It is an independent runtime observation, not a pixel-rendering or WSLg test. CI pending. XB17 remains the final stage.
+
+### XB16-4 CoreGraphics bitmap probe
+
+Added an SDK-free x86_64 probe for a 4x4 RGBA bitmap context, explicit 32-bit big-endian premultiplied-last format, opaque red fill, and verification of all 16 pixels. Linux and WSL2 reports are xb16-cg-bitmap.json. This is CPU bitmap rendering, not screen compositing or GPU acceleration. Both this and the QuartzCore probe await CI confirmation.
