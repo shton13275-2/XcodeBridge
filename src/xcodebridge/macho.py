@@ -849,7 +849,7 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
         base_cmd = cmd & 0x7FFFFFFF
         name = COMMAND_NAMES.get(cmd, COMMAND_NAMES.get(base_cmd, f"UNKNOWN_0x{cmd:08x}"))
 
-        if cmd in DYLIB_COMMANDS:
+        if base_cmd in DYLIB_COMMANDS:
             if cmdsize < 24:
                 raise MachOParseError(f"{name} is shorter than its fixed structure")
             name_offset = struct.unpack_from(endian + "I", data, cursor + 8)[0]
@@ -857,7 +857,7 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
                 raise MachOParseError(f"{name} has an invalid name offset")
             dylib_name = _cstring(data, cursor + name_offset, cursor + cmdsize, name)
             details["path"] = dylib_name
-            if cmd != 0xD:
+            if base_cmd != 0xD:
                 dylibs.append(dylib_name)
 
         elif cmd == 0x8000001C:
