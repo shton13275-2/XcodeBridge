@@ -33,6 +33,11 @@ for kind in macho host-x86_64; do
 done
 darling=/opt/darling/bin/darling
 test -x "$darling"
+if [[ "${XCODEBRIDGE_INSTALL_ONLY:-0}" = 1 ]]; then
+  test -d /opt/darling/libexec/darling
+  echo "Verified Darling installation; runtime probes intentionally not requested."
+  exit 0
+fi
 # Use independent invocations, preserve all results even if a fixture fails.
 status=0
 for fixture in cli foundation; do
