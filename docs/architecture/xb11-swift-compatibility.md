@@ -353,3 +353,7 @@ Run 52678288314 confirmed the actual editor launch inventory: one explicit frame
 ### XB16-3 symbol inventory fixture
 
 Editor packaging now runs chained_symbol_inventory against the generated executable with the explicit XB16Kit provider and writes xb16-chained-symbols.json. The gate checks that slice reporting works and that runtime verification is not asserted. It does not require nonzero chained imports, so a legacy-bind-only fixture cannot demonstrate chained symbol resolution. CI and nonempty chained-import fixture coverage remain pending.
+
+### Final roadmap decision (2026-12-30)
+
+XB17 is the final numbered development stage, as explicitly directed by the project owner. Remaining roadmap: XB16-3 launch diagnostics; XB16-4 GUI compatibility; XB16-5 actual Xcode startup; XB17 practical IDE functionality (project creation/opening, editing/completion, build/IPA output, debugging, stability and performance). Do not introduce XB18 or further numbered stages. Unfinished requirements and fixes remain within their existing stages; completion requires recorded evidence, not merely a stage label. This is a roadmap decision, not a claim that Xcode currently runs or that all goals are achievable. Existing CI and input constraints remain unchanged.
