@@ -282,3 +282,17 @@ The live fixture exercises programmatic editing and a live request/response
 exchange over local files; continuous typing, completion popup UI, general
 Swift projects, named XPC services, guest swiftc, WSLg and Xcode remain unverified.
 No SDKs, proprietary binaries, credentials or new Apple downloads are added.
+
+The first phase-2 run 52670979078 built both probes but Linux SourceKit-LSP
+could not load libxml2.so.2 on Ubuntu 26.04. The runtime installer now
+downloads Ubuntu 24.04 libxml2 and libicu74 using Ubuntu's signed package
+indexes and extracts them in an isolated temporary directory. Their paths
+are supplied only to host development-tool subprocesses. Host packages are
+unchanged; no Apple components are involved.
+
+The same run aborted during anonymous XPC listener activation, because
+Darling's pinned xpc_connection_create_mach_service(NULL, ..., LISTENER)
+does not initialize anonymous server Mach ports. The pinned source routes
+xpc_connection_create(NULL, ...) through initAsAnonymousServerWithQueue,
+which creates both ports. The probe uses that API and retains its full
+reply assertion. Revalidation is required.

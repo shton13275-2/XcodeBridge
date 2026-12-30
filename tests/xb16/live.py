@@ -133,6 +133,8 @@ def probe(fixtures):
             binary.write_bytes((fixtures / "xb16-live").read_bytes())
             binary.chmod(0o700)
             env = dict(os.environ,PATH=str(bin_dir)+":"+os.environ["PATH"])
+            if os.environ.get("XB16_SWIFT_LIBS"):
+                env["LD_LIBRARY_PATH"] = os.environ["XB16_SWIFT_LIBS"]
             with tempfile.TemporaryFile() as errors, tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
                 with subprocess.Popen([DARLING,"shell","/bin/sh","-c",shlex.join(
                         ["/Volumes/SystemRoot"+str(binary),"/Volumes/SystemRoot"+str(root)])],stdout=stdout,stderr=stderr) as editor:

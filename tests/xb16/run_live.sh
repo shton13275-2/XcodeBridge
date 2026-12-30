@@ -24,7 +24,9 @@ if ! command -v ld64.lld >/dev/null; then
     sudo apt-get install -y lld
 fi
 envfile=$(mktemp)
-trap 'rm -f "$envfile"; timeout 20 /opt/darling/bin/darling shutdown || true' EXIT
+compat=$(mktemp -d)
+trap 'if [[ ! -f "$out/xb16-live.json" ]]; then printf "%s\n" "{\"status\":\"failed\",\"error\":\"host tooling setup failed; see job log\"}" > "$out/xb16-live.json"; fi' ERR
+trap 'rm -f "$envfile"; rm -rf "$compat"; timeout 20 /opt/darling/bin/darling shutdown || true' EXIT
 # The existing checksum-pinned Linux toolchain is tested on this host, too.
 # A missing native dependency is reported as a failed live check.
 if ! GITHUB_ENV="$envfile" bash "$repo/tests/xb11/cross/install.sh"; then
@@ -33,9 +35,24 @@ if ! GITHUB_ENV="$envfile" bash "$repo/tests/xb11/cross/install.sh"; then
 fi
 source "$envfile"
 export XB_SWIFT_BIN
+# Noble Swift requires the old libxml2 SONAME. Use Ubuntu's signed Noble
+# package indexes in isolated APT state, and extract only into this temp dir.
+# Never downgrade host packages or create a fake SONAME symlink.
+mkdir -p "$compat/lists/partial" "$compat/debs" "$compat/root" "$compat/cache/archives/partial"
+printf '%s\n'     'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu noble main'     'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu noble-updates main'     'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://security.ubuntu.com/ubuntu noble-security main'     > "$compat/noble.list"
+apt_opts=(-o "Dir::Etc::sourcelist=$compat/noble.list" -o Dir::Etc::sourceparts=-     -o "Dir::State::lists=$compat/lists" -o Dir::State::status=/dev/null     -o "Dir::Cache=$compat/cache" -o APT::Get::List-Cleanup=0)
+apt-get "${apt_opts[@]}" update
+(cd "$compat/debs" && apt-get "${apt_opts[@]}" download libxml2 libicu74)
+for package in "$compat/debs/"*.deb; do
+    dpkg-deb -f "$package" Package Version Architecture
+    dpkg-deb -x "$package" "$compat/root"
+done
+export XB16_SWIFT_LIBS="$compat/root/usr/lib/x86_64-linux-gnu"
+LD_LIBRARY_PATH="$XB16_SWIFT_LIBS" "$XB_SWIFT_BIN/sourcekit-lsp" --help >/dev/null
 export XB_LLD=$(command -v lld)
 export PATH="$XB_SWIFT_BIN:$PATH"
 export LC_ALL=C.UTF-8
+export XAUTHLOCALHOSTNAME="$(hostname)"
 unset WAYLAND_DISPLAY
 xvfb-run -a -s '-screen 0 1024x768x24 -nolisten tcp' \
     python3 "$repo/tests/xb16/live.py" "$repo/fixture" "$out/xb16-live.json"

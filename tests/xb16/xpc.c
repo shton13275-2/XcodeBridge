@@ -27,11 +27,11 @@ int main(void) {
     LOAD(send_msg,"connection_send_message");
     LOAD(release,"release");
     LOAD(cancel,"connection_cancel");
-    X (*listener_create)(const char *,X,U);
+    X (*listener_create)(const char *,X);
     X (*endpoint_create)(X);
     X (*client_create)(X);
     X (*sync_reply)(X,X);
-    LOAD(listener_create,"connection_create_mach_service");
+    LOAD(listener_create,"connection_create");
     LOAD(endpoint_create,"endpoint_create");
     LOAD(client_create,"connection_create_from_endpoint");
     LOAD(sync_reply,"connection_send_message_with_reply_sync");
@@ -40,7 +40,7 @@ int main(void) {
     set_uint(msg,"value",41);
     if(get_uint(msg,"value")!=41) return 4;
     puts("XB16_XPC_DICTIONARY_OK");
-    X listener=listener_create(0,0,1);
+    X listener=listener_create(0,0);
     if(!listener) return 5;
     handle(listener, ^(X peer) {
         handle(peer, ^(X request) {
