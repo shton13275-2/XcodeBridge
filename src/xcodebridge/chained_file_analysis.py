@@ -122,10 +122,7 @@ def _select_dependency_slices(
         matches = [
             (slice_index, fat_slice.image)
             for slice_index, fat_slice in enumerate(parsed.slices)
-            if (
-                fat_slice.image.cpu_type == image.cpu_type
-                and fat_slice.image.cpu_subtype == image.cpu_subtype
-            )
+            if image.matches_dependency_architecture(fat_slice.image)
         ]
         report["candidate_slice_count"] = len(matches)
         if not matches:
@@ -165,8 +162,8 @@ def analyze_chained_fixup_file(
 
     dependency_paths maps an exact dylib install name from the root image's
     load commands to a caller-supplied file path. A dependency is made available
-    to symbol resolution only when exactly one slice matches the root image's
-    CPU type and subtype. No install name is automatically searched on disk.
+    to symbol resolution only when exactly one slice is architecture-compatible
+    with the root image. No install name is automatically searched on disk.
     """
     normalized_dependencies = _normalize_dependency_paths(dependency_paths)
     parsed = parse_file(path, max_file_size=max_file_size)

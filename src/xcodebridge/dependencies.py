@@ -12,7 +12,7 @@ from pathlib import Path, PurePosixPath
 import os
 from typing import Any
 
-from xcodebridge.macho import MachOParseError, parse_file
+from xcodebridge.macho import MachOParseError, dependency_architectures_match, parse_file
 
 SYSTEM_PREFIXES = ("/usr/lib/", "/System/Library/")
 DYLD_CONTEXT_PREFIXES = ("@loader_path/", "@executable_path/")
@@ -99,11 +99,16 @@ def _path_key(path: str | Path) -> str:
     return os.path.normcase(os.path.abspath(os.fspath(path)))
 
 
+def _compatible(source, candidate):
+    return dependency_architectures_match(
+        (source["cpu_type"], source["cpu_subtype"], source["file_type"]),
+        (candidate["cpu_type"], candidate["cpu_subtype"], candidate["file_type"]),
+    )
+
+
 def _compatible_path_candidates(path_index, candidate_path, source):
     candidates = path_index.get(_path_key(candidate_path), [])
-    compatible = [candidate for candidate in candidates
-                  if candidate["cpu_type"] == source["cpu_type"]
-                  and candidate["cpu_subtype"] == source["cpu_subtype"]]
+    compatible = [candidate for candidate in candidates if _compatible(source, candidate)]
     if len(compatible) == 1: return compatible, "match"
     if len(compatible) > 1: return compatible, "ambiguous"
     if candidates: return [], "architecture_mismatch"
@@ -163,12 +168,10 @@ def analyze_files(paths: list[str | Path]) -> dict[str, Any]:
                 else: edge.update(resolution="requires_dyld_context", note="The expanded loader path does not identify an image among supplied inputs.")
             elif dependency.startswith("@rpath/"):
                 exact_candidates = install_name_index.get(dependency, [])
-                exact_compatible = [item for item in exact_candidates
-                                    if item["cpu_type"] == image["cpu_type"]
-                                    and item["cpu_subtype"] == image["cpu_subtype"]]
+                exact_compatible = [item for item in exact_candidates if _compatible(image, item)]
                 if len(exact_compatible) == 1:
                     edge.update(target=exact_compatible[0]["id"], resolution="resolved_exact",
-                                note="Exact LC_ID_DYLIB install-name and CPU type/subtype match among supplied images.")
+                                note="Exact LC_ID_DYLIB install name and compatible CPU type/subtype among supplied images.")
                     edges.append(edge)
                     continue
                 if len(exact_compatible) > 1:
@@ -204,10 +207,10 @@ def analyze_files(paths: list[str | Path]) -> dict[str, Any]:
             else:
                 candidates = install_name_index.get(dependency, [])
                 if candidates:
-                    compatible = [item for item in candidates if item["cpu_type"] == image["cpu_type"] and item["cpu_subtype"] == image["cpu_subtype"]]
+                    compatible = [item for item in candidates if _compatible(image, item)]
                     if len(compatible) == 1:
                         edge.update(target=compatible[0]["id"], resolution="resolved_exact",
-                                    note="Exact install-name and CPU type/subtype match within supplied inputs.")
+                                    note="Exact install name and compatible CPU type/subtype within supplied inputs.")
                     elif len(compatible) > 1: edge.update(resolution="ambiguous", note="Multiple supplied images match this dependency and architecture.")
                     else: edge.update(resolution="architecture_mismatch", note="A name match exists, but no supplied slice has the same CPU type/subtype.")
             edges.append(edge)

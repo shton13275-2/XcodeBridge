@@ -3,10 +3,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from xcodebridge.chained_file_analysis import analyze_chained_fixup_file
 from xcodebridge.dependencies import analyze_files
 
 
-def dylib_image(install_name=None, dependencies=(), rpaths=(), cpu_type=0x01000007, cpu_subtype=3):
+def dylib_image(install_name=None, dependencies=(), rpaths=(), cpu_type=0x01000007, cpu_subtype=3, file_type=6):
     commands = []
     for command_id, value in [(0xD, install_name)] + [(0xC, item) for item in dependencies]:
         if value is None:
@@ -29,7 +30,7 @@ def dylib_image(install_name=None, dependencies=(), rpaths=(), cpu_type=0x010000
         )
     command_bytes = b"".join(commands)
     header = struct.pack(
-        "<IiiIIIII", 0xFEEDFACF, cpu_type, cpu_subtype, 6, len(commands),
+        "<IiiIIIII", 0xFEEDFACF, cpu_type, cpu_subtype, file_type, len(commands),
         len(command_bytes), 0, 0
     )
     return header + command_bytes
@@ -50,6 +51,46 @@ def fat_binary(images):
 
 
 class StaticDependencyAnalysisTests(unittest.TestCase):
+    def test_macos_x86_64_executable_lib64_flag_matches_plain_dylib(self):
+        name = "@rpath/XB16Kit.framework/XB16Kit"
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory) / "XB16Editor"
+            kit = Path(directory) / "XB16Kit"
+            app.write_bytes(dylib_image(dependencies=[name], cpu_subtype=3 - (1 << 31), file_type=2))
+            kit.write_bytes(dylib_image(install_name=name))
+            report = analyze_files([app, kit])
+            self.assertEqual(report["images"][0]["cpu_subtype"], 3 - (1 << 31))
+            self.assertEqual(report["dependencies"][0]["resolution"], "resolved_exact")
+            for changes in ({"cpu_type": 0x0100000c}, {"cpu_subtype": 8},
+                            {"cpu_subtype": 0x40000003}, {"file_type": 2}):
+                with self.subTest(changes=changes):
+                    kit.write_bytes(dylib_image(install_name=name, **changes))
+                    edge = analyze_files([app, kit])["dependencies"][0]
+                    self.assertEqual(edge["resolution"], "architecture_mismatch")
+                    self.assertIsNone(edge["target"])
+
+    def test_lib64_selects_only_the_compatible_chained_dependency_slice(self):
+        name = "@rpath/XB16Kit.framework/XB16Kit"
+        with tempfile.TemporaryDirectory() as directory:
+            app, kit = Path(directory) / "XB16Editor", Path(directory) / "XB16Kit"
+            app.write_bytes(dylib_image(dependencies=[name], cpu_subtype=3 - (1 << 31), file_type=2))
+            kit.write_bytes(fat_binary([dylib_image(install_name=name, cpu_subtype=8),
+                                        dylib_image(install_name=name, cpu_subtype=3)]))
+            report = analyze_chained_fixup_file(app, dependency_paths={name: kit})
+            selection = report["slices"][0]["dependency_selection"][0]
+            self.assertEqual(selection["status"], "dependency_image_selected")
+            self.assertEqual(selection["selected_slice_index"], 1)
+
+    def test_lib64_exception_does_not_mask_arm64_or_dylib_only_flags(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app, kit = Path(directory) / "app", Path(directory) / "kit"
+            for cpu, kind in ((0x0100000c, 2), (0x01000007, 6)):
+                app.write_bytes(dylib_image(dependencies=["@loader_path/kit"], cpu_type=cpu,
+                                            cpu_subtype=3 - (1 << 31), file_type=kind))
+                kit.write_bytes(dylib_image(cpu_type=cpu))
+                edge = analyze_files([app, kit])["dependencies"][0]
+                self.assertEqual(edge["resolution"], "architecture_mismatch")
+
     def test_exact_install_name_match_creates_resolved_edge(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

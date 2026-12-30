@@ -119,6 +119,22 @@ class LoadCommand:
     details: dict[str, Any] = field(default_factory=dict)
 
 
+def dependency_architectures_match(
+    left: tuple[int, int, str], right: tuple[int, int, str],
+) -> bool:
+    """Compare (CPU, raw subtype, image kind) for an import or dependency."""
+    if left[:2] == right[:2]:
+        return True
+    # ld64.lld adds CPU_SUBTYPE_LIB64 to dynamic macOS x86_64 executables
+    # only. Keep the raw signed subtype for parsing and FAT consistency.
+    x86_64 = 0x01000007
+    if left[0] != x86_64 or right[0] != x86_64:
+        return False
+    return {(kind, subtype & 0xffffffff) for _, subtype, kind in (left, right)} == {
+        ("MH_EXECUTE", 0x80000003), ("MH_DYLIB", 3),
+    }
+
+
 @dataclass
 class ThinImage:
     format: str
@@ -137,6 +153,12 @@ class ThinImage:
     dylibs: list[str]
     rpaths: list[str]
     build_version: dict[str, int] | None
+
+    def matches_dependency_architecture(self, other: ThinImage) -> bool:
+        return dependency_architectures_match(
+            (self.cpu_type, self.cpu_subtype, self.file_type_name),
+            (other.cpu_type, other.cpu_subtype, other.file_type_name),
+        )
 
 
 @dataclass

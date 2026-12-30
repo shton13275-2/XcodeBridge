@@ -15,11 +15,6 @@ DEFAULT_MAX_REEXPORT_HOPS = 32
 MAX_REEXPORT_HOPS = 256
 
 
-def _is_compatible_image(source: ThinImage, candidate: ThinImage) -> bool:
-    """Require an exact CPU type/subtype match for this conservative stage."""
-    return source.cpu_type == candidate.cpu_type and source.cpu_subtype == candidate.cpu_subtype
-
-
 def _build_export_index(image: ThinImage) -> dict[str, list[dict[str, Any]]]:
     """Index distinct export records once per image across supported trie sources."""
     index: dict[str, list[dict[str, Any]]] = {}
@@ -102,7 +97,7 @@ def _walk_export(
             "dependency_path": dependency_path,
             "reexport_chain": next_chain,
         }
-    if not _is_compatible_image(source_image, target_image):
+    if not source_image.matches_dependency_architecture(target_image):
         return {
             "status": "reexport_dependency_architecture_mismatch",
             "provider": provider,
@@ -207,7 +202,7 @@ def resolve_chained_import_bindings(
                     result["status"] = "main_executable_not_supplied"
                     results.append(result)
                     continue
-                if not _is_compatible_image(image, main_executable):
+                if not image.matches_dependency_architecture(main_executable):
                     result["status"] = "main_executable_architecture_mismatch"
                     results.append(result)
                     continue
@@ -235,7 +230,7 @@ def resolve_chained_import_bindings(
                     result["status"] = "dependency_image_not_supplied"
                     results.append(result)
                     continue
-                if not _is_compatible_image(image, target_image):
+                if not image.matches_dependency_architecture(target_image):
                     result["status"] = "dependency_architecture_mismatch"
                     results.append(result)
                     continue

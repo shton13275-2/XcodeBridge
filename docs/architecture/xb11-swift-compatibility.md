@@ -224,3 +224,20 @@ with `PYTHONPATH=src python3 -m unittest discover -s tests -p 'test_xb16*.py'`.
 This tests a recorded completion on an isolated Xvfb display. Live language
 server communication from the editor, physical keyboard input, LaunchServices,
 WSLg desktop presentation and startup of Xcode remain outside this experiment.
+
+### XB16 — x86_64 executable and library subtypes
+
+[Run 52667936349](https://github.com/shton13275-2/XcodeBridge/actions/runs/52667936349)
+parsed two images but failed the exact framework dependency check before the
+runtime jobs. The [LLVM 18 Mach-O linker](https://github.com/llvm/llvm-project/blob/llvmorg-18.1.8/lld/MachO/SyntheticSections.cpp)
+sets CPU_SUBTYPE_LIB64 on a dynamically linked x86_64-all macOS executable
+targeting 10.5 or newer. The XB15 executable header contains 0x80000003.
+The matching x86_64-all dylib has subtype 3. The earlier comparison rejected
+this pair in both dependency inventory and symbol selection.
+
+The resolver accepts this specific MH_EXECUTE and MH_DYLIB pair for x86_64
+dependency matching, preserving the raw subtype and exact FAT header checks.
+Other architecture differences, including x86_64h, remain distinct. The tests
+cover exact install names, unsupported pairs, FAT slice selection and symbol
+resolution. The package log records both raw subtypes and the dependency edge.
+Darling still has to load the relocated framework and run the editor.

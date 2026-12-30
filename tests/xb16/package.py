@@ -23,7 +23,7 @@ def check_dependency(report):
                 and edge["target_image"] == "Contents/Frameworks/" + KIT
                 and edge["resolution"] == "resolved_exact"):
             return edge
-    raise ValueError("missing exact XB16Kit dependency")
+    raise ValueError(f"missing exact XB16Kit dependency in {refs!r}")
 
 
 def resources(contents, report):
@@ -49,8 +49,13 @@ def resources(contents, report):
 def package(host):
     bundle = host / "XB16Editor.app"
     ready = resources(bundle / "Contents", json.loads((host / "xb15-lsp.json").read_text()))
-    dependency = check_dependency(analyze_bundle(bundle))
-    result = {"completion_ready": ready, "dependency": dependency}
+    analysis = analyze_bundle(bundle)
+    images = [{"kind": image["file_type"], "cpu_type": image["cpu_type"],
+               "subtype": hex(image["cpu_subtype"] & 0xffffffff)}
+              for image in analysis["dependency_analysis"]["images"]]
+    print("XB16 Mach-O images", images, flush=True)
+    dependency = check_dependency(analysis)
+    result = {"completion_ready": ready, "dependency": dependency, "images": images}
     (host / "xb16-bundle.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result, indent=2))
 
