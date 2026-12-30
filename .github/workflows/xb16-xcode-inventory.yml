@@ -80,3 +80,80 @@ jobs:
           path: runtime-symbols.json
           if-no-files-found: warn
           retention-days: 7
+
+  wsl2-runtime:
+    runs-on: windows-2025
+    needs: compare
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: xb16-xcode-darling-comparison
+          path: xcode-metadata
+      - name: Install and verify Ubuntu 26.04 on WSL2
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force xb10-results | Out-Null
+          $ErrorActionPreference = "Stop"
+          function Invoke-WslChecked([string[]]$Arguments) {
+            $lines = & wsl.exe @Arguments 2>&1
+            $code = $LASTEXITCODE
+            $output = (($lines | ForEach-Object { "$_" }) -join "`n") -replace "`0", ""
+            Write-Host $output
+            Add-Content -Path xb10-results/wsl-host.log -Value ($output + "`nexit=" + $code)
+            if ($code -ne 0) { throw "WSL command failed: $($Arguments -join ' ') ($code)" }
+            return $output
+          }
+          $null = Invoke-WslChecked @("--set-default-version", "2")
+          $online = Invoke-WslChecked @("--list", "--online")
+          $distro = "Ubuntu"
+          if ($online -match '(?im)^\s*Ubuntu-26\.04\s') { $distro = "Ubuntu-26.04" }
+          $listed = & wsl.exe --list --quiet 2>&1
+          $before = (($listed | ForEach-Object { "$_" }) -join "`n") -replace "`0", ""
+          if ($before -notmatch "(?im)^\s*$([regex]::Escape($distro))\s*$") {
+            $null = Invoke-WslChecked @("--install", "--distribution", $distro, "--no-launch", "--web-download")
+          }
+          $kernel = Invoke-WslChecked @("--distribution", $distro, "--user", "root", "--exec", "uname", "-r")
+          if ($kernel -notmatch '(?i)microsoft.*wsl2|wsl2.*microsoft') { throw "WSL2 not confirmed" }
+          $os = Invoke-WslChecked @("--distribution", $distro, "--user", "root", "--exec", "cat", "/etc/os-release")
+          if ($os -notmatch '(?m)^VERSION_ID="?26\.04"?\s*$') { throw "Ubuntu 26.04 is required; no automatic distro upgrade" }
+          "XB10_DISTRO=$distro" >> $env:GITHUB_ENV
+      - name: Resolve the same entry imports inside WSL2
+        shell: pwsh
+        run: |
+          $repo = (& wsl.exe --distribution $env:XB10_DISTRO --user root --exec wslpath -a "$env:GITHUB_WORKSPACE").Trim()
+          if ($LASTEXITCODE -ne 0 -or -not $repo.StartsWith("/mnt/")) { throw "Cannot locate workspace" }
+          $script = @'
+          set -euo pipefail
+          repo="$1"
+          export XCODEBRIDGE_REQUIRE_WSL2=1 XCODEBRIDGE_INSTALL_ONLY=1
+          bash "$repo/scripts/xb10_nightly_probe.sh" "$repo" "$repo/xb10-results"
+          apt-get install -y clang lld xvfb xauth fonts-dejavu-core
+          useradd --create-home --user-group --shell /bin/bash xb16ci
+          home=/home/xb16ci
+          mkdir -p "$home/scripts" "$home/tests/xb11/cross" "$home/tests/xb10"
+          cp "$repo/scripts/xb16_runtime_symbols.py" "$home/scripts/"
+          cp "$repo/tests/xb11/cross/objc.h" "$home/tests/xb11/cross/"
+          cp "$repo/tests/xb10/"*.tbd "$home/tests/xb10/"
+          cp "$repo/xcode-metadata/comparison.json" "$home/"
+          chown -R xb16ci:xb16ci "$home"
+          rc=0
+          runuser -u xb16ci -- env HOME="$home" XAUTHLOCALHOSTNAME="$(hostname)" xvfb-run -a -s '-screen 0 1024x768x24 -nolisten tcp' python3 "$home/scripts/xb16_runtime_symbols.py" "$home/comparison.json" --output "$home/runtime-symbols.json" || rc=$?
+          runuser -u xb16ci -- env HOME="$home" timeout 20 /opt/darling/bin/darling shutdown || true
+          if test -f "$home/runtime-symbols.json"; then cp "$home/runtime-symbols.json" "$repo/xb10-results/runtime-symbols.json"; fi
+          exit "$rc"
+          '@
+          $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($script -replace "`r`n", "`n")))
+          $quoted = $repo.Replace("'", "'\''")
+          & wsl.exe --distribution $env:XB10_DISTRO --user root --exec bash -lc "echo '$encoded' | base64 -d | bash -s -- '$quoted'"
+          if ($LASTEXITCODE -ne 0) { throw "WSL2 runtime probe failed ($LASTEXITCODE)" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb16-wsl2-runtime-symbols
+          path: xb10-results/
+          if-no-files-found: warn
+          retention-days: 7
