@@ -365,3 +365,7 @@ Run 52679901631 successfully produced the editor chained-symbol report with one 
 ### XB16-3 nonempty chained import gate
 
 The build now links a separate static-only editor fixture with LLD -fixup_chains. It requires _xb16_insertion to resolve against the explicit XB16Kit provider and to report dependency_image_not_supplied when that provider is omitted. The normal guest editor is unchanged. This checks missing-provider diagnostics, not a missing export in a present library. The report is xb16-chained-validation.json; linker support and parser results are pending CI.
+
+### XB16-4 GUI compatibility entry
+
+Run 52682373674 confirmed four chained imports and resolved _xb16_insertion with its provider, while omitting the provider produced dependency_image_not_supplied. XB16-3 diagnostic baseline is verified; actual Xcode inputs and legacy binding coverage remain open. XB16-4 starts with a QuartzCore CALayer probe that creates parent and child layers, verifies superlayer identity, round-trips opacity and removes the child. It is an independent runtime observation, not a pixel-rendering or WSLg test. CI pending. XB17 remains the final stage.
