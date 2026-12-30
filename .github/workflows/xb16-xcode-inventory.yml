@@ -23,10 +23,15 @@ jobs:
           export DEVELOPER_DIR="$(python3 scripts/xb16_select_xcode.py)"
           xcodebuild -version
           python3 scripts/xb16_xcode_inventory.py xcode-inventory.json
+          bundle="$(dirname "$(dirname "$DEVELOPER_DIR")")"
+          du -sk "$bundle" | tee xcode-size.txt
+          df -Pk "$bundle" | tee -a xcode-size.txt
       - uses: actions/upload-artifact@v4
         with:
           name: xb16-xcode-metadata
-          path: xcode-inventory.json
+          path: |
+            xcode-inventory.json
+            xcode-size.txt
           if-no-files-found: error
           retention-days: 7
   compare:
@@ -121,6 +126,12 @@ jobs:
           $os = Invoke-WslChecked @("--distribution", $distro, "--user", "root", "--exec", "cat", "/etc/os-release")
           if ($os -notmatch '(?m)^VERSION_ID="?26\.04"?\s*$') { throw "Ubuntu 26.04 is required; no automatic distro upgrade" }
           "XB10_DISTRO=$distro" >> $env:GITHUB_ENV
+      - name: Measure Windows and WSL2 storage
+        shell: pwsh
+        run: |
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name,Used,Free | Out-String | Tee-Object -FilePath xb10-results/windows-storage.txt
+          & wsl.exe --distribution $env:XB10_DISTRO --user root --exec df -Pk / /home /mnt/c | Tee-Object -FilePath xb10-results/wsl-storage.txt
+          if ($LASTEXITCODE -ne 0) { throw "WSL storage measurement failed" }
       - name: Resolve the same entry imports inside WSL2
         shell: pwsh
         run: |
@@ -132,6 +143,7 @@ jobs:
           export XCODEBRIDGE_REQUIRE_WSL2=1 XCODEBRIDGE_INSTALL_ONLY=1
           sed 's/\r$//' "$repo/scripts/xb10_nightly_probe.sh" | bash -s -- "$repo" "$repo/xb10-results"
           apt-get install -y clang lld xvfb xauth fonts-dejavu-core
+          df -Pk / /home /mnt/c | tee "$repo/xb10-results/wsl-storage-after-darling.txt"
           useradd --create-home --user-group --shell /bin/bash xb16ci
           home=/home/xb16ci
           mkdir -p "$home/scripts" "$home/tests/xb11/cross" "$home/tests/xb10"

@@ -154,3 +154,7 @@ After downloading through the official Apple page, run locally in WSL2:
     PYTHONPATH=src python3 -m xcodebridge.xcode_setup --archive ~/Downloads/Xcode_26.6_Universal.xip --sha256 3f7e2985a080d6166f178034a76a7e7a24e5e64a31f36772f9a3f55e27c94591 --version 26.6 --execute --output build/xb17/setup.json
 
 Adjust the archive path to its actual location. The same digest can be supplied with --download-url for a working official HTTPS URL. The account download endpoint could not be accessed by the research tool; anonymous download and actual archive digest, extraction and execution remain unverified. No authentication bypass or credentials collection. XB17-3 Python and LLVM CI passed; inventory and Darling CI were still running when checked.
+
+## Actions-only feasibility gate
+
+XB16 inventory now records installed Xcode allocated size (du -sk) and source filesystem free space; the Windows job records host drive capacity and WSL filesystem capacity before and after Darling installation. These are measurements, not a transfer test. WSL virtual disk free space does not guarantee physical Windows storage. No Xcode binaries are uploaded by this change. Actual transfer and launch remain unverified.
