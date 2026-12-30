@@ -1,0 +1,50 @@
+"""Collect metadata only from the runner's selected Xcode installation."""
+import json
+import plistlib
+from pathlib import Path
+import subprocess
+import sys
+
+
+def command(*args):
+    return subprocess.check_output(args, text=True, timeout=60).strip()
+
+
+def main():
+    developer = Path(command("xcode-select", "-p")).resolve()
+    bundle = developer.parent.parent
+    with (bundle / "Contents/Info.plist").open("rb") as stream:
+        info = plistlib.load(stream)
+    entry = bundle / "Contents/MacOS" / info["CFBundleExecutable"]
+    if not entry.is_file():
+        raise ValueError("selected Xcode executable missing")
+    targets = [entry]
+    for directory in ("Frameworks", "SharedFrameworks", "PrivateFrameworks"):
+        root = bundle / "Contents" / directory
+        for framework in sorted(root.glob("*.framework")):
+            binary = framework / framework.stem
+            if binary.is_file() and binary.resolve().is_relative_to(bundle):
+                targets.append(binary)
+    images = []
+    errors = []
+    for binary in targets:
+        relative = str(binary.relative_to(bundle))
+        try:
+            images.append({"path": relative,
+                           "architectures": command("lipo", "-archs", str(binary)),
+                           "dependencies": command("otool", "-L", str(binary)).splitlines()[1:]})
+        except (subprocess.SubprocessError, OSError) as error:
+            errors.append({"path": relative, "error": str(error)})
+    report = {"xcode_version": command("xcodebuild", "-version"),
+              "bundle_identifier": info.get("CFBundleIdentifier"),
+              "entry": str(entry.relative_to(bundle)), "images": images,
+              "errors": errors, "runtime_verified": False,
+              "coverage": "main executable and top-level bundled frameworks"}
+    Path(sys.argv[1]).write_text(json.dumps(report, indent=2) + "\n")
+    print("Xcode inventory:", report["xcode_version"], "images:", len(images), "errors:", len(errors))
+    if not images or images[0]["path"] != report["entry"]:
+        raise SystemExit("main executable inspection failed")
+
+
+if __name__ == "__main__":
+    main()
