@@ -345,3 +345,7 @@ Run `PYTHONPATH=src python -m xcodebridge.launch_inventory <explicit Mach-O file
 ### XB16-3 real fixture integration
 
 Run 52677027211 passed the existing AppKit, XB15, XB16, live and XPC gates on both hosts; the guest compiler gate remained failed. The new launch inventory unit tests passed in 52677027315. The editor packaging step now also analyzes the actual generated executable and XB16Kit dylib, requires the explicit framework match and no parse errors, and writes xb16-launch-inventory.json. This is a project-owned fixture, not Xcode. CI validation of this new integration is pending.
+
+### XB16-3 chained symbol diagnostics
+
+Run 52678288314 confirmed the actual editor launch inventory: one explicit framework match, two libSystem system dependency edges, no parse errors. Python, LLVM and Windows API workflows passed; only the independent guest compiler gate failed in the Darling workflow. The launch inventory CLI now accepts --chained-symbols to report chained import metadata per architecture slice using explicit providers and the existing resolver. Duplicate provider install names are excluded and reported. This does not cover legacy bind streams or prove runtime symbol availability; zero imports is not a readiness result. New option validation is pending CI and dedicated fixture coverage.
