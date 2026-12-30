@@ -361,3 +361,7 @@ XB17 is the final numbered development stage, as explicitly directed by the proj
 ### XB16-3 diagnostic reporting validation
 
 Run 52679901631 successfully produced the editor chained-symbol report with one slice and zero chained imports. Linux and WSL2 runtime jobs and all feature gates except guest compiler passed. A dedicated unit test now verifies that a mocked missing-symbol resolver result survives report aggregation. This is reporting coverage, not a real nonempty chained-import binary test. CI pending.
+
+### XB16-3 nonempty chained import gate
+
+The build now links a separate static-only editor fixture with LLD -fixup_chains. It requires _xb16_insertion to resolve against the explicit XB16Kit provider and to report dependency_image_not_supplied when that provider is omitted. The normal guest editor is unchanged. This checks missing-provider diagnostics, not a missing export in a present library. The report is xb16-chained-validation.json; linker support and parser results are pending CI.
