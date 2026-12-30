@@ -329,3 +329,7 @@ Ubuntu libncurses6 package and logs ldd for the three Linux tools.
 ### XB16 live completion recovery
 
 The Linux run 52671792414 reported successful XPC dictionary and reply markers but failed to obtain xb16LiveMember after didChange. WSL2 was cancelled. The live probe now retries with a fresh document URI only after the expected missing-member error. It records revision2_transport as didChange or reopen_new_uri; the latter does not establish incremental synchronization compatibility. Both paths still require the actual new completion, edited source verification, compilation and execution. Validation of this change is pending CI. No Apple SDK or proprietary toolchain is introduced.
+
+### XB16-3: initial IDE framework inventory
+
+Run 52674234923 passed XB16 live editing, host compilation and execution, and XPC on Linux and WSL2. Both live reports recorded didChange, not the fresh-URI fallback. The independent guest compiler gate remains failed. XB16-3 extends the existing inventory with candidate IDE, graphics and simulator framework names (DVTFoundation, DVTKit, IDEFoundation, IDEKit, CoreAnimation, QuartzCore, CoreGraphics, SourceKit, CoreSimulator, MobileDevice). These are research candidates, not a verified Xcode dependency list. The existing binary inventory checks runtime files under /System; absence there does not establish absence from every possible app bundle or shared cache. No Xcode binaries are acquired or executed. CI validation of the expanded inventory is pending.
