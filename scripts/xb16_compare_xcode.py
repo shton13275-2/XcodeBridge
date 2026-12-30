@@ -5,6 +5,7 @@ import posixpath
 import json
 from pathlib import Path
 import re
+import sys
 
 
 STRONG = {"LC_LOAD_DYLIB", "LC_REEXPORT_DYLIB", "LC_LOAD_UPWARD_DYLIB"}
@@ -55,6 +56,81 @@ def trace_entry(inventory, rows):
     return {"visited": sorted(visited), "missing_chains": missing, "unresolved": unresolved}
 
 
+def provider_aliases(path):
+    name = posixpath.basename(path)
+    aliases = {name}
+    if name.endswith(".dylib"):
+        stem = name[:-6]
+        aliases.add(stem)
+        # nm can print libSystem rather than libSystem.B.dylib.
+        aliases.add(stem.split(".")[0])
+    return aliases
+
+
+def inspect_provider(path):
+    # Reuse the project's metadata-only parser; never dlopen the provider.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+    try:
+        from xcodebridge.macho import parse_file
+        parsed = parse_file(path)
+    finally:
+        sys.path.pop(0)
+    candidates = [s.image for s in parsed.slices if s.image.cpu_type == 0x01000007]
+    if len(candidates) != 1 or candidates[0].file_type_name != "MH_DYLIB":
+        raise ValueError("no unique x86_64 dylib slice")
+    image = candidates[0]
+    exports, reexports = set(), set()
+    for command in image.commands:
+        records = [*command.details.get("exports", []),
+                   *command.details.get("streams", {}).get("export", {}).get("symbols", [])]
+        for record in records:
+            (reexports if record.get("reexport") else exports).add(record["name"])
+    defined = {s.name for s in image.symbols
+               if s.symbol_type & 0xe0 == 0 and s.symbol_type & 0x11 == 1
+               and s.symbol_type & 0x0e in (0x02, 0x0e)}
+    return exports, reexports, defined
+
+
+def compare_entry_symbols(inventory, rows, root, inspect=inspect_provider):
+    source = inventory.get("entry_imports", {"status": "not_collected"})
+    entry_rows = [row for row in rows.values() if row["entry_load_kinds"]]
+    findings, cache = [], {}
+    for item in source.get("imports", []):
+        matches = [row for row in entry_rows
+                   if item["provider"] in provider_aliases(row["dependency"])]
+        result = dict(item)
+        if len(matches) != 1:
+            result["status"] = "provider_unmapped" if not matches else "provider_ambiguous"
+        else:
+            row = matches[0]
+            dependency = row["dependency"]
+            result["dependency"] = dependency
+            if row["status"] != "runtime_file_present":
+                result["status"] = "provider_unverified"
+            else:
+                if dependency not in cache:
+                    try:
+                        cache[dependency] = inspect(root / dependency.lstrip("/"))
+                    except (OSError, ValueError, RuntimeError) as error:
+                        cache[dependency] = str(error)
+                data = cache[dependency]
+                if isinstance(data, str):
+                    result.update(status="provider_inspection_failed", error=data)
+                else:
+                    exports, reexports, defined = data
+                    symbol = item["symbol"]
+                    result["status"] = ("direct_export_observed" if symbol in exports else
+                                        "reexport_observed" if symbol in reexports else
+                                        "external_definition_observed" if symbol in defined else
+                                        "not_observed_in_provider")
+        findings.append(result)
+    counts = dict(Counter(row["status"] for row in findings))
+    print("Entry symbol evidence:", source["status"], counts,
+          "unparsed:", source.get("unparsed_lines"))
+    return {"source_status": source["status"], "unparsed_lines": source.get("unparsed_lines"),
+            "counts": counts, "findings": findings, "runtime_verified": False}
+
+
 def compare(inventory, root):
     root = Path(root).resolve(strict=True)
     rows = {}
@@ -103,7 +179,7 @@ def compare(inventory, root):
     print("Strong entry trace: images", len(trace["visited"]), "unresolved", len(trace["unresolved"]))
     for chain in trace["missing_chains"].values():
         print("Missing runtime path:", " -> ".join(chain))
-    return {"entry_trace": trace, "xcode_version": inventory["xcode_version"], "runtime_verified": False,
+    return {"entry_symbols": compare_entry_symbols(inventory, rows, root), "entry_trace": trace, "xcode_version": inventory["xcode_version"], "runtime_verified": False,
             "counts": dict(Counter(row["status"] for row in ordered)),
             "dependencies": ordered, "source_errors": inventory.get("errors", [])}
 
@@ -121,3 +197,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
