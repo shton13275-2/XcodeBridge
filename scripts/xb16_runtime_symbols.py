@@ -3,6 +3,8 @@ import argparse
 from collections import Counter, defaultdict
 import json
 from pathlib import Path
+import plistlib
+import shutil
 import shlex
 import subprocess
 import tempfile
@@ -99,6 +101,29 @@ def build(root):
     return binary
 
 
+def bundle_launch(binary, parent):
+    """Run our SDK-free probe using the same bundle launch API as XB17."""
+    from xcodebridge.app_launch import launch
+    app = parent / "XB17 Launch Probe.app"
+    entry = app / "Contents/MacOS/Probe"
+    entry.parent.mkdir(parents=True)
+    shutil.copy2(binary, entry)
+    (app / "Contents/Info.plist").write_bytes(plistlib.dumps({
+        "CFBundleIdentifier": "org.xcodebridge.launch-probe",
+        "CFBundleExecutable": "Probe", "CFBundleShortVersionString": "1.0"}))
+    result = launch(app, DARLING, 120, entry_only=True)
+    passed = (result["status"] == "exited" and result.get("exit_code") == 0
+              and init_markers(result.get("stdout", "")))
+    return {"status": "passed" if passed else "failed",
+            "fixture": "sdk_free_project_bundle", "launch": result,
+            "xcode_executed": False}
+
+
+def init_markers(stdout):
+    expected = ["OBJC_OK", "FOUNDATION_OK", "APPKIT_OK"]
+    return [x for x in stdout.splitlines() if x in expected] == expected
+
+
 def probe(comparison):
     providers, observations = groups(comparison)
     runs = {}
@@ -109,17 +134,17 @@ def probe(comparison):
             runs[dependency] = run
             observations.extend(classify(rows, run))
         init = execute(binary, [])
+        bundle = bundle_launch(binary, Path(temp))
     init_ok = (init["exit_code"] == 0 and not init["timed_out"]
-               and [x for x in init["stdout"].splitlines() if x in
-                    ("OBJC_OK", "FOUNDATION_OK", "APPKIT_OK")] ==
-               ["OBJC_OK", "FOUNDATION_OK", "APPKIT_OK"])
+               and init_markers(init["stdout"]))
     all_resolved = all(r["runtime_status"] == "resolved" for r in observations)
     strong_resolved = all(r["runtime_status"] == "resolved" for r in observations if not r["weak"])
-    return {"status": "passed" if all_resolved and init_ok else "failed",
+    return {"status": "passed" if all_resolved and init_ok and bundle["status"] == "passed" else "failed",
             "xcode_version": comparison["xcode_version"], "counts": dict(Counter(
                 r["runtime_status"] for r in observations)),
             "strong_resolved": strong_resolved, "all_resolved": all_resolved,
             "initialization_passed": init_ok, "initialization": init,
+            "bundle_launch_probe": bundle,
             "findings": observations, "provider_runs": runs, "xcode_executed": False}
 
 
@@ -132,6 +157,24 @@ class Tests(unittest.TestCase):
                             for r in classify(rows, dict(run, timed_out=True))))
         self.assertTrue(all(r["runtime_status"] == "provider_open_failed" for r in classify(
             rows, dict(run, exit_code=20, stdout="PROVIDER_OPEN_FAILED\n"))))
+
+    def test_bundle_launch_requires_markers(self):
+        from unittest.mock import patch
+        for stdout, expected in (("OBJC_OK\nFOUNDATION_OK\nAPPKIT_OK\n", "passed"),
+                                 ("OBJC_OK\n", "failed")):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                binary = root / "probe"
+                binary.write_bytes(b"synthetic")
+                binary.chmod(0o700)
+                with patch("xcodebridge.app_launch.launch", return_value={
+                        "status": "exited", "exit_code": 0, "stdout": stdout}) as launch:
+                    result = bundle_launch(binary, root)
+                    app = root / "XB17 Launch Probe.app"
+                    launch.assert_called_once_with(app, DARLING, 120, entry_only=True)
+                    self.assertEqual((app / "Contents/MacOS/Probe").read_bytes(), b"synthetic")
+                    self.assertEqual(result["status"], expected)
+                    self.assertFalse(result["xcode_executed"])
 
     def test_groups(self):
         row = {"symbol": "_foo", "dependency": "/usr/lib/libSystem.B.dylib", "weak": False}

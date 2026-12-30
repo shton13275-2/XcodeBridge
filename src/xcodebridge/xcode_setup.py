@@ -254,7 +254,8 @@ def prepare(args):
             if not args.darling.is_file() or not os.access(args.darling, os.X_OK):
                 raise ValueError("Darling executable not found; set --darling")
             from xcodebridge.app_launch import launch
-            result = launch(info["bundle"], args.darling, args.timeout)
+            result = launch(info["bundle"], args.darling, args.timeout,
+                            entry_only=not args.full_preflight)
             # The existing launch API does not prove any app window or runtime success.
             report.update(status="launch_diagnostic", launch=result,
                           launch_attempted=result.get("status") in {"exited", "timeout", "launcher_error"})
@@ -277,6 +278,8 @@ def main(argv=None):
     parser.add_argument("--darling", type=Path, default=Path("/opt/darling/bin/darling"))
     parser.add_argument("--timeout", type=int, default=30, choices=range(1, 301), metavar="SECONDS")
     parser.add_argument("--execute", action="store_true")
+    parser.add_argument("--full-preflight", action="store_true",
+                        help="scan all bundle Mach-O files before attempting launch")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     report = prepare(args)

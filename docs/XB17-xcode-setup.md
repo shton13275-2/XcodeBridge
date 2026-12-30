@@ -84,9 +84,10 @@ the XB16 CI harness). Neither WSLg nor actual Xcode windows are validated.
 
 A timeout or exit records a launcher outcome, not confirmed Xcode execution.
 The report deliberately keeps xcode_executed/runtime_verified false pending
-independent evidence. The earlier app_launch preflight can also block the
-attempt if any scanned Mach-O image fails parsing. Inspect the local JSON
-for the first blocker. Do not upload private bundle contents or arbitrary
+independent evidence. The default setup launch now uses entry-only preflight. Add --full-preflight
+to scan every bundle Mach-O file before launch. The entry must still parse
+and include an x86_64 MH_EXECUTE slice; a blocked scan is not a runtime result.
+Inspect the local JSON for the first blocker. Do not upload private bundle contents or arbitrary
 local launch logs; manually review any diagnostics before sharing.
 
 ## Validation
@@ -158,3 +159,37 @@ Adjust the archive path to its actual location. The same digest can be supplied 
 ## Actions-only feasibility gate
 
 XB16 inventory now records installed Xcode allocated size (du -sk) and source filesystem free space; the Windows job records host drive capacity and WSL filesystem capacity before and after Darling installation. These are measurements, not a transfer test. WSL virtual disk free space does not guarantee physical Windows storage. No Xcode binaries are uploaded by this change. Actual transfer and launch remain unverified.
+
+## XB17-5: launch-path smoke and first runtime diagnostics
+
+Baseline: inventory manual #46 (52779149889) passed all three jobs on
+1e0a5d6; both runtime probes resolved 32/32 entry imports. Python #633
+and Windows API #539 passed. Darling #98 failed separately and LLVM #451
+did not pass. No Xcode process was run.
+
+- The opt-in setup launcher now scans the entry image only by default;
+  full-bundle dependency inspection is available with --full-preflight.
+  Both modes reject invalid entry paths, parser errors within the selected
+  scope and missing x86_64 executable slices. Entry-only mode deliberately
+  does not claim that any other bundled image is compatible.
+- The launch report identifies explicit missing-library and missing-symbol
+  messages when present, timeout, process-launch error or unclassified
+  exit. A zero exit is not proof of an actual Xcode window.
+- The existing XB16 Linux and WSL2 comparison workflow additionally
+  builds an XcodeBridge-owned SDK-free Mach-O probe and puts it into a
+  temporary .app with a space in its path. It invokes the same entry-only
+  launch API as XB17 and requires exit zero and the ordered
+  OBJC_OK / FOUNDATION_OK / APPKIT_OK markers. The fixture is not Xcode.
+- Both hosts must pass this additional gate. The existing entry-import
+  and AppKit initialization gates are retained; report field
+  bundle_launch_probe records fixture evidence. No proprietary bundle,
+  Apple SDK or actual Xcode process is added to hosted CI.
+
+WSL2 now also installs libarchive-tools and runs the seven synthetic XIP
+tests as the ordinary guest test user, including real extraction and
+parent-path traversal rejection. A test failure fails the WSL2 job;
+wsl-xip-tests.log retains the outcome. The Ubuntu setup step has its own
+eight-minute timeout (manual #46 completed setup in under a minute).
+
+Actual Xcode invocation still requires an authorized local Xcode bundle.
+The new CI gate validates launch plumbing, not Xcode startup or WSLg.

@@ -130,7 +130,7 @@ class XcodeSetupTests(unittest.TestCase):
             self.assertTrue(report["launch_attempted"])
             self.assertFalse(report["xcode_executed"])
             self.assertFalse(report["runtime_verified"])
-            mock_launch.assert_called_once()
+            mock_launch.assert_called_once_with(str(app), darling, 30, entry_only=True)
 
     def test_ci_disallows_archive_preparation_and_execution(self):
         with tempfile.TemporaryDirectory() as d, patch.dict("os.environ", {"GITHUB_ACTIONS": "true"}):
