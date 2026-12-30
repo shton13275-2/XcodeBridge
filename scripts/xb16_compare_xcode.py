@@ -107,6 +107,36 @@ def inspect_provider(path):
                               if line.strip() and not line.endswith(":")}
 
 
+def reexport_evidence(root, dependency, symbol, inspect, cache):
+    pending, visited = [dependency], set()
+    while pending and len(visited) < 128:
+        name = pending.pop(0)
+        if name in visited or not name.startswith(("/usr/lib/", "/System/Library/")):
+            continue
+        visited.add(name)
+        try:
+            path = (root / name.lstrip("/")).resolve(strict=True)
+            if not path.is_relative_to(root) or not path.is_file():
+                continue
+            if name != dependency:
+                if name not in cache:
+                    cache[name] = inspect(path)
+                data = cache[name]
+                if not isinstance(data, str) and any(symbol in group for group in data):
+                    return name
+            key = ("reexports", name)
+            if key not in cache:
+                output = subprocess.check_output(
+                    ["llvm-objdump", "--macho", "--arch=x86_64", "--private-headers", str(path)],
+                    text=True, timeout=60)
+                cache[key] = re.findall(
+                    r"(?m)^\\s*cmd LC_REEXPORT_DYLIB\\s*\\n\\s*cmdsize \\d+\\s*\\n\\s*name (.+?) \\(offset \\d+\\)", output)
+            pending.extend(cache[key])
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+            continue
+    return None
+
+
 def compare_entry_symbols(inventory, rows, root, inspect=inspect_provider):
     source = inventory.get("entry_imports", {"status": "not_collected"})
     entry_rows = [row for row in rows.values() if row["entry_load_kinds"]]
@@ -139,6 +169,10 @@ def compare_entry_symbols(inventory, rows, root, inspect=inspect_provider):
                                         "reexport_observed" if symbol in reexports else
                                         "external_definition_observed" if symbol in defined else
                                         "not_observed_in_provider")
+        if result["status"] == "not_observed_in_provider" and result.get("dependency") == "/usr/lib/libSystem.B.dylib":
+            provider = reexport_evidence(root, result["dependency"], item["symbol"], inspect, cache)
+            if provider:
+                result.update(status="reexport_chain_definition_observed", reexport_provider=provider)
         findings.append(result)
     for row in findings:
         print("Entry symbol:", row["symbol"], row.get("dependency", row.get("provider")), row["status"], row.get("error", ""))
