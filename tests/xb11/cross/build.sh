@@ -155,6 +155,28 @@ int main(void) {
 EOF
 "$bin/clang" "${cflags[@]}" -I"$here" -c "$tmp/metal-buffer.c" -o "$tmp/metal-buffer.o"
 "${ld64[@]}" "${ldflags[@]}" "$tmp/metal-buffer.o" -o "$out/metal-buffer"
+# XB16-4: test actual CALayer state and hierarchy, not just dlopen.
+cat > "$tmp/quartz-layer.c" <<'EOF'
+#include "objc.h"
+int main(void) {
+    if (!load_runtime("/System/Library/Frameworks/QuartzCore.framework/QuartzCore")) return 1;
+    Object pool = get(cls("NSAutoreleasePool"), "new");
+    if (!pool || !cls("CALayer")) return 2;
+    Object parent = get(cls("CALayer"), "layer");
+    Object child = get(cls("CALayer"), "layer");
+    if (!parent || !child) return 3;
+    ((void (*)(Object, Object, Object))send)(parent, sel("addSublayer:"), child);
+    if (get(child, "superlayer") != parent) return 4;
+    ((void (*)(Object, Object, float))send)(child, sel("setOpacity:"), 0.5f);
+    if (((float (*)(Object, Object))send)(child, sel("opacity")) != 0.5f) return 5;
+    get(child, "removeFromSuperlayer");
+    if (get(child, "superlayer")) return 6;
+    puts("XB16_QUARTZ_LAYER_OK");
+    return 0;
+}
+EOF
+"$bin/clang" "${cflags[@]}" -I"$here" -c "$tmp/quartz-layer.c" -o "$tmp/quartz-layer.o"
+"${ld64[@]}" "${ldflags[@]}" "$tmp/quartz-layer.o" -o "$out/quartz-layer"
 # Build a relocatable app with its own framework and the captured Swift edit.
 editor="$here/../../xb16"
 app="$out/XB16Editor.app/Contents"
@@ -193,6 +215,6 @@ report = {"with_provider": with_provider, "without_provider": without_provider}
 output.write_text(json.dumps(report, indent=2) + "\n")
 print("XB16 chained validation", json.dumps(report), flush=True)
 PY
-(cd "$out" && sha256sum swift-* window load-* metal-device webkit-config metal-buffer xb16-live xb16-xpc \
+(cd "$out" && sha256sum swift-* window load-* metal-device webkit-config metal-buffer quartz-layer xb16-live xb16-xpc \
   XB16Editor.app/Contents/{MacOS/XB16Editor,Frameworks/XB16Kit.framework/XB16Kit,Info.plist,Resources/*} \
   > xb11.sha256)
