@@ -369,7 +369,7 @@ void xb16_text_stage(int number) {
 }
 EOF
 "$bin/clang" "${cflags[@]}" -c "$tmp/text-stage.c" -o "$tmp/text-stage.o"
-"${ld64[@]}" "${ldflags[@]}" "$tmp/text-run.o" "$tmp/text-stage.o" "$tmp/SwiftUI.tbd" "$tmp/swiftCore.tbd" -o "$out/swift-text"
+"${ld64[@]}" "${ldflags[@]}" "$tmp/text-run.o" "$tmp/text-stage.o" "$tmp/SwiftUI.tbd" "$tmp/swiftCore.tbd" "$here/../../xb10/libSystem.tbd" -o "$out/swift-text"
 # Build a relocatable app with its own framework and the captured Swift edit.
 editor="$here/../../xb16"
 app="$out/XB16Editor.app/Contents"
