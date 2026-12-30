@@ -1,5 +1,6 @@
 """Independent reports for the guest compiler, host-built Swift and AppKit."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -164,6 +165,10 @@ def main():
         for name, marker in SWIFT.items():
             probes[name] = run_fixture(args.fixtures / name, marker)
             write_report(args.results, name + ".json", probes[name])
+        target = args.fixtures / "swift-xb15"
+        runtime = run_fixture(target, "XB15_SWIFT_OK")
+        runtime["macho_sha256"] = hashlib.sha256(target.read_bytes()).hexdigest()
+        write_report(args.results, "xb15-runtime.json", runtime)
         appkit = run_fixture(args.fixtures / "window", "XB12_APPKIT_OK", args.results / "appkit-window.png")
         write_report(args.results, "appkit.json", appkit)
         loads = {}
@@ -176,7 +181,7 @@ def main():
                      run_fixture(args.fixtures / "webkit-config", "XB14_WEBKIT_CONFIG_OK"))
         write_report(args.results, "xb14-metal-buffer.json",
                      run_fixture(args.fixtures / "metal-buffer", "XB14_METAL_BUFFER_OK"))
-        # The other two required checks consume their own reports in separate jobs.
+        # The other required checks consume their own reports in separate jobs.
         return 0 if all(p["status"] == "passed" for p in probes.values()) else 1
     finally:
         subprocess.run(["timeout", "20", DARLING, "shutdown"], check=False)

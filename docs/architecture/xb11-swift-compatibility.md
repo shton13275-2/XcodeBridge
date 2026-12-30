@@ -140,3 +140,39 @@ Run 52541962846: WSL2 Metal buffer passed with Vulkan driver diagnostic; Linux r
 ### XB15 protocol and debugger smoke tests
 
 Run 52661127389 confirmed host swiftc, swift-frontend and lldb version commands. SourceKit-LSP rejected --version; use --help instead. Both guests resolved /usr/bin/lldb but not sourcekit-lsp or swift-frontend via which. New probes test guest LLDB --version with default and DarlingCLT developer directories, and host SourceKit-LSP framed JSON-RPC initialize/initialized/shutdown/exit with bounded waits and cleanup. Completion capability advertisement is recorded, not actual completion results. These remain observational, with existing gates unchanged. No proprietary SDK or new dependency. CI pending.
+
+### XB15-4 and XB15-5 — Swift completion, debugging and runtime verification
+
+[Run 52662796643](https://github.com/shton13275-2/XcodeBridge/actions/runs/52662796643)
+confirmed host LSP initialization and completion advertisement. On Linux and WSL2,
+DarlingCLT xcrun could locate neither swiftc nor lldb. Both hosts passed the
+existing AppKit check. The original guest compiler check remains independent.
+
+The new XB15 check uses one project-owned source, `tests/xb11/xb15.swift`.
+The pinned Swift 6.3.3 Linux build produces the following evidence.
+
+- `xb15-lsp.json` records a standalone Swift document with a member removed
+  after `sample.`. A completion request must return an item that inserts
+  exactly `xb15Member` at that position. The client allows three attempts
+  for empty or unrelated results, closes the document and requires a clean
+  shutdown. Advertising a capability alone is insufficient.
+- `xb15-lldb.json` records two separate LLDB sessions. For the Linux ELF
+  built with `-g -Onone`, LLDB must stop at a source breakpoint, read
+  `observed` as 42 and continue to the program marker and exit 0. The ELF
+  stays in the temporary build directory. For the x86_64 Mach-O, LLDB
+  must locate main and resolve a breakpoint to an address without launching
+  the target. No live Mach-O debugging is exercised.
+- The existing checksum manifest includes `swift-xb15`. The Linux and WSL2
+  Darling jobs each validate its header and record the output, exit code
+  and digest in `xb15-runtime.json`. Both must print `XB15_SWIFT_OK` and exit 0.
+
+The `xb15` report checks the source hashes against the checkout and the three
+Mach-O hashes against the build artifact. Missing or mismatched evidence fails
+this check. To replay, extract `xb11-swift-fixtures` under `reports/host` and
+each `xb11-*-observations` artifact under its own name in `reports/`, then run
+`python3 tests/xb11/verify_results.py xb15 reports`. Offline tests run via
+`python3 -m unittest discover -s tests -p 'test_xb11*.py'`.
+
+This scope covers host development tools and execution of the project fixture.
+It does not establish a working guest toolchain, Xcode startup or SDK support.
+The existing Apple SDK policy and the pinned dependencies are unchanged.

@@ -6,6 +6,7 @@ out=$(mkdir -p "$1" && cd "$1" && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 bin=${XB_SWIFT_BIN:?set XB_SWIFT_BIN to the Swift 6.3.3 Linux usr/bin directory}
+export PATH="$bin:$PATH"
 # Ubuntu 24.04 does not guarantee an unversioned ld64.lld alias.
 ld64=("${XB_LLD:-/usr/bin/lld-18}" -flavor darwin)
 "$bin/swiftc" --version
@@ -48,12 +49,12 @@ done
 cflags=(-target x86_64-apple-macosx13 -ffreestanding -fno-stack-protector -Wall -Wextra -Werror)
 ldflags=(-arch x86_64 -platform_version macos 13.0 13.0 -e _main -L"$here/../../xb10" -lSystem)
 "$bin/clang" "${cflags[@]}" -c "$here/bridge.c" -o "$tmp/bridge-c.o"
-for name in basic characters bridge; do
+for name in basic characters bridge xb15; do
   src="$here/$name.swift"
   swiftflags=()
   link=("$here/libswiftCore.tbd")
   case "$name" in
-    basic) src="$here/../basic.swift" ;;
+    basic|xb15) src="$here/../$name.swift" ;;
     characters) link+=("$here/libswiftFoundation.tbd") ;;
     bridge) swiftflags=(-import-objc-header "$here/bridge.h"); link+=("$tmp/bridge-c.o") ;;
   esac
@@ -72,6 +73,9 @@ for name in basic characters bridge; do
     grep -Fq '_$s10Foundation12CharacterSetV8containsySbs7UnicodeO6ScalarVF' "$tmp/$name.imports"
   fi
 done
+# Only the Darwin executable leaves the build machine. Keep the ELF and DWARF local.
+"$bin/swiftc" -g -Onone "$here/../xb15.swift" -o "$tmp/xb15.elf"
+python3 "$here/xb15_lldb.py" "$bin/lldb" "$tmp/xb15.elf" "$out/swift-xb15" "$out/xb15-lldb.json"
 bash "$here/compile-basic.sh" "$here/../basic.swift" "$tmp/adapter-basic"
 # Execute the adapter-produced binary in the existing guest fixture gate.
 cp "$tmp/adapter-basic" "$out/swift-basic"

@@ -1,7 +1,50 @@
 """Keep a strict guest-compiler verdict separate from host-produced Mach-O runs."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
+
+
+def xb15_checks(source_sha, macho_sha, lsp, lldb, linux, wsl2):
+    def debug_ok(result, required):
+        return (result["status"] == "passed" and result["exit_code"] == 0
+                and all(result["checks"][key] is True for key in required))
+
+    def runtime_ok(result):
+        return (result["status"] == "passed" and result["macho_sha256"] == macho_sha
+                and result["marker_and_exit_passed"] is True and result["exit_code"] == 0
+                and result["timed_out"] is False and "XB15_SWIFT_OK" in result["stdout"].splitlines())
+
+    return {
+        "same_source": lsp["source_sha256"] == source_sha == lldb["source_sha256"],
+        "completion": (lsp["status"] == "passed" and lsp["completion_advertised"] is True
+                       and lsp["completed_member"] == "xb15Member" and lsp["shutdown"] is True
+                       and lsp["exit_code"] == 0 and any(n > 0 for n in lsp["item_counts"])),
+        "native_debug": debug_ok(lldb["native_debug"], ("stopped", "variable", "marker", "exited")),
+        "macho_static": (lldb["macho_sha256"] == macho_sha
+                         and debug_ok(lldb["macho_static"], ("main_symbol", "resolved_breakpoint"))),
+        "linux_runtime": runtime_ok(linux),
+        "wsl2_runtime": runtime_ok(wsl2),
+    }
+
+
+def verify_xb15(reports):
+    host = reports / "host"
+    try:
+        checks = xb15_checks(
+            hashlib.sha256(Path(__file__).with_name("xb15.swift").read_bytes()).hexdigest(),
+            hashlib.sha256((host / "swift-xb15").read_bytes()).hexdigest(),
+            json.loads((host / "xb15-lsp.json").read_text()),
+            json.loads((host / "xb15-lldb.json").read_text()),
+            json.loads((reports / "xb11-linux-observations/xb15-runtime.json").read_text()),
+            json.loads((reports / "xb11-wsl2-observations/xb15-runtime.json").read_text()))
+    except (OSError, KeyError, TypeError, ValueError, AttributeError) as exc:
+        print(f"::error::Missing or invalid XB15 evidence: {exc}")
+        return 1
+    for check, ok in checks.items():
+        print(f"XB15 {check} passed" if ok else f"::error::XB15 {check} failed")
+    return 0 if all(checks.values()) else 1
+
 
 def passed(mode, report):
     if mode == "guest":
@@ -15,9 +58,11 @@ def passed(mode, report):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["guest", "appkit"])
+    parser.add_argument("mode", choices=["guest", "appkit", "xb15"])
     parser.add_argument("reports", type=Path)
     args = parser.parse_args()
+    if args.mode == "xb15":
+        return verify_xb15(args.reports)
     name = "swift-observation.json" if args.mode == "guest" else "appkit.json"
     ok = True
     for host in ("linux", "wsl2"):
