@@ -171,6 +171,28 @@ mkdir -p "$app/MacOS" "$app/Frameworks/XB16Kit.framework"
 "${ld64[@]}" "${ldflags[@]}" -rpath @executable_path/../Frameworks \
   "$tmp/editor.o" "$app/Frameworks/$kit" -o "$app/MacOS/XB16Editor"
 PYTHONPATH="$here/../../../src" python3 "$editor/package.py" "$out"
+# Separate static-only fixture: force chained imports without changing the guest editor.
+"${ld64[@]}" "${ldflags[@]}" -fixup_chains -rpath @executable_path/../Frameworks \
+  "$tmp/editor.o" "$app/Frameworks/$kit" -o "$tmp/xb16-chained-editor"
+PYTHONPATH="$here/../../../src" python3 - "$tmp/xb16-chained-editor" "$app/Frameworks/$kit" "$out/xb16-chained-validation.json" <<'PY'
+import json, sys
+from pathlib import Path
+from xcodebridge.launch_inventory import chained_symbol_inventory
+from xcodebridge.macho import parse_file
+exe, kit, output = map(Path, sys.argv[1:])
+name = "@rpath/XB16Kit.framework/XB16Kit"
+with_provider = chained_symbol_inventory(exe, {name: parse_file(kit)})
+without_provider = chained_symbol_inventory(exe, {})
+def records(report):
+    return [i for s in report["slices"] for i in s["imports"]
+            if i.get("symbol_name") == "_xb16_insertion"]
+assert any(i["resolved"] for i in records(with_provider)), with_provider
+assert any(i["status"] == "dependency_image_not_supplied"
+           for i in records(without_provider)), without_provider
+report = {"with_provider": with_provider, "without_provider": without_provider}
+output.write_text(json.dumps(report, indent=2) + "\n")
+print("XB16 chained validation", json.dumps(report), flush=True)
+PY
 (cd "$out" && sha256sum swift-* window load-* metal-device webkit-config metal-buffer xb16-live xb16-xpc \
   XB16Editor.app/Contents/{MacOS/XB16Editor,Frameworks/XB16Kit.framework/XB16Kit,Info.plist,Resources/*} \
   > xb11.sha256)
