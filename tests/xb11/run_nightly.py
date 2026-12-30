@@ -139,6 +139,10 @@ def main():
     args.results.mkdir(parents=True, exist_ok=True)
     try:
         scan = inventory(Path("/opt/darling/libexec/darling"))
+        development = {}
+        for name in ("lldb", "sourcekit-lsp", "swift-frontend"):
+            development[name] = guest.command(DARLING, ["/usr/bin/which", name])
+        write_report(args.results, "xb15-guest-tools.json", development)
         scan["startup"] = guest.command(DARLING, ["uname", "-s"])
         for name in ("ld", "swiftc"):
             scan["find_" + name] = guest.command(DARLING, [
