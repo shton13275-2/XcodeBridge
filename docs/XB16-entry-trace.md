@@ -1,0 +1,17 @@
+# XB16 entry dependency trace
+
+Run scripts/xb16_xcode_inventory.py on macOS and pass its JSON to
+scripts/xb16_compare_xcode.py with --darling-root and --output.
+The entry_trace object reports visited bundle images, one shortest discovered
+strong chain per missing runtime path (missing_chains), and unresolved chains.
+The search follows load, re-export and upward edges. Weak and lazy edges remain
+in the global inventory only. Local run paths precede inherited ones. Bundle
+paths and resolved framework binary paths both match. Each image is expanded
+once with its first discovered context to bound cycles.
+
+This is a partial static estimate. Unscanned images, unknown aliases, unavailable
+x86_64 slices and unmatched run paths can leave chains unresolved. Runtime files
+are terminal nodes. Presence does not verify symbols or launch, and a missing
+path does not establish a launch failure.
+
+Test with python -m unittest discover -s tests -p test_xb16_entry_trace.py

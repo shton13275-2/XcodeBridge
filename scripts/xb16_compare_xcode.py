@@ -1,9 +1,58 @@
 """Compare metadata from Xcode and a local Darling installation, without loading code."""
 import argparse
-from collections import Counter
+from collections import Counter, deque
+import posixpath
 import json
 from pathlib import Path
 import re
+
+
+STRONG = {"LC_LOAD_DYLIB", "LC_REEXPORT_DYLIB", "LC_LOAD_UPWARD_DYLIB"}
+
+
+def trace_entry(inventory, rows):
+    """Follow the first discovered strong chain per image in bundle coordinates."""
+    images = {name: image for image in inventory["images"]
+              for name in (image["path"], image.get("real_path", image["path"]))}
+    entry = inventory.get("entry")
+    pending = deque([(entry, (), [])]) if entry else deque()
+    visited, missing, unresolved = set(), {}, []
+    while pending:
+        name, inherited, chain = pending.popleft()
+        image = images.get(name)
+        if not image or "load_commands" not in image or image.get("analysis_status") == "no_x86_64_slice":
+            unresolved.append(chain + [name])
+            continue
+        if image["path"] in visited:
+            continue
+        visited.add(image["path"])
+        chain = chain + [image["path"]]
+        loader = image.get("real_path", name)
+
+        def expand(path):
+            for token, base in (("@loader_path", loader), ("@executable_path", entry)):
+                if path == token or path.startswith(token + "/"):
+                    return posixpath.normpath(posixpath.dirname(base) + path[len(token):])
+            return path
+
+        local = [expand(c["path"]) for c in image["load_commands"] if c["kind"] == "LC_RPATH"]
+        roots = tuple(dict.fromkeys([*local, *inherited]))
+        for cmd in image["load_commands"]:
+            if cmd["kind"] not in STRONG:
+                continue
+            dep = cmd["path"]
+            status = rows[dep]["status"]
+            if status == "runtime_path_not_found":
+                missing.setdefault(dep, chain + [dep])
+            elif status != "runtime_file_present":
+                candidates = ([posixpath.normpath(root + dep[6:]) for root in roots]
+                              if dep.startswith("@rpath/") else [expand(dep)])
+                match = next((p for p in candidates if p in images), None)
+                if match:
+                    pending.append((match, roots, chain))
+                else:
+                    unresolved.append(chain + [dep])
+    return {"visited": sorted(visited), "missing_chains": missing, "unresolved": unresolved}
 
 
 def compare(inventory, root):
@@ -38,15 +87,18 @@ def compare(inventory, root):
             if image["path"] not in rows[dependency]["consumers"]:
                 rows[dependency]["consumers"].append(image["path"])
     ordered = sorted(rows.values(), key=lambda row: (-len(row["consumers"]), row["dependency"]))
-    strong = {"LC_LOAD_DYLIB", "LC_REEXPORT_DYLIB", "LC_LOAD_UPWARD_DYLIB"}
     for row in ordered:
         row["strong_consumer_count"] = len({p for k, paths in row["load_kinds"].items()
-                                            if k in strong for p in paths})
+                                            if k in STRONG for p in paths})
     missing = [row for row in ordered if row["status"] == "runtime_path_not_found"]
     print("Missing paths with strong loads:", sum(row["strong_consumer_count"] > 0 for row in missing))
     print("Missing direct strong entry loads:", [row["dependency"] for row in missing
-          if strong.intersection(row["entry_load_kinds"])])
-    return {"xcode_version": inventory["xcode_version"], "runtime_verified": False,
+          if STRONG.intersection(row["entry_load_kinds"])])
+    trace = trace_entry(inventory, rows)
+    print("Strong entry trace: images", len(trace["visited"]), "unresolved", len(trace["unresolved"]))
+    for chain in trace["missing_chains"].values():
+        print("Missing runtime path:", " -> ".join(chain))
+    return {"entry_trace": trace, "xcode_version": inventory["xcode_version"], "runtime_verified": False,
             "counts": dict(Counter(row["status"] for row in ordered)),
             "dependencies": ordered, "source_errors": inventory.get("errors", [])}
 

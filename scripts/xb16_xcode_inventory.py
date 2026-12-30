@@ -34,7 +34,7 @@ def main():
         try:
             architectures = command("lipo", "-archs", str(binary))
             if "x86_64" not in architectures.split():
-                images.append({"path": relative, "architectures": architectures,
+                images.append({"path": relative, "real_path": str(binary.resolve().relative_to(bundle)), "architectures": architectures,
                                "load_commands": [], "dependencies": [],
                                "analysis_status": "no_x86_64_slice"})
                 continue
@@ -45,7 +45,7 @@ def main():
                 name = re.search(r"(?m)^\s*(?:name|path) (.+?) \(offset \d+\)\s*$", block)
                 if kind and name:
                     commands.append({"kind": kind[1], "path": name[1]})
-            images.append({"path": relative, "load_commands": commands,
+            images.append({"path": relative, "real_path": str(binary.resolve().relative_to(bundle)), "load_commands": commands,
                            "architectures": architectures, "analysis_status": "x86_64",
                            "dependencies": command("otool", "-arch", "x86_64", "-L", str(binary)).splitlines()[1:]})
         except (subprocess.SubprocessError, OSError) as error:
