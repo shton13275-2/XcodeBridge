@@ -10,6 +10,27 @@ bin=${XB_SWIFT_BIN:?set XB_SWIFT_BIN to the Swift 6.3.3 Linux usr/bin directory}
 ld64=("${XB_LLD:-/usr/bin/lld-18}" -flavor darwin)
 "$bin/swiftc" --version
 "${ld64[@]}" --version
+# XB15: validate the host development tools separately from guest execution.
+python3 - "$bin" "$out/xb15-host-tools.json" <<'PY'
+import json, pathlib, subprocess, sys
+root = pathlib.Path(sys.argv[1])
+report = {}
+for name in ("swiftc", "swift-frontend", "lldb", "sourcekit-lsp"):
+    executable = root / name
+    if not executable.is_file():
+        report[name] = {"status": "missing"}
+        continue
+    try:
+        result = subprocess.run([str(executable), "--version"], capture_output=True,
+                                text=True, errors="replace", timeout=30)
+        report[name] = {"status": "version_ok" if result.returncode == 0 else "version_failed",
+                        "exit_code": result.returncode, "stdout": result.stdout,
+                        "stderr": result.stderr}
+    except (OSError, subprocess.TimeoutExpired) as error:
+        report[name] = {"status": "launch_failed", "error": str(error)}
+pathlib.Path(sys.argv[2]).write_text(json.dumps(report, indent=2) + "\n")
+print(json.dumps(report, indent=2))
+PY
 python3 "$here/interfaces.py" "$tmp/modules"
 mkdir -p "$tmp/modules/Foundation.swiftmodule"
 cp "$here/Foundation.swiftinterface" "$tmp/modules/Foundation.swiftmodule/x86_64-apple-macos.swiftinterface"
