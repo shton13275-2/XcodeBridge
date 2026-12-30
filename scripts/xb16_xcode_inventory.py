@@ -1,5 +1,6 @@
 """Collect metadata only from the runner's selected Xcode installation."""
 import json
+import os
 import plistlib
 from pathlib import Path
 import subprocess
@@ -11,7 +12,7 @@ def command(*args):
 
 
 def main():
-    developer = Path(command("xcode-select", "-p")).resolve()
+    developer = Path(os.environ.get("DEVELOPER_DIR") or command("xcode-select", "-p")).resolve()
     bundle = developer.parent.parent
     with (bundle / "Contents/Info.plist").open("rb") as stream:
         info = plistlib.load(stream)
