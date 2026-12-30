@@ -5,6 +5,7 @@ on:
       - '.github/workflows/xb16-xcode-inventory.yml'
       - 'scripts/xb16_xcode_inventory.py'
       - 'scripts/xb16_select_xcode.py'
+      - 'scripts/xb16_compare_xcode.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,5 +26,35 @@ jobs:
         with:
           name: xb16-xcode-metadata
           path: xcode-inventory.json
+          if-no-files-found: error
+          retention-days: 7
+  compare:
+    runs-on: ubuntu-26.04
+    needs: inventory
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: xb16-xcode-metadata
+          path: xcode-metadata
+      - name: Install and verify pinned Darling
+        run: bash scripts/xb10_nightly_probe.sh "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/xb10-results"
+      - name: Compare actual Xcode metadata with installed Darling
+        run: |
+          python3 scripts/xb16_compare_xcode.py xcode-metadata/xcode-inventory.json --output comparison.json
+          python3 - <<'PY'
+          import json
+          report = json.load(open("comparison.json"))
+          for row in report["dependencies"]:
+              if row["status"] == "runtime_path_not_found":
+                  print(len(row["consumers"]), row["dependency"])
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xb16-xcode-darling-comparison
+          path: comparison.json
           if-no-files-found: error
           retention-days: 7
