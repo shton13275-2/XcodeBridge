@@ -389,3 +389,5 @@ Run 52692673030 compiled the Text client and emitted _$s7SwiftUI4TextVyACxcSyRzl
 Run 52694497657 confirmed initializer symbol lookup on both hosts. Added experimental Swift Text construction executable, compiler-generated ABI calls and declaration-only link stubs derived from undefined imports. The symbol assignment is provisional; linker and dyld must validate it. Report xb16-swiftui-text.json; CI pending, no rendering claimed.
 
 Run 52696396683 linked the Text executable but both guests exited 139 with empty stdout/stderr. Added unbuffered C lifecycle markers before and after construction and after return from exercise, replacing buffered puts. Root cause remains unknown; CI pending. Existing guest compiler gate also failed.
+
+Run 52698309884 failed at link with undefined _write because the project libSystem declaration omitted it. Added _write to tests/xb10/libSystem.tbd; no runtime implementation added. Runtime jobs were skipped, so the Text crash location remains unknown. Corrected CI pending.
