@@ -130,7 +130,21 @@ def session(root, editor, lsp, report):
             {"range":{"start":newline,"end":newline},"text":"\n"}]})
     pos2 = dict(pos,line=pos["line"]+1)
     report["positions"]=[pos,pos2]
-    count,value = complete(MEMBER,pos2)
+    try:
+        count,value = complete(MEMBER,pos2)
+        report["revision2_transport"] = "didChange"
+    except RuntimeError as error:
+        if str(error) != f"no completion for {MEMBER}":
+            raise
+        # Recover from a stale document/completion session using a new URI.
+        # Record the fallback explicitly; this is not proof of didChange support.
+        lsp.send(method="textDocument/didClose",params={"textDocument":document})
+        publish(root,"revision2.swift",changed)
+        document = {"uri":(root / "revision2.swift").as_uri()}
+        lsp.send(method="textDocument/didOpen",params={"textDocument":{
+            **document,"languageId":"swift","version":1,"text":changed}})
+        report["revision2_transport"] = "reopen_new_uri"
+        count,value = complete(MEMBER,pos2)
     report["revision2"] = {"count":count,"member":value}
     publish(root,"completion.txt",value)
     edited = wait_file(root,"edited.swift",editor)
