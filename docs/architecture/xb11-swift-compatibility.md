@@ -310,3 +310,18 @@ revision did not return the required new member. The next revision mirrors
 the saved editor text to the document URI, sends the exact incremental
 change to the still-running server, waits between bounded retries and
 records the actual labels and edit ranges. No old result is accepted.
+
+Run 52672496899 recorded that SourceKit-LSP repeatedly returned the old
+xb15Member after the rename. The pinned
+[SourceKit-LSP completion session implementation](https://github.com/swiftlang/sourcekit-lsp/blob/swift-6.3.3-RELEASE/Sources/SwiftLanguageService/CodeCompletionSession.swift)
+reuses completion results when URI, completion position and compile command
+match. The editor's second revision now also inserts a newline before the
+completion site. The host sends both incremental edits and requests at the
+new location in the same server process. The final source check includes
+the newline. Same-position context invalidation remains a separate issue.
+
+Run 52672496899 passed the XPC reply on both Linux and WSL2, along with the
+existing XB15, XB16 and AppKit checks. The compact WSL2 extraction completed
+and downloaded the signed Noble dependencies. Its remaining startup error
+was missing libncurses.so.6, so the WSL2 setup now installs the native
+Ubuntu libncurses6 package and logs ldd for the three Linux tools.

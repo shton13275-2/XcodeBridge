@@ -45,6 +45,8 @@ int main(int argc,char **argv) {
     if(!equal(wait_text(root,"opened.ok"),string("ok"))) return 5;
     Object revised=((Object (*)(Object,Object,Object,Object))send)(
         get(view,"string"),sel("stringByReplacingOccurrencesOfString:withString:"),string("xb15Member"),string("xb16LiveMember"));
+    revised=((Object (*)(Object,Object,Object,Object))send)(
+        revised,sel("stringByReplacingOccurrencesOfString:withString:"),string("    let observed"),string("\n    let observed"));
     set(view,"setString:",revised);
     if(!save(get(view,"string"),root,"changed.swift")) return 6;
     Object member=wait_text(root,"completion.txt");

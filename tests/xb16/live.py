@@ -70,8 +70,12 @@ class LSP:
         raise TimeoutError(method)
 
 
+def revision2(source):
+    return source.replace("xb15Member", MEMBER).replace("    let observed", "\n    let observed")
+
+
 def changed_document(original, changed):
-    expected = original.replace("xb15Member", MEMBER)
+    expected = revision2(original)
     if changed != expected or changed == original:
         raise ValueError("unexpected document revision")
     return changed
@@ -90,21 +94,21 @@ def session(root, editor, lsp, report):
     lsp.send(method="initialized",params={})
     lsp.send(method="textDocument/didOpen",params={"textDocument":{
         **document,"languageId":"swift","version":1,"text":opened}})
-    def complete(member):
+    def complete(member, position):
         attempts = report.setdefault("completion_attempts", {}).setdefault(member, [])
         for attempt in range(5):
             if attempt:
                 time.sleep(1)
             response = lsp.request("textDocument/completion",{
-                "textDocument":document,"position":pos,"context":{"triggerKind":1}})
+                "textDocument":document,"position":position,"context":{"triggerKind":1}})
             items = response.get("items") if isinstance(response,dict) else response
             attempts.append([{"label":item.get("label"),"filterText":item.get("filterText"),
                               "textEdit":item.get("textEdit")} for item in (items or [])[:16]])
-            count, value = completion_result(response,pos,member)
+            count, value = completion_result(response,position,member)
             if value:
                 return count,value
         raise RuntimeError(f"no completion for {member}")
-    count, value = complete("xb15Member")
+    count, value = complete("xb15Member",pos)
     report["revision1"] = {"count":count,"member":value}
     publish(root,"opened.ok","ok")
     changed = changed_document(opened,wait_file(root,"changed.swift",editor))
@@ -115,14 +119,22 @@ def session(root, editor, lsp, report):
     # Mirror the editor's saved revision to its document URI and send the
     # precise incremental edit advertised by SourceKit-LSP.
     publish(root,"initial.swift",changed)
+    # SourceKit-LSP 6.3.3 reuses an active completion session at the same
+    # document/position. The editor also inserts a newline, so request a
+    # different completion position after applying both content changes.
+    line = opened[:opened.index("    let observed")].count("\n")
+    newline = {"line":line,"character":0}
     lsp.send(method="textDocument/didChange",params={
         "textDocument":{**document,"version":2},"contentChanges":[
-            {"range":{"start":cursor,"end":end},"text":MEMBER}]})
-    count,value = complete(MEMBER)
+            {"range":{"start":cursor,"end":end},"text":MEMBER},
+            {"range":{"start":newline,"end":newline},"text":"\n"}]})
+    pos2 = dict(pos,line=pos["line"]+1)
+    report["positions"]=[pos,pos2]
+    count,value = complete(MEMBER,pos2)
     report["revision2"] = {"count":count,"member":value}
     publish(root,"completion.txt",value)
     edited = wait_file(root,"edited.swift",editor)
-    expected = source.replace("xb15Member",MEMBER)
+    expected = revision2(source)
     if edited != expected:
         raise ValueError("edited source mismatch")
     report["edited_sha256"] = hashlib.sha256(edited.encode("ascii")).hexdigest()

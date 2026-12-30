@@ -4,7 +4,7 @@ set -euo pipefail
 repo=$(cd "$1" && pwd)
 out=$(mkdir -p "$2" && cd "$2" && pwd)
 if [[ $(id -u) == 0 ]]; then
-    apt-get install -y lld
+    apt-get install -y lld libncurses6
     home=/home/xb11ci
     # Reuse the unprivileged user created by the baseline WSL2 run.
     work="$home/xb16-live-source"
@@ -49,6 +49,9 @@ for package in "$compat/debs/"*.deb; do
     dpkg-deb -x "$package" "$compat/root"
 done
 export XB16_SWIFT_LIBS="$compat/root/usr/lib/x86_64-linux-gnu"
+for tool in sourcekit-lsp swift-frontend swiftc; do
+    LD_LIBRARY_PATH="$XB16_SWIFT_LIBS" ldd "$XB_SWIFT_BIN/$tool"
+done
 LD_LIBRARY_PATH="$XB16_SWIFT_LIBS" "$XB_SWIFT_BIN/sourcekit-lsp" --help >/dev/null
 export XB_LLD=$(command -v lld)
 export PATH="$XB_SWIFT_BIN:$PATH"

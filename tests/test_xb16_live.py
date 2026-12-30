@@ -16,7 +16,7 @@ verify=load("xb11/verify_results.py")
 class LiveTests(unittest.TestCase):
     def test_two_revisions_reject_old_or_different_text(self):
         draft,pos=live.completion_input(live.SOURCE.read_text())
-        changed=draft.replace("xb15Member",live.MEMBER)
+        changed=live.revision2(draft)
         self.assertEqual(live.changed_document(draft,changed),changed)
         for bad in (draft,changed+" ",changed.replace(live.MEMBER,"wrong")):
             with self.assertRaises(ValueError):
