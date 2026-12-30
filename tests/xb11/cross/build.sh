@@ -196,7 +196,9 @@ int main(void) {
     void (*release)(void *) = (void (*)(void *))dlsym(lib, "CGContextRelease");
     void (*release_space)(void *) = (void (*)(void *))dlsym(lib, "CGColorSpaceRelease");
     if (!space || !create || !color || !fill || !release || !release_space) return 2;
-    unsigned char pixels[64] = {0};
+    unsigned char pixels[64];
+    volatile unsigned char *initial = pixels;
+    for (Size i = 0; i < sizeof pixels; ++i) initial[i] = 0;
     void *rgb = space();
     if (!rgb) return 3;
     void *ctx = create(pixels, 4, 4, 8, 16, rgb, 0x4001);
