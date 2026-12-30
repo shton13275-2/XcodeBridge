@@ -130,7 +130,7 @@ jobs:
           set -euo pipefail
           repo="$1"
           export XCODEBRIDGE_REQUIRE_WSL2=1 XCODEBRIDGE_INSTALL_ONLY=1
-          bash "$repo/scripts/xb10_nightly_probe.sh" "$repo" "$repo/xb10-results"
+          sed 's/\r$//' "$repo/scripts/xb10_nightly_probe.sh" | bash -s -- "$repo" "$repo/xb10-results"
           apt-get install -y clang lld xvfb xauth fonts-dejavu-core
           useradd --create-home --user-group --shell /bin/bash xb16ci
           home=/home/xb16ci
