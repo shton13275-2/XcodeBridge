@@ -44,3 +44,5 @@ Manual run 52727769021 succeeded; 19 imports failed provider inspection with `ex
 Run 52730250360 succeeded: LLVM fallback observed all 19 previously failed external definitions; 13 libSystem imports remain unobserved. The comparison now follows absolute LC_REEXPORT_DYLIB paths under the runtime root using LLVM private headers, bounded to 128 visited paths, and records downstream definition evidence separately. Relative paths, renamed reexports and actual dyld binding remain unverified. New code has not yet been tested.
 
 Run 52730862269 succeeded but still reported 19 external definitions and 13 unobserved libSystem imports. The traversal now requests LLVM all-headers and prints discovered reexports, bounded header excerpts when none are found, and inspection errors. This is diagnostic, not proof of a fix. New CI remains unverified.
+
+Run 52731507543 succeeded but LLVM header text yielded no reexport matches. Replace text scraping with the existing structured Mach-O parser's LC_REEXPORT_DYLIB path fields. The parser already successfully inspected libSystem itself in the comparison. Downstream parse failures are logged; new traversal is unverified.
