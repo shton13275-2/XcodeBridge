@@ -252,6 +252,36 @@ int main(void) {
 EOF
 "$bin/clang" "${cflags[@]}" -c "$tmp/swiftui-metadata.c" -o "$tmp/swiftui-metadata.o"
 "${ld64[@]}" "${ldflags[@]}" "$tmp/swiftui-metadata.o" -o "$out/swiftui-metadata"
+# Inspect Text value-witness layout before attempting construction.
+cat > "$tmp/swiftui-layout.c" <<'EOF'
+extern void *dlopen(const char *, int);
+extern void *dlsym(void *, const char *);
+extern int puts(const char *);
+typedef struct { const void *metadata; unsigned long state; } Response;
+typedef Response (__attribute__((swiftcall)) *Accessor)(unsigned long);
+typedef struct {
+    void *functions[8];
+    unsigned long size, stride;
+    unsigned int flags, extra_inhabitants;
+} Witnesses;
+int main(void) {
+    void *lib = dlopen("/System/Library/Frameworks/SwiftUI.framework/SwiftUI", 2);
+    if (!lib) return 1;
+    Accessor accessor = (Accessor)dlsym(lib, "$s7SwiftUI4TextVMa");
+    if (!accessor) return 2;
+    Response response = accessor(0);
+    if (!response.metadata || response.state) return 3;
+    const Witnesses *w = ((const Witnesses *const *)response.metadata)[-1];
+    if (!w || !w->size || w->stride < w->size || w->stride > 4096) return 4;
+    unsigned long alignment = (w->flags & 255u) + 1u;
+    if ((alignment & (alignment - 1)) || w->stride % alignment) return 5;
+    if (!w->functions[1] || !w->functions[2]) return 6;
+    puts("XB16_SWIFTUI_LAYOUT_OK");
+    return 0;
+}
+EOF
+"$bin/clang" "${cflags[@]}" -c "$tmp/swiftui-layout.c" -o "$tmp/swiftui-layout.o"
+"${ld64[@]}" "${ldflags[@]}" "$tmp/swiftui-layout.o" -o "$out/swiftui-layout"
 # Build a relocatable app with its own framework and the captured Swift edit.
 editor="$here/../../xb16"
 app="$out/XB16Editor.app/Contents"
@@ -290,6 +320,6 @@ report = {"with_provider": with_provider, "without_provider": without_provider}
 output.write_text(json.dumps(report, indent=2) + "\n")
 print("XB16 chained validation", json.dumps(report), flush=True)
 PY
-(cd "$out" && sha256sum swift-* window load-* metal-device webkit-config metal-buffer quartz-layer cg-bitmap swiftui-symbol swiftui-metadata xb16-live xb16-xpc \
+(cd "$out" && sha256sum swift-* window load-* metal-device webkit-config metal-buffer quartz-layer cg-bitmap swiftui-symbol swiftui-metadata swiftui-layout xb16-live xb16-xpc \
   XB16Editor.app/Contents/{MacOS/XB16Editor,Frameworks/XB16Kit.framework/XB16Kit,Info.plist,Resources/*} \
   > xb11.sha256)
