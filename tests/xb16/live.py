@@ -91,9 +91,16 @@ def session(root, editor, lsp, report):
     lsp.send(method="textDocument/didOpen",params={"textDocument":{
         **document,"languageId":"swift","version":1,"text":opened}})
     def complete(member):
-        for _ in range(3):
-            count, value = completion_result(lsp.request("textDocument/completion",{
-                "textDocument":document,"position":pos,"context":{"triggerKind":1}}),pos,member)
+        attempts = report.setdefault("completion_attempts", {}).setdefault(member, [])
+        for attempt in range(5):
+            if attempt:
+                time.sleep(1)
+            response = lsp.request("textDocument/completion",{
+                "textDocument":document,"position":pos,"context":{"triggerKind":1}})
+            items = response.get("items") if isinstance(response,dict) else response
+            attempts.append([{"label":item.get("label"),"filterText":item.get("filterText"),
+                              "textEdit":item.get("textEdit")} for item in (items or [])[:16]])
+            count, value = completion_result(response,pos,member)
             if value:
                 return count,value
         raise RuntimeError(f"no completion for {member}")
@@ -101,8 +108,16 @@ def session(root, editor, lsp, report):
     report["revision1"] = {"count":count,"member":value}
     publish(root,"opened.ok","ok")
     changed = changed_document(opened,wait_file(root,"changed.swift",editor))
+    start = opened.index("xb15Member")
+    before = opened[:start]
+    cursor = {"line":before.count("\n"),"character":len(before.split("\n")[-1])}
+    end = dict(cursor,character=cursor["character"]+len("xb15Member"))
+    # Mirror the editor's saved revision to its document URI and send the
+    # precise incremental edit advertised by SourceKit-LSP.
+    publish(root,"initial.swift",changed)
     lsp.send(method="textDocument/didChange",params={
-        "textDocument":{**document,"version":2},"contentChanges":[{"text":changed}]})
+        "textDocument":{**document,"version":2},"contentChanges":[
+            {"range":{"start":cursor,"end":end},"text":MEMBER}]})
     count,value = complete(MEMBER)
     report["revision2"] = {"count":count,"member":value}
     publish(root,"completion.txt",value)

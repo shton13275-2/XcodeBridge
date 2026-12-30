@@ -16,13 +16,14 @@ if [[ $(id -u) == 0 ]]; then
     ln -s "$home/fixture" "$work/fixture"
     chown -R xb11ci:xb11ci "$work"
     rc=0
-    runuser -u xb11ci -- env HOME="$home" bash "$work/run_live.sh" "$work" "$home/results" || rc=$?
+    runuser -u xb11ci -- env HOME="$home" XB_SWIFT_COMPACT=1 bash "$work/run_live.sh" "$work" "$home/results" || rc=$?
     cp -r "$home/results/." "$out/"
     exit "$rc"
 fi
 if ! command -v ld64.lld >/dev/null; then
     sudo apt-get install -y lld
 fi
+df -h /
 envfile=$(mktemp)
 compat=$(mktemp -d)
 trap 'if [[ ! -f "$out/xb16-live.json" ]]; then printf "%s\n" "{\"status\":\"failed\",\"error\":\"host tooling setup failed; see job log\"}" > "$out/xb16-live.json"; fi' ERR

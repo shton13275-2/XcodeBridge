@@ -296,3 +296,17 @@ does not initialize anonymous server Mach ports. The pinned source routes
 xpc_connection_create(NULL, ...) through initAsAnonymousServerWithQueue,
 which creates both ports. The probe uses that API and retains its full
 reply assertion. Revalidation is required.
+
+The first WSL2 phase-2 run also exhausted storage while unpacking the Linux
+Swift distribution. The WSL2 live-only install now skips LLDB, static Swift
+libraries and unrelated SwiftPM tools after verifying the full archive checksum.
+The build job still installs the full distribution and retains the XB15 LLDB
+test. Installation errors clean up the private partial extraction directory.
+
+Run 52671792414 confirmed Linux XPC dictionary and reply success after the
+anonymous listener correction. The isolated Noble libraries also enabled
+SourceKit-LSP to return two initial completion candidates. The second live
+revision did not return the required new member. The next revision mirrors
+the saved editor text to the document URI, sends the exact incremental
+change to the still-running server, waits between bounded retries and
+records the actual labels and edit ranges. No old result is accepted.
