@@ -138,3 +138,19 @@ actual Apple XIP uses the supported layout or that Xcode launches.
 ## XB17-3: launch command alignment
 
 Python CI #630 passed 360 tests, including all seven XIP decoder tests. Inventory #41 passed all three jobs. The local app launcher now uses the same explicit Darling shell route as the verified XB16 runtime probe, with exec and shell quoting for bundle paths containing spaces. The mock launch test checks the command and preserves exit/timeout/error reporting. Actual Xcode acquisition and execution remain unverified; no Apple archive is transferred to CI. Darling integration #95 failed separately.
+
+## XB17-4: pinned Universal acquisition reference
+
+Target: Xcode 26.6 (17F113), Universal, not Apple Silicon-only.
+Official account download link (listed by xcodereleases.com):
+https://developer.apple.com/services-account/download?path=%2FDeveloper_Tools%2FXcode_26.6%2FXcode_26.6_Universal.xip
+
+Expected SHA-256 from GitHub Actions runner-images toolset-26.json, x64 entry for 26.6+17F113:
+`3f7e2985a080d6166f178034a76a7e7a24e5e64a31f36772f9a3f55e27c94591`
+Source: https://github.com/actions/runner-images/blob/main/images/macos/toolsets/toolset-26.json
+
+After downloading through the official Apple page, run locally in WSL2:
+
+    PYTHONPATH=src python3 -m xcodebridge.xcode_setup --archive ~/Downloads/Xcode_26.6_Universal.xip --sha256 3f7e2985a080d6166f178034a76a7e7a24e5e64a31f36772f9a3f55e27c94591 --version 26.6 --execute --output build/xb17/setup.json
+
+Adjust the archive path to its actual location. The same digest can be supplied with --download-url for a working official HTTPS URL. The account download endpoint could not be accessed by the research tool; anonymous download and actual archive digest, extraction and execution remain unverified. No authentication bypass or credentials collection. XB17-3 Python and LLVM CI passed; inventory and Darling CI were still running when checked.
