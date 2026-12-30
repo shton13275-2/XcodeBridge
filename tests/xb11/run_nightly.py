@@ -38,6 +38,10 @@ def inventory(root):
 def framework_inventory(root):
     names = {"Combine", "SwiftUI", "SwiftUICore", "OpenSwiftUI", "OpenCombine",
              "AttributeGraph", "OpenAttributeGraph", "Metal", "WebKit"}
+    # XB16-3: candidate Xcode-related frameworks, not a verified dependency list.
+    names.update({"DVTFoundation", "DVTKit", "IDEFoundation", "IDEKit",
+                  "CoreAnimation", "QuartzCore", "CoreGraphics", "SourceKit",
+                  "CoreSimulator", "MobileDevice"})
     found = {name: [] for name in sorted(names)}
     for folder, dirs, files in os.walk(root, followlinks=False):
         for entry in dirs + files:
