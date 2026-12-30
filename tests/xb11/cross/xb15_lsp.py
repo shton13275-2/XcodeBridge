@@ -24,7 +24,7 @@ def completion_input(source):
 def completion_result(result, position):
     items = result.get("items") if isinstance(result, dict) else result
     if items is None:
-        return 0, False
+        return 0, None
     if not isinstance(items, list):
         raise ValueError("invalid completion result")
     for item in items:
@@ -38,8 +38,8 @@ def completion_result(result, position):
                 continue
             inserted = edit.get("newText")
         if inserted == MEMBER:
-            return len(items), True
-    return len(items), False
+            return len(items), inserted
+    return len(items), None
 
 
 def read_messages(stream, messages):
@@ -110,10 +110,10 @@ def session(process, directory, report):
             time.sleep(attempt)
         result = request(2 + attempt, "textDocument/completion", {
             "textDocument": document, "position": position, "context": {"triggerKind": 1}})
-        count, matched = completion_result(result, position)
+        count, inserted = completion_result(result, position)
         report["item_counts"].append(count)
-        if matched:
-            report["completed_member"] = MEMBER
+        if inserted:
+            report["completed_member"] = inserted
             break
     send("textDocument/didClose", {"textDocument": document})
     report["shutdown"] = request(5, "shutdown", None) is None

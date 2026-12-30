@@ -53,17 +53,23 @@ def passed(mode, report):
     if mode == "appkit":
         return (report["status"] == "passed" and report["marker_and_exit_passed"] is True
                 and report["x11"]["viewable"] is True)
+    if mode == "xb16":
+        return (passed("appkit", report) and report["exit_code"] == 0
+                and report["timed_out"] is False
+                and [s for s in report["stdout"].splitlines() if s.startswith("XB16_")]
+                == ["XB16_BUNDLE_OK", "XB16_EDIT_OK", "XB16_EDITOR_OK"])
     raise ValueError(mode)
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["guest", "appkit", "xb15"])
+    parser.add_argument("mode", choices=["guest", "appkit", "xb15", "xb16"])
     parser.add_argument("reports", type=Path)
     args = parser.parse_args()
     if args.mode == "xb15":
         return verify_xb15(args.reports)
-    name = "swift-observation.json" if args.mode == "guest" else "appkit.json"
+    name = {"guest": "swift-observation.json", "appkit": "appkit.json",
+            "xb16": "xb16-editor.json"}[args.mode]
     ok = True
     for host in ("linux", "wsl2"):
         path = args.reports / f"xb11-{host}-observations" / name

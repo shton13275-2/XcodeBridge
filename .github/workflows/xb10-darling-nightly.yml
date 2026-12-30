@@ -8,6 +8,8 @@ on:
       - 'tests/xb10/**'
       - 'tests/xb11/**'
       - 'tests/xb12/**'
+      - 'tests/xb16/**'
+      - 'tests/test_xb16*.py'
       - 'tests/test_xb11*.py'
       - 'scripts/xb11_swift_probe.py'
       - 'docs/architecture/xb11-swift-compatibility.md'
@@ -32,6 +34,7 @@ jobs:
         run: |
           python3 -m unittest discover -s tests -p 'test_xb10_nightly.py' -v
           python3 -m unittest discover -s tests -p 'test_xb11*.py' -v
+          PYTHONPATH=src python3 -m unittest discover -s tests -p 'test_xb16*.py' -v
           python3 -m unittest discover -s tests -p 'test_probe_darling*.py' -v
       - name: Build SDK-free Mach-O fixtures with LLVM
         run: |
@@ -172,7 +175,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [guest, appkit, xb15]
+        mode: [guest, appkit, xb15, xb16]
     steps:
       - uses: actions/checkout@v4
         with:

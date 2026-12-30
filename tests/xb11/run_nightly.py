@@ -74,13 +74,13 @@ def framework_binaries(root, scan):
     return {"status": "binary_inventory_only", "binaries": report}
 
 
-def observe_window(stop, evidence, screenshot):
+def observe_window(stop, evidence, screenshot, title):
     # Only inspect the isolated virtual display owned by this job.
     while not stop.wait(0.2):
         try:
             tree = subprocess.run(["xwininfo", "-root", "-tree"], capture_output=True,
                                   text=True, errors="replace", timeout=3, check=True)
-            match = re.search(r'^\s*(0x[0-9a-fA-F]+) "XcodeBridge-XB12"', tree.stdout, re.M)
+            match = re.search(rf'^\s*(0x[0-9a-fA-F]+) "{re.escape(title)}"', tree.stdout, re.M)
             if match:
                 info = subprocess.run(["xwininfo", "-id", match[1]], capture_output=True,
                                       text=True, timeout=3, check=True)
@@ -98,18 +98,23 @@ def observe_window(stop, evidence, screenshot):
             evidence["observer_error"] = str(error)
 
 
-def run_fixture(source, marker, screenshot=None):
+def run_fixture(source, marker, screenshot=None, *, bundle=None, title="XcodeBridge-XB12"):
     gui = screenshot is not None
     if not guest.macho_executable(source):
         return {"status": "invalid_macho"}
     with tempfile.TemporaryDirectory(prefix="xb11-exec-") as tmp:
-        binary = Path(tmp) / source.name
-        shutil.copyfile(source, binary)
+        if bundle is None:
+            binary = Path(tmp) / source.name
+            shutil.copyfile(source, binary)
+        else:
+            copy = shutil.copytree(bundle, Path(tmp) / bundle.name)
+            binary = copy / source.relative_to(bundle)
         binary.chmod(0o755)
         stop = threading.Event()
         evidence = {"viewable": False}
         if gui:
-            observer = threading.Thread(target=observe_window, args=(stop, evidence, screenshot), daemon=True)
+            observer = threading.Thread(target=observe_window, args=(stop, evidence, screenshot, title),
+                                        daemon=True)
             observer.start()
         try:
             result = guest.command(DARLING, ["/Volumes/SystemRoot" + str(binary)])
@@ -171,6 +176,10 @@ def main():
         write_report(args.results, "xb15-runtime.json", runtime)
         appkit = run_fixture(args.fixtures / "window", "XB12_APPKIT_OK", args.results / "appkit-window.png")
         write_report(args.results, "appkit.json", appkit)
+        bundle = args.fixtures / "XB16Editor.app"
+        editor = run_fixture(bundle / "Contents/MacOS/XB16Editor", "XB16_EDITOR_OK",
+                             args.results / "xb16-editor.png", bundle=bundle, title="XcodeBridge-XB16")
+        write_report(args.results, "xb16-editor.json", editor)
         loads = {}
         for name in ("Combine", "SwiftUI", "SwiftUICore", "AttributeGraph", "Metal", "WebKit"):
             loads[name] = run_fixture(args.fixtures / ("load-" + name), "XB13_LOAD_OK")

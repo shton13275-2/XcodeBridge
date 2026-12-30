@@ -176,3 +176,51 @@ each `xb11-*-observations` artifact under its own name in `reports/`, then run
 This scope covers host development tools and execution of the project fixture.
 It does not establish a working guest toolchain, Xcode startup or SDK support.
 The existing Apple SDK policy and the pinned dependencies are unchanged.
+
+### Verified XB15 result
+
+[Run 52667123556](https://github.com/shton13275-2/XcodeBridge/actions/runs/52667123556)
+passed [all six XB15 checks](https://github.com/shton13275-2/XcodeBridge/actions/runs/52667123556/job/162991431691).
+SourceKit-LSP returned two candidates on the first request, including `xb15Member`.
+Host LLDB stopped at line 8 of the native program, read `(Int) observed = 42`,
+then continued to the marker and exit 0. It also resolved main in the Mach-O.
+Linux and WSL2 each ran that Mach-O with exit 0 and matching SHA-256
+`5c9bf8f8eaaef57374b67aa3aecd7060ab29f26809a1f2512e3aa9f265915b17`.
+AppKit passed. The guest compiler gate failed on both hosts, with the default
+developer directory missing xcrun. Neither guest compiled the Swift sources.
+
+### XB16 — Application bundle and editor integration
+
+This first XB16 experiment combines the static bundle analyzer, a relocatable
+framework, a captured completion and a text edit in a real AppKit control on
+Darling. All executable and resource inputs are project-owned. The existing
+[SDK restrictions](xb7-apple-sdk-license-gate.md) still apply.
+
+1. The Linux build links the editor against a small local dynamic framework
+   named `XB16Kit` using `@rpath` and `@executable_path/../Frameworks`.
+   The existing analyzer must parse both Mach-O images and match the
+   executable's reference to the local install name. Inspect `xb16-bundle.json`.
+2. The package contains Info.plist, the incomplete ASCII Swift source, the
+   expected source and the insertion text actually returned by SourceKit-LSP.
+   A failed or stale completion leaves an empty resource, which fails the edit.
+   The fixture manifest covers the executable, framework, plist and resources.
+3. Each host relocates the whole app to a temporary directory and launches its
+   executable directly under Darling. NSBundle must resolve the app identifier
+   and three resources. XB16Kit checks the exact difference and returns the
+   insertion position. The editor verifies the draft in an NSTextView, requests
+   first responder status and applies one insertion via insertText:replacementRange:.
+4. The edited string must match the original Swift source immediately and
+   after three seconds of event processing. The independent X11 observer must
+   see the XB16 window. The separate `xb16` job requires ordered bundle, edit
+   and completion markers, exit 0 and visibility on both hosts.
+
+Use the same build and runtime workflow as XB15. See `xb16-editor.json`
+and, when available, `xb16-editor.png` in each runtime artifact. Exit 1 means
+AppKit loading failed, 2–4 indicate bundle or resource failures, 5–8 cover
+application, view and focus setup, 9 is a failed edit, 10 is a hidden window
+and 11 indicates changed text after event processing. Run the offline tests
+with `PYTHONPATH=src python3 -m unittest discover -s tests -p 'test_xb16*.py'`.
+
+This tests a recorded completion on an isolated Xvfb display. Live language
+server communication from the editor, physical keyboard input, LaunchServices,
+WSLg desktop presentation and startup of Xcode remain outside this experiment.

@@ -47,7 +47,7 @@ class CompletionTests(unittest.TestCase):
         lines[index] = lines[index][:col] + "xb15Member" + lines[index][col:]
         self.assertEqual("".join(lines), lsp.SOURCE.read_text())
         item = {"label": "xb15Member"}
-        self.assertEqual(lsp.completion_result([item], position), (1, True))
+        self.assertEqual(lsp.completion_result([item], position), (1, "xb15Member"))
         edit = {"newText": "xb15Member", "range": {"start": position, "end": position}}
         self.assertTrue(lsp.completion_result({"items": [dict(item, textEdit=edit)]}, position)[1])
         for bad in (None, [], {"items": [{"label": "other"}]}, [dict(item, insertText="oops")],
