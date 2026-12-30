@@ -373,3 +373,5 @@ Run 52682373674 confirmed four chained imports and resolved _xb16_insertion with
 ### XB16-4 CoreGraphics bitmap probe
 
 Added an SDK-free x86_64 probe for a 4x4 RGBA bitmap context, explicit 32-bit big-endian premultiplied-last format, opaque red fill, and verification of all 16 pixels. Linux and WSL2 reports are xb16-cg-bitmap.json. This is CPU bitmap rendering, not screen compositing or GPU acceleration. Both this and the QuartzCore probe await CI confirmation.
+
+Run 52684218594 failed at link time with undefined _memset; runtime jobs were skipped. The bitmap array now uses explicit volatile byte initialization instead of aggregate zero initialization to avoid the implicit memset dependency. This is a targeted build fix, pending CI; no GUI runtime result is claimed.
