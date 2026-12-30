@@ -21,9 +21,11 @@ for name in ("swiftc", "swift-frontend", "lldb", "sourcekit-lsp"):
         report[name] = {"status": "missing"}
         continue
     try:
-        result = subprocess.run([str(executable), "--version"], capture_output=True,
+        option = "--help" if name == "sourcekit-lsp" else "--version"
+        result = subprocess.run([str(executable), option], capture_output=True,
                                 text=True, errors="replace", timeout=30)
-        report[name] = {"status": "version_ok" if result.returncode == 0 else "version_failed",
+        report[name] = {"status": ("help_ok" if option == "--help" else "version_ok") if result.returncode == 0 else "probe_failed",
+                        "option": option,
                         "exit_code": result.returncode, "stdout": result.stdout,
                         "stderr": result.stderr}
     except (OSError, subprocess.TimeoutExpired) as error:
@@ -31,6 +33,7 @@ for name in ("swiftc", "swift-frontend", "lldb", "sourcekit-lsp"):
 pathlib.Path(sys.argv[2]).write_text(json.dumps(report, indent=2) + "\n")
 print(json.dumps(report, indent=2))
 PY
+python3 "$here/xb15_lsp.py" "$bin/sourcekit-lsp" "$out/xb15-lsp.json"
 python3 "$here/interfaces.py" "$tmp/modules"
 mkdir -p "$tmp/modules/Foundation.swiftmodule"
 cp "$here/Foundation.swiftinterface" "$tmp/modules/Foundation.swiftmodule/x86_64-apple-macos.swiftinterface"
