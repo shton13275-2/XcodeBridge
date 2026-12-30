@@ -46,3 +46,5 @@ Run 52730250360 succeeded: LLVM fallback observed all 19 previously failed exter
 Run 52730862269 succeeded but still reported 19 external definitions and 13 unobserved libSystem imports. The traversal now requests LLVM all-headers and prints discovered reexports, bounded header excerpts when none are found, and inspection errors. This is diagnostic, not proof of a fix. New CI remains unverified.
 
 Run 52731507543 succeeded but LLVM header text yielded no reexport matches. Replace text scraping with the existing structured Mach-O parser's LC_REEXPORT_DYLIB path fields. The parser already successfully inspected libSystem itself in the comparison. Downstream parse failures are logged; new traversal is unverified.
+
+Run 52732018474 failed in comparison with KeyError 'path' on LC_REEXPORT_DYLIB. The parser recognized the masked command name but tested the raw command against DYLIB_COMMANDS, omitting path metadata for required-dyld commands. Use base_cmd for dylib dispatch and identity exclusion. New CI remains unverified.
