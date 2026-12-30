@@ -50,3 +50,26 @@ Run 52731507543 succeeded but LLVM header text yielded no reexport matches. Repl
 Run 52732018474 failed in comparison with KeyError 'path' on LC_REEXPORT_DYLIB. The parser recognized the masked command name but tested the raw command against DYLIB_COMMANDS, omitting path metadata for required-dyld commands. Use base_cmd for dylib dispatch and identity exclusion. New CI remains unverified.
 
 Manual run 52737646481 (#27) succeeded on commit 0a0d9b0: all 32 entry imports have static evidence (19 external definitions, 13 reexport-chain definitions, zero unparsed). libSystem exposes 36 reexport dependency paths. Automatic run #26 failed; newer manual success supersedes it for this inventory. Python and Windows API passed, LLVM cross-check and Darling workflow failed on the same commit; their causes remain to be inspected. Next milestone is runtime symbol resolution and actual application launch, not additional static entry coverage. No runtime success is implied.
+
+## XB16-5: runtime entry-symbol probe
+
+The inventory comparison job now builds an independent SDK-free x86_64
+Mach-O with clang and ld64.lld. Each mapped provider is opened with
+`dlopen(RTLD_NOW)` in a separate Darling process; every recorded import is
+looked up with `dlsym`, stripping exactly one Mach-O underscore.
+The JSON artifact distinguishes resolved, unresolved, provider-open failure,
+incomplete execution and untested imports, preserving exit and stderr.
+Weak imports are reported separately via their existing metadata; the strict
+all-import verdict requires every import, including weak ones, to resolve.
+A separate process exercises Objective-C lookup/message dispatch, an
+NSAutoreleasePool and NSString equality, and NSApplication sharedApplication
+under Xvfb. The static comparison artifact is uploaded before runtime checks.
+An unsuccessful runtime check fails the job without erasing static evidence.
+These tests exercise symbol lookup, not Xcode's original relocation/binding,
+ABI correctness of every symbol, window creation or Xcode execution.
+The local reporting tests (2) and GCC syntax-only C check passed; the actual
+Mach-O build and Darling execution require CI. Linux CI only in this milestone;
+WSL2 execution remains a separate follow-up.
+
+Run the local reporting tests:
+`python3 -m unittest discover -s scripts -p xb16_runtime_symbols.py -v`.

@@ -6,6 +6,7 @@ on:
       - 'scripts/xb16_xcode_inventory.py'
       - 'scripts/xb16_select_xcode.py'
       - 'scripts/xb16_compare_xcode.py'
+      - 'scripts/xb16_runtime_symbols.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -31,7 +32,7 @@ jobs:
   compare:
     runs-on: ubuntu-26.04
     needs: inventory
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
         with:
@@ -61,4 +62,21 @@ jobs:
           name: xb16-xcode-darling-comparison
           path: comparison.json
           if-no-files-found: error
+          retention-days: 7
+      - name: Install SDK-free probe build and display tools
+        run: sudo apt-get install -y clang lld xvfb xauth fonts-dejavu-core
+      - name: Test runtime probe reporting
+        run: python3 -m unittest discover -s scripts -p xb16_runtime_symbols.py -v
+      - name: Resolve entry imports in Darling and initialize AppKit
+        run: |
+          trap 'timeout 20 /opt/darling/bin/darling shutdown || true' EXIT
+          export XAUTHLOCALHOSTNAME="$(hostname)"
+          unset WAYLAND_DISPLAY
+          xvfb-run -a -s '-screen 0 1024x768x24 -nolisten tcp' python3 scripts/xb16_runtime_symbols.py comparison.json --output runtime-symbols.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb16-runtime-symbols
+          path: runtime-symbols.json
+          if-no-files-found: warn
           retention-days: 7
