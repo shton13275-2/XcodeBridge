@@ -357,3 +357,7 @@ Editor packaging now runs chained_symbol_inventory against the generated executa
 ### Final roadmap decision (2026-12-30)
 
 XB17 is the final numbered development stage, as explicitly directed by the project owner. Remaining roadmap: XB16-3 launch diagnostics; XB16-4 GUI compatibility; XB16-5 actual Xcode startup; XB17 practical IDE functionality (project creation/opening, editing/completion, build/IPA output, debugging, stability and performance). Do not introduce XB18 or further numbered stages. Unfinished requirements and fixes remain within their existing stages; completion requires recorded evidence, not merely a stage label. This is a roadmap decision, not a claim that Xcode currently runs or that all goals are achievable. Existing CI and input constraints remain unchanged.
+
+### XB16-3 diagnostic reporting validation
+
+Run 52679901631 successfully produced the editor chained-symbol report with one slice and zero chained imports. Linux and WSL2 runtime jobs and all feature gates except guest compiler passed. A dedicated unit test now verifies that a mocked missing-symbol resolver result survives report aggregation. This is reporting coverage, not a real nonempty chained-import binary test. CI pending.
