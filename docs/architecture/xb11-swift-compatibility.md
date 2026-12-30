@@ -132,3 +132,7 @@ Run 52539649422: WebKit configuration passed both hosts. Metal device returned n
 ### XB14 build correction
 
 Run 52541034664 failed at compilation because the Metal buffer fixture does not use string() or equal() from objc.h and -Werror promotes unused-function warnings. Both optional helpers are now static inline; warning policy is unchanged. Runtime jobs were skipped, so buffer behavior remains unknown. Revalidate before moving to XB15.
+
+### XB15 development tooling baseline
+
+Run 52541962846: WSL2 Metal buffer passed with Vulkan driver diagnostic; Linux returned exit 3 (no device). AppKit passed both; guest compiler gate failed. Linux initial Nightly step took approximately 22m47s, subsequent runtime step 2m11s. XB14 baseline is recorded, not full graphics compatibility. XB15 begins with bounded host --version probes for swiftc, swift-frontend, lldb and sourcekit-lsp, and guest which probes for the latter three. Host report is printed and written to the fixture output; guest report is separate. Discovery/version checks do not establish debugging or LSP functionality. No new dependencies, no Apple SDK downloads, existing gates unchanged. CI pending.
