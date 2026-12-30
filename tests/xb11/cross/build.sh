@@ -317,6 +317,44 @@ int main(void) {
 EOF
 "$bin/clang" "${cflags[@]}" -c "$tmp/swiftui-init-symbol.c" -o "$tmp/swiftui-init-symbol.o"
 "${ld64[@]}" "${ldflags[@]}" "$tmp/swiftui-init-symbol.o" -o "$out/swiftui-init-symbol"
+# Construct and destroy a real Text value using compiler-generated Swift ABI calls.
+cat > "$tmp/text-run.swift" <<'EOF'
+import SwiftUI
+@_silgen_name("puts") func puts(_ s: UnsafePointer<CChar>) -> Int32
+@inline(never) func exercise(_ value: String) {
+    let text = Text(value)
+    withExtendedLifetime(text) {
+        _ = "XB16_SWIFTUI_TEXT_OK".withCString { puts($0) }
+    }
+}
+exercise("XcodeBridge")
+EOF
+"$bin/swiftc" -target x86_64-apple-macosx13 -O -wmo -I "$tmp/modules" \
+  -module-cache-path "$tmp/cache" -Xfrontend -disable-all-autolinking \
+  -c "$tmp/text-run.swift" -o "$tmp/text-run.o"
+# Derive imports from the actual object. Only Text imports are assigned to SwiftUI;
+# Swift runtime imports are assigned to libswiftCore. No implementations are supplied.
+"$bin/llvm-nm" --undefined-only --format=darwin "$tmp/text-run.o" | tee "$out/xb16-text-run-imports.txt"
+python3 - "$out/xb16-text-run-imports.txt" "$tmp" <<'PY'
+import pathlib, sys, json
+source, root = map(pathlib.Path, sys.argv[1:])
+symbols = [line.split()[-1] for line in source.read_text().splitlines() if "(undefined)" in line]
+groups = {"SwiftUI": [], "swiftCore": []}
+for symbol in symbols:
+    if symbol.startswith("_$s7SwiftUI"):
+        groups["SwiftUI"].append(symbol)
+    elif symbol.startswith(("_$s", "_swift_")):
+        groups["swiftCore"].append(symbol)
+assert "_$s7SwiftUI4TextVyACxcSyRzlufC" in groups["SwiftUI"], symbols
+for name, path in [("SwiftUI", "/System/Library/Frameworks/SwiftUI.framework/SwiftUI"),
+                   ("swiftCore", "/usr/lib/swift/libswiftCore.dylib")]:
+    (root / (name + ".tbd")).write_text(
+        "--- !tapi-tbd\n".replace("\\n", "\n") +
+        "tbd-version: 4\ntargets: [ x86_64-macos ]\n" +
+        "install-name: " + path + "\nexports:\n  - targets: [ x86_64-macos ]\n" +
+        "    symbols: " + json.dumps(groups[name]) + "\n...\n")
+PY
+"${ld64[@]}" "${ldflags[@]}" "$tmp/text-run.o" "$tmp/SwiftUI.tbd" "$tmp/swiftCore.tbd" -o "$out/swift-text"
 # Build a relocatable app with its own framework and the captured Swift edit.
 editor="$here/../../xb16"
 app="$out/XB16Editor.app/Contents"
