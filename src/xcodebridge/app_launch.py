@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import shlex
 
 from xcodebridge.app_preflight import preflight
 
@@ -14,7 +15,9 @@ def launch(bundle, darling, timeout):
     if report["inventory"]["parse_errors"]:
         return {"status": "preflight_failed", "preflight": report}
     executable = bundle / report["entry"]
-    command = [str(darling), "/Volumes/SystemRoot" + str(executable)]
+    guest_entry = "/Volumes/SystemRoot" + str(executable)
+    command = [str(darling), "shell", "/bin/sh", "-c",
+               "exec " + shlex.quote(guest_entry)]
     result = {"preflight": report, "command": command, "runtime_verified": False}
     try:
         run = subprocess.run(command, capture_output=True, timeout=timeout)

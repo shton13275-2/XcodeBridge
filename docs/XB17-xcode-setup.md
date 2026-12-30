@@ -134,3 +134,7 @@ symbolic link, and parent-traversal rejection) were skipped locally because
 bsdtar is absent. Python CI now explicitly installs libarchive-tools to run
 both tests. Neither these fixtures nor successful CI establish that the
 actual Apple XIP uses the supported layout or that Xcode launches.
+
+## XB17-3: launch command alignment
+
+Python CI #630 passed 360 tests, including all seven XIP decoder tests. Inventory #41 passed all three jobs. The local app launcher now uses the same explicit Darling shell route as the verified XB16 runtime probe, with exec and shell quoting for bundle paths containing spaces. The mock launch test checks the command and preserves exit/timeout/error reporting. Actual Xcode acquisition and execution remain unverified; no Apple archive is transferred to CI. Darling integration #95 failed separately.
