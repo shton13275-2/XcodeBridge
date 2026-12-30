@@ -1,0 +1,70 @@
+/* Anonymous listener / endpoint, independent of launchd service registration. */
+typedef void *X;
+typedef unsigned long U;
+typedef void (^Handler)(X);
+extern void *dlopen(const char *,int);
+extern void *dlsym(void *,const char *);
+extern int puts(const char *);
+static X (*dictionary)(const char **,const X *,U);
+static void (*set_uint)(X,const char *,U);
+static U (*get_uint)(X,const char *);
+static X (*reply_for)(X);
+static void (*handle)(X,Handler);
+static void (*resume)(X);
+static void (*send_msg)(X,X);
+static void (*release)(X);
+static void (*cancel)(X);
+int main(void) {
+    X lib=dlopen("/usr/lib/system/libxpc.dylib",2);
+    if(!lib) return 1;
+#define LOAD(variable, name) if (!(variable=dlsym(lib,"xpc_" name))) return 2
+    LOAD(dictionary,"dictionary_create");
+    LOAD(set_uint,"dictionary_set_uint64");
+    LOAD(get_uint,"dictionary_get_uint64");
+    LOAD(reply_for,"dictionary_create_reply");
+    LOAD(handle,"connection_set_event_handler");
+    LOAD(resume,"connection_resume");
+    LOAD(send_msg,"connection_send_message");
+    LOAD(release,"release");
+    LOAD(cancel,"connection_cancel");
+    X (*listener_create)(const char *,X,U);
+    X (*endpoint_create)(X);
+    X (*client_create)(X);
+    X (*sync_reply)(X,X);
+    LOAD(listener_create,"connection_create_mach_service");
+    LOAD(endpoint_create,"endpoint_create");
+    LOAD(client_create,"connection_create_from_endpoint");
+    LOAD(sync_reply,"connection_send_message_with_reply_sync");
+    X msg=dictionary(0,0,0);
+    if(!msg) return 3;
+    set_uint(msg,"value",41);
+    if(get_uint(msg,"value")!=41) return 4;
+    puts("XB16_XPC_DICTIONARY_OK");
+    X listener=listener_create(0,0,1);
+    if(!listener) return 5;
+    handle(listener, ^(X peer) {
+        handle(peer, ^(X request) {
+            X reply=reply_for(request);
+            if(!reply) return;
+            set_uint(reply,"value",get_uint(request,"value")+1);
+            send_msg(peer,reply);
+            release(reply);
+        });
+        resume(peer);
+    });
+    resume(listener);
+    X endpoint=endpoint_create(listener);
+    if(!endpoint) return 6;
+    X client=client_create(endpoint);
+    if(!client) return 7;
+    handle(client, ^(X event) { (void)event; });
+    resume(client);
+    X answer=sync_reply(client,msg);
+    if(!answer || get_uint(answer,"value")!=42) return 8;
+    puts("XB16_XPC_REPLY_OK");
+    release(answer);
+    release(msg);
+    cancel(client);
+    cancel(listener);
+    return 0;
+}

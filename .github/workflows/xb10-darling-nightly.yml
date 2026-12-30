@@ -90,6 +90,8 @@ jobs:
         run: bash scripts/xb10_nightly_probe.sh "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/xb10-results"
       - name: Run host-built Swift binaries and collect independent guest and GUI reports
         run: bash tests/xb11/run_nightly.sh "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/xb10-results"
+      - name: Run live completion and compile exchange
+        run: bash tests/xb16/run_live.sh "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/xb10-results"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -150,7 +152,7 @@ jobs:
           $drive = $driveRoot.Substring(0,1).ToLowerInvariant()
           $relative = $workspace.Substring($driveRoot.Length).Replace([char]92,[char]47)
           $repo = "/mnt/$drive/$relative"
-          foreach ($path in @("scripts/xb10_nightly_probe.sh", "tests/xb11/run_nightly.sh")) {
+          foreach ($path in @("scripts/xb10_nightly_probe.sh", "tests/xb11/run_nightly.sh", "tests/xb16/run_live.sh")) {
             $script = (Get-Content -Raw $path) -replace "`r`n", "`n"
             $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($script))
             $quoted = $repo.Replace("'", "'\''")
@@ -175,7 +177,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [guest, appkit, xb15, xb16]
+        mode: [guest, appkit, xb15, xb16, xb16-live, xb16-xpc]
     steps:
       - uses: actions/checkout@v4
         with:

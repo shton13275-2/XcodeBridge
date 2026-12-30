@@ -159,6 +159,10 @@ EOF
 editor="$here/../../xb16"
 app="$out/XB16Editor.app/Contents"
 kit=XB16Kit.framework/XB16Kit
+"$bin/clang" "${cflags[@]}" -I"$here" -c "$editor/live_editor.c" -o "$tmp/live.o"
+"${ld64[@]}" "${ldflags[@]}" "$tmp/live.o" -o "$out/xb16-live"
+"$bin/clang" "${cflags[@]}" -fblocks -c "$editor/xpc.c" -o "$tmp/xpc.o"
+"${ld64[@]}" "${ldflags[@]}" "$tmp/xpc.o" -o "$out/xb16-xpc"
 mkdir -p "$app/MacOS" "$app/Frameworks/XB16Kit.framework"
 "$bin/clang" "${cflags[@]}" -c "$editor/kit.c" -o "$tmp/kit.o"
 "${ld64[@]}" -arch x86_64 -platform_version macos 13.0 13.0 -dylib \
@@ -167,6 +171,6 @@ mkdir -p "$app/MacOS" "$app/Frameworks/XB16Kit.framework"
 "${ld64[@]}" "${ldflags[@]}" -rpath @executable_path/../Frameworks \
   "$tmp/editor.o" "$app/Frameworks/$kit" -o "$app/MacOS/XB16Editor"
 PYTHONPATH="$here/../../../src" python3 "$editor/package.py" "$out"
-(cd "$out" && sha256sum swift-* window load-* metal-device webkit-config metal-buffer \
+(cd "$out" && sha256sum swift-* window load-* metal-device webkit-config metal-buffer xb16-live xb16-xpc \
   XB16Editor.app/Contents/{MacOS/XB16Editor,Frameworks/XB16Kit.framework/XB16Kit,Info.plist,Resources/*} \
   > xb11.sha256)

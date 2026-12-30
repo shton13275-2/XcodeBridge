@@ -241,3 +241,44 @@ Other architecture differences, including x86_64h, remain distinct. The tests
 cover exact install names, unsupported pairs, FAT slice selection and symbol
 resolution. The package log records both raw subtypes and the dependency edge.
 Darling still has to load the relocated framework and run the editor.
+
+### XB16 phase 2 — live editor tooling and XPC
+
+The [previous CI run](https://github.com/shton13275-2/XcodeBridge/actions/runs/52668581575)
+passed XB15 and XB16 on both hosts. XB16 phase 2 preserves those checks.
+The guest compiler check remains strict and failed in that run.
+
+- `xb16-live` creates an NSTextView in Darling and uses a private temporary
+  directory visible through /Volumes/SystemRoot. The editor writes its
+  actual draft, waits for the host to open it in SourceKit-LSP, changes
+  the declared member to xb16LiveMember, and writes the revised text.
+  The host sends didOpen and didChange version 2 to one running language
+  server. Both completion requests must return the corresponding member.
+  The editor applies the second result to the text view and saves its
+  actual edited document. The host verifies the exact source, closes the
+  language server, invokes the existing SDK-free compiler adapter, checks
+  the Mach-O header, runs the generated executable in Darling, then
+  acknowledges success to the waiting editor. There is no cached candidate
+  fallback. The exchange is bounded and uses atomic file publication.
+- The runtime hosts install the existing checksum-pinned Linux Swift toolchain
+  in their own temporary directories, and use Ubuntu's LLD. The toolchain
+  built for Ubuntu 24.04 is explicitly tested on Ubuntu 26.04. A native
+  library incompatibility is a failure, not an excuse to substitute a
+  recorded completion. On WSL2 the test runs as the baseline unprivileged
+  user. No Apple SDK is used. Run after baseline installation with
+  `bash tests/xb16/run_live.sh REPO RESULTS` on a disposable CI host.
+- `xb16-xpc` dynamically loads the pinned Darling libxpc at its published
+  install path, creates a dictionary containing 41, then creates an
+  anonymous listener, endpoint and client. A handler must receive the
+  request and create a reply containing 42. The bounded harness requires
+  the dictionary and reply markers and process exit 0. This is a same-process
+  endpoint test using the real XPC APIs, not a named launchd service or
+  separate-process/Xcode XPC compatibility claim. See the pinned
+  [Darling libxpc source](https://github.com/darlinghq/darling-libxpc/tree/d22357d130eeee86be96535555b54976b0fac74c).
+
+The separate xb16-live and xb16-xpc report jobs require success on both hosts.
+Inspect xb16-live.json and xb16-xpc.json in each observation artifact.
+The live fixture exercises programmatic editing and a live request/response
+exchange over local files; continuous typing, completion popup UI, general
+Swift projects, named XPC services, guest swiftc, WSLg and Xcode remain unverified.
+No SDKs, proprietary binaries, credentials or new Apple downloads are added.

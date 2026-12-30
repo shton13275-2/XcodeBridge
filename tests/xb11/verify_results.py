@@ -58,18 +58,34 @@ def passed(mode, report):
                 and report["timed_out"] is False
                 and [s for s in report["stdout"].splitlines() if s.startswith("XB16_")]
                 == ["XB16_BUNDLE_OK", "XB16_EDIT_OK", "XB16_EDITOR_OK"])
+    if mode == "xb16-live":
+        return (report["status"] == "passed" and report["revision1"]["member"] == "xb15Member"
+                and report["revision2"]["member"] == "xb16LiveMember"
+                and all(report[key]["count"] > 0 for key in ("revision1", "revision2"))
+                and report["lsp_shutdown"] is True and report["compiler"]["exit_code"] == 0
+                and len(report["edited_sha256"]) == len(report["macho_sha256"]) == 64
+                and report["runtime"]["exit_code"] == 0 and report["runtime"]["timed_out"] is False
+                and "XB15_SWIFT_OK" in report["runtime"]["stdout"].splitlines()
+                and report["editor_exit"] == 0 and report["editor_stdout"].splitlines()
+                == ["XB16_LIVE_EDIT_OK", "XB16_LIVE_BUILD_OK"])
+    if mode == "xb16-xpc":
+        return (report["status"] == "passed" and report["exit_code"] == 0
+                and report["timed_out"] is False and report["marker_and_exit_passed"] is True
+                and report["stdout"].splitlines()
+                == ["XB16_XPC_DICTIONARY_OK", "XB16_XPC_REPLY_OK"])
     raise ValueError(mode)
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["guest", "appkit", "xb15", "xb16"])
+    parser.add_argument("mode", choices=["guest", "appkit", "xb15", "xb16", "xb16-live", "xb16-xpc"])
     parser.add_argument("reports", type=Path)
     args = parser.parse_args()
     if args.mode == "xb15":
         return verify_xb15(args.reports)
     name = {"guest": "swift-observation.json", "appkit": "appkit.json",
-            "xb16": "xb16-editor.json"}[args.mode]
+            "xb16": "xb16-editor.json", "xb16-live": "xb16-live.json",
+            "xb16-xpc": "xb16-xpc.json"}[args.mode]
     ok = True
     for host in ("linux", "wsl2"):
         path = args.reports / f"xb11-{host}-observations" / name

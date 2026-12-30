@@ -21,14 +21,14 @@ def completion_input(source):
     return prefix + after, position
 
 
-def completion_result(result, position):
+def completion_result(result, position, member=MEMBER):
     items = result.get("items") if isinstance(result, dict) else result
     if items is None:
         return 0, None
     if not isinstance(items, list):
         raise ValueError("invalid completion result")
     for item in items:
-        if item.get("filterText", item.get("label")) != MEMBER:
+        if item.get("filterText", item.get("label")) != member:
             continue
         edit = item.get("textEdit")
         if edit is None:
@@ -37,7 +37,7 @@ def completion_result(result, position):
             if edit.get("range") != {"start": position, "end": position}:
                 continue
             inserted = edit.get("newText")
-        if inserted == MEMBER:
+        if inserted == member:
             return len(items), inserted
     return len(items), None
 

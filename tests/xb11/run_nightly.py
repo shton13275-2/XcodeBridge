@@ -180,6 +180,8 @@ def main():
         editor = run_fixture(bundle / "Contents/MacOS/XB16Editor", "XB16_EDITOR_OK",
                              args.results / "xb16-editor.png", bundle=bundle, title="XcodeBridge-XB16")
         write_report(args.results, "xb16-editor.json", editor)
+        xpc = run_fixture(args.fixtures / "xb16-xpc", "XB16_XPC_REPLY_OK")
+        write_report(args.results, "xb16-xpc.json", xpc)
         loads = {}
         for name in ("Combine", "SwiftUI", "SwiftUICore", "AttributeGraph", "Metal", "WebKit"):
             loads[name] = run_fixture(args.fixtures / ("load-" + name), "XB13_LOAD_OK")
