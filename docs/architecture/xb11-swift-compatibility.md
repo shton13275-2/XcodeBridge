@@ -136,3 +136,7 @@ Run 52541034664 failed at compilation because the Metal buffer fixture does not 
 ### XB15 development tooling baseline
 
 Run 52541962846: WSL2 Metal buffer passed with Vulkan driver diagnostic; Linux returned exit 3 (no device). AppKit passed both; guest compiler gate failed. Linux initial Nightly step took approximately 22m47s, subsequent runtime step 2m11s. XB14 baseline is recorded, not full graphics compatibility. XB15 begins with bounded host --version probes for swiftc, swift-frontend, lldb and sourcekit-lsp, and guest which probes for the latter three. Host report is printed and written to the fixture output; guest report is separate. Discovery/version checks do not establish debugging or LSP functionality. No new dependencies, no Apple SDK downloads, existing gates unchanged. CI pending.
+
+### XB15 protocol and debugger smoke tests
+
+Run 52661127389 confirmed host swiftc, swift-frontend and lldb version commands. SourceKit-LSP rejected --version; use --help instead. Both guests resolved /usr/bin/lldb but not sourcekit-lsp or swift-frontend via which. New probes test guest LLDB --version with default and DarlingCLT developer directories, and host SourceKit-LSP framed JSON-RPC initialize/initialized/shutdown/exit with bounded waits and cleanup. Completion capability advertisement is recorded, not actual completion results. These remain observational, with existing gates unchanged. No proprietary SDK or new dependency. CI pending.
