@@ -302,6 +302,21 @@ EOF
   -c "$tmp/text-client.swift" -o "$tmp/text-client.o"
 "$bin/llvm-nm" --undefined-only --format=darwin "$tmp/text-client.o" | tee "$out/xb16-swiftui-client-imports.txt"
 grep -Fq 'SwiftUI4TextV' "$out/xb16-swiftui-client-imports.txt"
+# Resolve the exact initializer import emitted by the Swift compiler.
+cat > "$tmp/swiftui-init-symbol.c" <<'EOF'
+extern void *dlopen(const char *, int);
+extern void *dlsym(void *, const char *);
+extern int puts(const char *);
+int main(void) {
+    void *lib = dlopen("/System/Library/Frameworks/SwiftUI.framework/SwiftUI", 2);
+    if (!lib) return 1;
+    if (!dlsym(lib, "$s7SwiftUI4TextVyACxcSyRzlufC")) return 2;
+    puts("XB16_SWIFTUI_INIT_SYMBOL_OK");
+    return 0;
+}
+EOF
+"$bin/clang" "${cflags[@]}" -c "$tmp/swiftui-init-symbol.c" -o "$tmp/swiftui-init-symbol.o"
+"${ld64[@]}" "${ldflags[@]}" "$tmp/swiftui-init-symbol.o" -o "$out/swiftui-init-symbol"
 # Build a relocatable app with its own framework and the captured Swift edit.
 editor="$here/../../xb16"
 app="$out/XB16Editor.app/Contents"
@@ -340,6 +355,6 @@ report = {"with_provider": with_provider, "without_provider": without_provider}
 output.write_text(json.dumps(report, indent=2) + "\n")
 print("XB16 chained validation", json.dumps(report), flush=True)
 PY
-(cd "$out" && sha256sum swift-* window load-* metal-device webkit-config metal-buffer quartz-layer cg-bitmap swiftui-symbol swiftui-metadata swiftui-layout xb16-live xb16-xpc \
+(cd "$out" && sha256sum swift-* window load-* metal-device webkit-config metal-buffer quartz-layer cg-bitmap swiftui-symbol swiftui-metadata swiftui-layout swiftui-init-symbol xb16-live xb16-xpc \
   XB16Editor.app/Contents/{MacOS/XB16Editor,Frameworks/XB16Kit.framework/XB16Kit,Info.plist,Resources/*} \
   > xb11.sha256)
