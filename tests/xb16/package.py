@@ -6,6 +6,8 @@ import plistlib
 import sys
 
 from xcodebridge.bundle_analysis import analyze_bundle
+from xcodebridge.launch_inventory import summarize
+from xcodebridge.dependencies import analyze_files
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "xb11/cross"))
 from xb15_lsp import MEMBER, SOURCE, completion_input
@@ -55,6 +57,14 @@ def package(host):
               for image in analysis["dependency_analysis"]["images"]]
     print("XB16 Mach-O images", images, flush=True)
     dependency = check_dependency(analysis)
+    inventory = summarize(analyze_files([bundle / 'Contents/MacOS/XB16Editor',
+                                         bundle / 'Contents/Frameworks' / KIT]))
+    if inventory['parse_errors'] or not any(
+            row['dependency'] == '@rpath/' + KIT and row['category'] == 'explicit_input_match'
+            for row in inventory['dependencies']):
+        raise ValueError('XB16 launch inventory did not confirm the fixture framework')
+    (host / 'xb16-launch-inventory.json').write_text(json.dumps(inventory, indent=2) + '\n')
+    print('XB16 launch inventory', json.dumps(inventory), flush=True)
     result = {"completion_ready": ready, "dependency": dependency, "images": images}
     (host / "xb16-bundle.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result, indent=2))
