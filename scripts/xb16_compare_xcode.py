@@ -126,14 +126,13 @@ def reexport_evidence(root, dependency, symbol, inspect, cache):
                     return name
             key = ("reexports", name)
             if key not in cache:
-                output = subprocess.check_output(
-                    ["llvm-objdump", "--macho", "--arch=x86_64", "--all-headers", str(path)],
-                    text=True, timeout=60)
-                cache[key] = re.findall(
-                    r"(?m)^\\s*cmd LC_REEXPORT_DYLIB\\s*\\n\\s*cmdsize \\d+\\s*\\n\\s*name (.+?) \\(offset \\d+\\)", output)
+                from xcodebridge.macho import parse_file
+                parsed = parse_file(path)
+                cache[key] = [cmd.details["path"] for sl in parsed.slices
+                              if sl.image.cpu_type == 0x01000007
+                              for cmd in sl.image.commands
+                              if cmd.name == "LC_REEXPORT_DYLIB"]
                 print("Reexport dependencies:", name, cache[key])
-                if not cache[key]:
-                    print("Reexport header evidence:", name, output[:12000])
             pending.extend(cache[key])
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
             print("Reexport inspection failed:", name, str(error))
