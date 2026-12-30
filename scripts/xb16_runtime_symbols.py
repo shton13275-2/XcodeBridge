@@ -14,8 +14,20 @@ ROOT = Path(__file__).resolve().parents[1]
 DARLING = "/opt/darling/bin/darling"
 C_SOURCE = r'''
 #include "objc.h"
+static void report_developer_dir(void) {
+    Object system = dlopen("/usr/lib/libSystem.B.dylib", 2);
+    if (!system) return;
+    const char *(*lookup)(const char *) = (const char *(*)(const char *))dlsym(system, "getenv");
+    if (!lookup) return;
+    const char *developer = lookup("DEVELOPER_DIR");
+    if (developer) {
+        puts("DEVELOPER_DIR_OK");
+        puts(developer);
+    }
+}
 int main(int argc, char **argv) {
     if (argc == 1) {
+        report_developer_dir();
         if (!load_runtime("/System/Library/Frameworks/AppKit.framework/AppKit")) return 10;
         puts("OBJC_OK");
         Object pool = get(cls("NSAutoreleasePool"), "new");
@@ -107,15 +119,21 @@ def bundle_launch(binary, parent):
     app = parent / "XB17 Launch Probe.app"
     entry = app / "Contents/MacOS/Probe"
     entry.parent.mkdir(parents=True)
+    (app / "Contents/Developer").mkdir()
     shutil.copy2(binary, entry)
     (app / "Contents/Info.plist").write_bytes(plistlib.dumps({
         "CFBundleIdentifier": "org.xcodebridge.launch-probe",
         "CFBundleExecutable": "Probe", "CFBundleShortVersionString": "1.0"}))
-    result = launch(app, DARLING, 120, entry_only=True)
+    result = launch(app, DARLING, 120, entry_only=True, bundle_developer_dir=True)
+    lines = result.get("stdout", "").splitlines()
+    expected_developer = "/Volumes/SystemRoot" + str((app / "Contents/Developer").resolve())
+    developer_ok = any(lines[i:i+2] == ["DEVELOPER_DIR_OK", expected_developer]
+                       for i in range(len(lines)))
     passed = (result["status"] == "exited" and result.get("exit_code") == 0
-              and init_markers(result.get("stdout", "")))
+              and init_markers(result.get("stdout", "")) and developer_ok)
     return {"status": "passed" if passed else "failed",
             "fixture": "sdk_free_project_bundle", "launch": result,
+            "developer_dir_verified": developer_ok,
             "xcode_executed": False}
 
 
@@ -160,18 +178,22 @@ class Tests(unittest.TestCase):
 
     def test_bundle_launch_requires_markers(self):
         from unittest.mock import patch
-        for stdout, expected in (("OBJC_OK\nFOUNDATION_OK\nAPPKIT_OK\n", "passed"),
-                                 ("OBJC_OK\n", "failed")):
+        for mode, expected in (("correct", "passed"), ("missing", "failed"), ("wrong", "failed")):
             with tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 binary = root / "probe"
                 binary.write_bytes(b"synthetic")
                 binary.chmod(0o700)
+                app = root / "XB17 Launch Probe.app"
+                guest = "/Volumes/SystemRoot" + str((app / "Contents/Developer").resolve())
+                stdout = "OBJC_OK\nFOUNDATION_OK\nAPPKIT_OK\n"
+                if mode != "missing":
+                    stdout = "DEVELOPER_DIR_OK\n" + (guest if mode == "correct" else "/wrong") + "\n" + stdout
                 with patch("xcodebridge.app_launch.launch", return_value={
                         "status": "exited", "exit_code": 0, "stdout": stdout}) as launch:
                     result = bundle_launch(binary, root)
-                    app = root / "XB17 Launch Probe.app"
-                    launch.assert_called_once_with(app, DARLING, 120, entry_only=True)
+                    launch.assert_called_once_with(app, DARLING, 120, entry_only=True,
+                                                   bundle_developer_dir=True)
                     self.assertEqual((app / "Contents/MacOS/Probe").read_bytes(), b"synthetic")
                     self.assertEqual(result["status"], expected)
                     self.assertFalse(result["xcode_executed"])

@@ -7,6 +7,8 @@ on:
       - 'scripts/xb16_select_xcode.py'
       - 'scripts/xb16_compare_xcode.py'
       - 'scripts/xb16_runtime_symbols.py'
+      - 'scripts/xb18_native_reference.py'
+      - 'tests/test_xb18_native_reference.py'
       - 'src/xcodebridge/app_launch.py'
       - 'src/xcodebridge/app_preflight.py'
       - 'src/xcodebridge/xcode_setup.py'
@@ -35,12 +37,19 @@ jobs:
           bundle="$(dirname "$(dirname "$DEVELOPER_DIR")")"
           du -sk "$bundle" | tee xcode-size.txt
           df -Pk "$bundle" | tee -a xcode-size.txt
+      - name: Observe real installed Xcode natively and check official download endpoint
+        timeout-minutes: 4
+        continue-on-error: true
+        run: |
+          export DEVELOPER_DIR="$(python3 scripts/xb16_select_xcode.py)"
+          PYTHONPATH=src python3 scripts/xb18_native_reference.py --developer-dir "$DEVELOPER_DIR" --observe-launch --output xcode-native-reference.json
       - uses: actions/upload-artifact@v4
         with:
           name: xb16-xcode-metadata
           path: |
             xcode-inventory.json
             xcode-size.txt
+            xcode-native-reference.json
           if-no-files-found: error
           retention-days: 7
   compare:

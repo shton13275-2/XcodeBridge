@@ -2,9 +2,7 @@
 
 This stage connects the existing local app preflight/launch harness to a local
 setup command. It does not change the CI policy: hosted CI transfers only
-diagnostic metadata, never Xcode or Apple SDK artifacts. Actual archive
-acquisition, extraction and launch are blocked in GitHub Actions. Use only
-authorized local material and a normal unprivileged user.
+diagnostic metadata, never Xcode or Apple SDK artifacts. Actual archive acquisition/extraction and the non-macOS Xcode launch are blocked in hosted GitHub Actions. XB18 adds an in-place native macOS reference on the already-installed runner Xcode, without copying any Apple bytes to other jobs. Use only authorized local material and a normal unprivileged user.
 
 ## Verified baseline (before this change)
 
@@ -193,3 +191,58 @@ eight-minute timeout (manual #46 completed setup in under a minute).
 
 Actual Xcode invocation still requires an authorized local Xcode bundle.
 The new CI gate validates launch plumbing, not Xcode startup or WSLg.
+
+
+## XB18: real native baseline and explicit developer environment
+
+Baseline at 267f89a: Python #634 passed all 362 tests; LLVM #452 and
+Windows API #540 passed. Automatic inventory #47 had a cancelled first
+job, but manual #48 (52785561125) passed all three jobs and supersedes
+that result. Both Linux and WSL2 resolved the 32 entry imports, launched
+the SDK-free .app through the XB17 launch API, and initialized AppKit;
+all seven synthetic XIP tests passed under WSL2. Darling #99 still
+failed only its independent guest compiler gate: the default xcrun
+attempted the absent /Library/Developer/CommandLineTools/usr/bin/xcrun
+on both hosts.
+
+- The local Xcode launcher now sets DEVELOPER_DIR to the selected
+  Xcode.app's contained Contents/Developer directory using its guest
+  /Volumes/SystemRoot path. No global xcode-select state is changed.
+  It separately records a bounded xcrun --find swiftc result before
+  the actual launch; failure does not prevent the GUI attempt.
+  --default-developer-dir restores the earlier launch environment
+  for comparison. The new setting does not prove that xcrun works.
+- The same SDK-free Mach-O bundle in the inventory workflow now
+  verifies DEVELOPER_DIR inside its process, including a path with
+  spaces. Both hosts require DEVELOPER_DIR_OK in addition to the
+  three original Objective-C/Foundation/AppKit markers.
+- The macOS inventory job now records xcode-native-reference.json
+  for its already-installed Xcode: actual entry parser outcome,
+  native xcrun --find results for swiftc/xcodebuild/xcrun, and
+  whether the actual native executable starts and remains running
+  during a 12-second observation. The process started by this probe
+  is terminated after observation. No GUI window, Xcode completion,
+  debugger, or Windows execution is inferred from process survival.
+- The same macOS reference checks the pinned official Universal XIP
+  account URL with a four-byte Range request, reads only archive
+  magic, and records the response category (including rejected
+  redirect, non-XAR, HTTP error or network error). It never downloads
+  the archive to disk, sends login data or bypasses account access.
+  A recognized header alone does not establish that the full archive
+  is accessible or matches SHA-256.
+- Native observations are informational; Linux/WSL2 synthetic
+  runtime gates still determine their compatibility test outcome.
+  Raw native process logs and proprietary software are not uploaded.
+
+The existing local preparation command from XB17-4 now selects the
+bundle's developer environment automatically. To launch an already
+prepared authorized bundle without re-downloading or re-extracting:
+
+    PYTHONPATH=src python3 -m xcodebridge.xcode_setup --bundle "$HOME/.local/share/xcodebridge/Xcode.app" --version 26.6 --execute --timeout 60 --output build/xb18/first-launch.json
+
+The source must actually exist. The JSON remains local: examine
+launch.guest_toolchain, launch.diagnostic, launch.exit_code, launch.stdout and launch.stderr.
+A valid exit or timeout alone is still not proof of Xcode boot.
+The hosted non-macOS CI restriction remains: no Xcode archive or
+bundle transfer to those jobs. An actual Xcode input available in
+an authorized WSL2 test environment is the remaining requirement.

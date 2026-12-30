@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from xcodebridge.app_launch import launch
+from xcodebridge.app_launch import launch, guest_command
 from xcodebridge.app_preflight import preflight
 
 
@@ -64,4 +64,42 @@ class AppLaunchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             with patch("xcodebridge.app_launch.subprocess.run") as run:
                 self.assertEqual(launch(Path(directory), "darling", 30)["status"], "preflight_failed")
+                run.assert_not_called()
+
+    def test_bundle_toolchain_is_explicit_and_failure_does_not_block_launch(self):
+        with tempfile.TemporaryDirectory(prefix="app with spaces '") as directory:
+            app = Path(directory)
+            developer = app / "Contents/Developer"
+            developer.mkdir(parents=True)
+            report = {"entry": "Contents/MacOS/Test", "inventory": {"parse_errors": []},
+                      "entry_x86_64_executable": True}
+            guest = "/Volumes/SystemRoot" + str(developer)
+            import shlex
+            with patch("xcodebridge.app_launch.preflight", return_value=report), patch(
+                    "xcodebridge.app_launch.subprocess.run", side_effect=[
+                        subprocess.CompletedProcess([], 1, b"", b"xcrun: developer path invalid"),
+                        subprocess.CompletedProcess([], 0, b"APPKIT_OK", b"")]) as run:
+                result = launch(app, "darling", 30, entry_only=True,
+                                bundle_developer_dir=True, probe_toolchain=True)
+                self.assertEqual(result["status"], "exited")
+                self.assertEqual(result["guest_toolchain"]["status"], "failed")
+                self.assertEqual(result["guest_developer_dir"], guest)
+                self.assertEqual(run.call_args_list[0].args[0], guest_command(
+                    "darling", "/usr/bin/xcrun", guest, ("--find", "swiftc")))
+                self.assertIn("export DEVELOPER_DIR=" + shlex.quote(guest) + "; ",
+                              run.call_args_list[1].args[0][-1])
+                self.assertFalse(result["runtime_verified"])
+
+    def test_developer_dir_must_not_escape_bundle(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            app = root / "Probe.app"
+            (app / "Contents").mkdir(parents=True)
+            (app / "Contents/Developer").symlink_to(root, target_is_directory=True)
+            report = {"entry": "Contents/MacOS/Test", "inventory": {"parse_errors": []},
+                      "entry_x86_64_executable": True}
+            with patch("xcodebridge.app_launch.preflight", return_value=report), patch(
+                    "xcodebridge.app_launch.subprocess.run") as run:
+                self.assertEqual(launch(app, "darling", 30, bundle_developer_dir=True)["status"],
+                                 "preflight_failed")
                 run.assert_not_called()
