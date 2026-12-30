@@ -177,6 +177,42 @@ int main(void) {
 EOF
 "$bin/clang" "${cflags[@]}" -I"$here" -c "$tmp/quartz-layer.c" -o "$tmp/quartz-layer.o"
 "${ld64[@]}" "${ldflags[@]}" "$tmp/quartz-layer.o" -o "$out/quartz-layer"
+# XB16-4: exercise CPU bitmap rendering with explicit RGBA byte order.
+cat > "$tmp/cg-bitmap.c" <<'EOF'
+extern void *dlopen(const char *, int);
+extern void *dlsym(void *, const char *);
+extern int puts(const char *);
+typedef unsigned long Size;
+typedef struct { double x, y, width, height; } Rect;
+int main(void) {
+    void *lib = dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", 2);
+    if (!lib) return 1;
+    void *(*space)(void) = (void *(*)(void))dlsym(lib, "CGColorSpaceCreateDeviceRGB");
+    void *(*create)(void *, Size, Size, Size, Size, void *, unsigned int) =
+        (void *(*)(void *, Size, Size, Size, Size, void *, unsigned int))dlsym(lib, "CGBitmapContextCreate");
+    void (*color)(void *, double, double, double, double) =
+        (void (*)(void *, double, double, double, double))dlsym(lib, "CGContextSetRGBFillColor");
+    void (*fill)(void *, Rect) = (void (*)(void *, Rect))dlsym(lib, "CGContextFillRect");
+    void (*release)(void *) = (void (*)(void *))dlsym(lib, "CGContextRelease");
+    void (*release_space)(void *) = (void (*)(void *))dlsym(lib, "CGColorSpaceRelease");
+    if (!space || !create || !color || !fill || !release || !release_space) return 2;
+    unsigned char pixels[64] = {0};
+    void *rgb = space();
+    if (!rgb) return 3;
+    void *ctx = create(pixels, 4, 4, 8, 16, rgb, 0x4001);
+    if (!ctx) { release_space(rgb); return 4; }
+    color(ctx, 1, 0, 0, 1);
+    fill(ctx, (Rect){0, 0, 4, 4});
+    release(ctx);
+    release_space(rgb);
+    for (Size i = 0; i < sizeof pixels; i += 4)
+        if (pixels[i] != 255 || pixels[i+1] || pixels[i+2] || pixels[i+3] != 255) return 5;
+    puts("XB16_CG_BITMAP_OK");
+    return 0;
+}
+EOF
+"$bin/clang" "${cflags[@]}" -c "$tmp/cg-bitmap.c" -o "$tmp/cg-bitmap.o"
+"${ld64[@]}" "${ldflags[@]}" "$tmp/cg-bitmap.o" -o "$out/cg-bitmap"
 # Build a relocatable app with its own framework and the captured Swift edit.
 editor="$here/../../xb16"
 app="$out/XB16Editor.app/Contents"
@@ -215,6 +251,6 @@ report = {"with_provider": with_provider, "without_provider": without_provider}
 output.write_text(json.dumps(report, indent=2) + "\n")
 print("XB16 chained validation", json.dumps(report), flush=True)
 PY
-(cd "$out" && sha256sum swift-* window load-* metal-device webkit-config metal-buffer quartz-layer xb16-live xb16-xpc \
+(cd "$out" && sha256sum swift-* window load-* metal-device webkit-config metal-buffer quartz-layer cg-bitmap xb16-live xb16-xpc \
   XB16Editor.app/Contents/{MacOS/XB16Editor,Frameworks/XB16Kit.framework/XB16Kit,Info.plist,Resources/*} \
   > xb11.sha256)
