@@ -337,3 +337,7 @@ Run 52674234923 passed XB16 live editing, host compilation and execution, and XP
 ### XB16-3 inventory results
 
 Run 52675804209 produced matching Linux and WSL2 framework-name inventories. DVTFoundation, DVTKit, IDEFoundation, IDEKit and SourceKit were not found by the name scan. CoreAnimation had no same-named framework; QuartzCore and CoreGraphics were found, as were MobileDevice and CoreSimulator (the latter under /Library/Developer/PrivateFrameworks). These are presence observations, not API compatibility results. SourceKit-LSP host success is independent of guest SourceKit framework presence. XB15, XB16, XB16-live, XB16-xpc and AppKit gates passed; the guest compiler gate failed. Next, inspect explicit application Mach-O inputs and distinguish bundled dependencies from system runtime requirements. No Xcode launch has been verified.
+
+### XB16-3 static launch inventory
+
+Run `PYTHONPATH=src python -m xcodebridge.launch_inventory <explicit Mach-O files>` to classify dependency edges as explicit input matches, unverified system runtime requirements, unresolved relative references or other unresolved references. The report preserves parse errors and never asserts runtime verification. Explicit matches do not establish bundle ownership or actual dyld resolution. No embedded paths are opened automatically. Unit coverage added in tests/test_launch_inventory.py; CI pending. No Xcode input was examined.
