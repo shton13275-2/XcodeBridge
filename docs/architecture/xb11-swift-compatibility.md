@@ -325,3 +325,7 @@ existing XB15, XB16 and AppKit checks. The compact WSL2 extraction completed
 and downloaded the signed Noble dependencies. Its remaining startup error
 was missing libncurses.so.6, so the WSL2 setup now installs the native
 Ubuntu libncurses6 package and logs ldd for the three Linux tools.
+
+### XB16 live completion recovery
+
+The Linux run 52671792414 reported successful XPC dictionary and reply markers but failed to obtain xb16LiveMember after didChange. WSL2 was cancelled. The live probe now retries with a fresh document URI only after the expected missing-member error. It records revision2_transport as didChange or reopen_new_uri; the latter does not establish incremental synchronization compatibility. Both paths still require the actual new completion, edited source verification, compilation and execution. Validation of this change is pending CI. No Apple SDK or proprietary toolchain is introduced.
