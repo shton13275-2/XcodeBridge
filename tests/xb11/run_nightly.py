@@ -142,6 +142,8 @@ def main():
         development = {}
         for name in ("lldb", "sourcekit-lsp", "swift-frontend"):
             development[name] = guest.command(DARLING, ["/usr/bin/which", name])
+        development["lldb_version"] = guest.command(DARLING, ["/usr/bin/lldb", "--version"])
+        development["lldb_clt_version"] = guest.command(DARLING, ["/usr/bin/env", "DEVELOPER_DIR=" + DARLING_CLT, "/usr/bin/lldb", "--version"])
         write_report(args.results, "xb15-guest-tools.json", development)
         scan["startup"] = guest.command(DARLING, ["uname", "-s"])
         for name in ("ld", "swiftc"):
