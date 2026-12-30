@@ -12,6 +12,20 @@ def command(*args):
     return subprocess.check_output(args, text=True, timeout=60).strip()
 
 
+def parse_entry_imports(output):
+    imports, unparsed = [], 0
+    for line in output.splitlines():
+        if "(undefined)" not in line:
+            continue
+        match = re.search(r"\(undefined\)\s+(.*?)\bexternal\s+(\S+)(?:\s+\(from (.+?)\))?\s*$", line)
+        if not match:
+            unparsed += 1
+            continue
+        imports.append({"symbol": match[2], "provider": match[3],
+                        "weak": "weak" in match[1].split()})
+    return {"status": "collected", "imports": imports, "unparsed_lines": unparsed}
+
+
 def main():
     developer = Path(os.environ.get("DEVELOPER_DIR") or command("xcode-select", "-p")).resolve()
     bundle = developer.parent.parent
@@ -54,7 +68,12 @@ def main():
                            "dependencies": command("otool", "-arch", "x86_64", "-L", str(binary)).splitlines()[1:]})
         except (subprocess.SubprocessError, OSError) as error:
             errors.append({"path": relative, "error": str(error)})
-    report = {"xcode_version": command("xcodebuild", "-version"),
+    try:
+        entry_imports = parse_entry_imports(command("nm", "-arch", "x86_64", "-m", "-u", str(entry)))
+    except (subprocess.SubprocessError, OSError) as error:
+        entry_imports = {"status": "inspection_failed", "error": str(error), "imports": []}
+    print("Entry imports:", entry_imports["status"], len(entry_imports["imports"]))
+    report = {"entry_imports": entry_imports, "xcode_version": command("xcodebuild", "-version"),
               "bundle_identifier": info.get("CFBundleIdentifier"),
               "entry": str(entry.relative_to(bundle)), "images": images,
               "errors": errors, "runtime_verified": False,
@@ -68,3 +87,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
