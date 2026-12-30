@@ -6,6 +6,7 @@ import plistlib
 import sys
 
 from xcodebridge.bundle_analysis import analyze_bundle
+from xcodebridge.app_preflight import preflight
 from xcodebridge.launch_inventory import summarize, chained_symbol_inventory
 from xcodebridge.macho import parse_file
 from xcodebridge.dependencies import analyze_files
@@ -73,6 +74,11 @@ def package(host):
         raise ValueError('invalid static symbol inventory')
     (host / 'xb16-chained-symbols.json').write_text(json.dumps(symbols, indent=2) + '\n')
     print('XB16 chained symbols', json.dumps(symbols), flush=True)
+    startup = preflight(bundle)
+    if startup["binary_count"] != 2 or startup["inventory"]["parse_errors"]:
+        raise ValueError("app preflight did not discover both fixture images")
+    (host / "xb16-app-preflight.json").write_text(json.dumps(startup, indent=2) + "\n")
+    print("XB16 app preflight", json.dumps(startup), flush=True)
     result = {"completion_ready": ready, "dependency": dependency, "images": images}
     (host / "xb16-bundle.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result, indent=2))
