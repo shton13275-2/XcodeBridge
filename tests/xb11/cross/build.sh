@@ -215,6 +215,21 @@ int main(void) {
 EOF
 "$bin/clang" "${cflags[@]}" -c "$tmp/cg-bitmap.c" -o "$tmp/cg-bitmap.o"
 "${ld64[@]}" "${ldflags[@]}" "$tmp/cg-bitmap.o" -o "$out/cg-bitmap"
+# XB16-4: inspect SwiftUI exported entry points without guessing Swift ABI calls.
+cat > "$tmp/swiftui-symbol.c" <<'EOF'
+extern void *dlopen(const char *, int);
+extern void *dlsym(void *, const char *);
+extern int puts(const char *);
+int main(void) {
+    void *lib = dlopen("/System/Library/Frameworks/SwiftUI.framework/SwiftUI", 2);
+    if (!lib) return 1;
+    if (!dlsym(lib, "$s7SwiftUI4TextVMa")) return 2;
+    puts("XB16_SWIFTUI_TEXT_SYMBOL_OK");
+    return 0;
+}
+EOF
+"$bin/clang" "${cflags[@]}" -c "$tmp/swiftui-symbol.c" -o "$tmp/swiftui-symbol.o"
+"${ld64[@]}" "${ldflags[@]}" "$tmp/swiftui-symbol.o" -o "$out/swiftui-symbol"
 # Build a relocatable app with its own framework and the captured Swift edit.
 editor="$here/../../xb16"
 app="$out/XB16Editor.app/Contents"
@@ -253,6 +268,6 @@ report = {"with_provider": with_provider, "without_provider": without_provider}
 output.write_text(json.dumps(report, indent=2) + "\n")
 print("XB16 chained validation", json.dumps(report), flush=True)
 PY
-(cd "$out" && sha256sum swift-* window load-* metal-device webkit-config metal-buffer quartz-layer cg-bitmap xb16-live xb16-xpc \
+(cd "$out" && sha256sum swift-* window load-* metal-device webkit-config metal-buffer quartz-layer cg-bitmap swiftui-symbol xb16-live xb16-xpc \
   XB16Editor.app/Contents/{MacOS/XB16Editor,Frameworks/XB16Kit.framework/XB16Kit,Info.plist,Resources/*} \
   > xb11.sha256)
