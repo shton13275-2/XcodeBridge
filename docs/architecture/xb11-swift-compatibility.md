@@ -349,3 +349,7 @@ Run 52677027211 passed the existing AppKit, XB15, XB16, live and XPC gates on bo
 ### XB16-3 chained symbol diagnostics
 
 Run 52678288314 confirmed the actual editor launch inventory: one explicit framework match, two libSystem system dependency edges, no parse errors. Python, LLVM and Windows API workflows passed; only the independent guest compiler gate failed in the Darling workflow. The launch inventory CLI now accepts --chained-symbols to report chained import metadata per architecture slice using explicit providers and the existing resolver. Duplicate provider install names are excluded and reported. This does not cover legacy bind streams or prove runtime symbol availability; zero imports is not a readiness result. New option validation is pending CI and dedicated fixture coverage.
+
+### XB16-3 symbol inventory fixture
+
+Editor packaging now runs chained_symbol_inventory against the generated executable with the explicit XB16Kit provider and writes xb16-chained-symbols.json. The gate checks that slice reporting works and that runtime verification is not asserted. It does not require nonzero chained imports, so a legacy-bind-only fixture cannot demonstrate chained symbol resolution. CI and nonempty chained-import fixture coverage remain pending.
