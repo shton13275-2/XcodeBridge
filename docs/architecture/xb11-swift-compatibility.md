@@ -341,3 +341,7 @@ Run 52675804209 produced matching Linux and WSL2 framework-name inventories. DVT
 ### XB16-3 static launch inventory
 
 Run `PYTHONPATH=src python -m xcodebridge.launch_inventory <explicit Mach-O files>` to classify dependency edges as explicit input matches, unverified system runtime requirements, unresolved relative references or other unresolved references. The report preserves parse errors and never asserts runtime verification. Explicit matches do not establish bundle ownership or actual dyld resolution. No embedded paths are opened automatically. Unit coverage added in tests/test_launch_inventory.py; CI pending. No Xcode input was examined.
+
+### XB16-3 real fixture integration
+
+Run 52677027211 passed the existing AppKit, XB15, XB16, live and XPC gates on both hosts; the guest compiler gate remained failed. The new launch inventory unit tests passed in 52677027315. The editor packaging step now also analyzes the actual generated executable and XB16Kit dylib, requires the explicit framework match and no parse errors, and writes xb16-launch-inventory.json. This is a project-owned fixture, not Xcode. CI validation of this new integration is pending.
