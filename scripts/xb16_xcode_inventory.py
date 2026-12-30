@@ -23,10 +23,14 @@ def main():
     targets = [entry]
     for directory in ("Frameworks", "SharedFrameworks", "PrivateFrameworks"):
         root = bundle / "Contents" / directory
-        for framework in sorted(root.glob("*.framework")):
+        for framework in sorted(root.rglob("*.framework")):
             binary = framework / framework.stem
             if binary.is_file() and binary.resolve().is_relative_to(bundle):
                 targets.append(binary)
+        for binary in sorted(root.rglob("*.dylib")):
+            if binary.is_file() and binary.resolve().is_relative_to(bundle):
+                targets.append(binary)
+    targets = list(dict.fromkeys(targets))
     images = []
     errors = []
     for binary in targets:
@@ -54,7 +58,7 @@ def main():
               "bundle_identifier": info.get("CFBundleIdentifier"),
               "entry": str(entry.relative_to(bundle)), "images": images,
               "errors": errors, "runtime_verified": False,
-              "coverage": "x86_64 slices of main executable and top-level bundled frameworks"}
+              "coverage": "x86_64 slices of main executable, bundled frameworks and dylibs under Frameworks, SharedFrameworks and PrivateFrameworks"}
     Path(sys.argv[1]).write_text(json.dumps(report, indent=2) + "\n")
     print("Xcode inventory:", report["xcode_version"], "images:", len(images), "errors:", len(errors))
     print("x86_64 images:", sum(x["analysis_status"] == "x86_64" for x in images))
