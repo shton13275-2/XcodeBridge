@@ -208,6 +208,8 @@ def main():
                      run_fixture(args.fixtures / "swiftui-layout", "XB16_SWIFTUI_LAYOUT_OK"))
         write_report(args.results, "xb16-swiftui-init-symbol.json",
                      run_fixture(args.fixtures / "swiftui-init-symbol", "XB16_SWIFTUI_INIT_SYMBOL_OK"))
+        write_report(args.results, "xb16-swiftui-text.json",
+                     run_fixture(args.fixtures / "swift-text", "XB16_SWIFTUI_TEXT_OK"))
         # The other required checks consume their own reports in separate jobs.
         return 0 if all(p["status"] == "passed" for p in probes.values()) else 1
     finally:
