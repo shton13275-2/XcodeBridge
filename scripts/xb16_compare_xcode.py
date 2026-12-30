@@ -127,12 +127,16 @@ def reexport_evidence(root, dependency, symbol, inspect, cache):
             key = ("reexports", name)
             if key not in cache:
                 output = subprocess.check_output(
-                    ["llvm-objdump", "--macho", "--arch=x86_64", "--private-headers", str(path)],
+                    ["llvm-objdump", "--macho", "--arch=x86_64", "--all-headers", str(path)],
                     text=True, timeout=60)
                 cache[key] = re.findall(
                     r"(?m)^\\s*cmd LC_REEXPORT_DYLIB\\s*\\n\\s*cmdsize \\d+\\s*\\n\\s*name (.+?) \\(offset \\d+\\)", output)
+                print("Reexport dependencies:", name, cache[key])
+                if not cache[key]:
+                    print("Reexport header evidence:", name, output[:12000])
             pending.extend(cache[key])
-        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            print("Reexport inspection failed:", name, str(error))
             continue
     return None
 
