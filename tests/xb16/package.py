@@ -6,7 +6,8 @@ import plistlib
 import sys
 
 from xcodebridge.bundle_analysis import analyze_bundle
-from xcodebridge.launch_inventory import summarize
+from xcodebridge.launch_inventory import summarize, chained_symbol_inventory
+from xcodebridge.macho import parse_file
 from xcodebridge.dependencies import analyze_files
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "xb11/cross"))
@@ -65,6 +66,13 @@ def package(host):
         raise ValueError('XB16 launch inventory did not confirm the fixture framework')
     (host / 'xb16-launch-inventory.json').write_text(json.dumps(inventory, indent=2) + '\n')
     print('XB16 launch inventory', json.dumps(inventory), flush=True)
+    executable = bundle / 'Contents/MacOS/XB16Editor'
+    kit = bundle / 'Contents/Frameworks' / KIT
+    symbols = chained_symbol_inventory(executable, {'@rpath/' + KIT: parse_file(kit)})
+    if not symbols['slices'] or symbols['runtime_verified']:
+        raise ValueError('invalid static symbol inventory')
+    (host / 'xb16-chained-symbols.json').write_text(json.dumps(symbols, indent=2) + '\n')
+    print('XB16 chained symbols', json.dumps(symbols), flush=True)
     result = {"completion_ready": ready, "dependency": dependency, "images": images}
     (host / "xb16-bundle.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result, indent=2))
