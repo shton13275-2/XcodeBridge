@@ -1,0 +1,27 @@
+name: XB16 actual Xcode inventory
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/xb16-xcode-inventory.yml'
+      - 'scripts/xb16_xcode_inventory.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Inspect installed Xcode executable and bundled frameworks
+        run: |
+          xcodebuild -version
+          python3 scripts/xb16_xcode_inventory.py xcode-inventory.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xb16-xcode-metadata
+          path: xcode-inventory.json
+          if-no-files-found: error
+          retention-days: 7
