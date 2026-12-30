@@ -282,6 +282,26 @@ int main(void) {
 EOF
 "$bin/clang" "${cflags[@]}" -c "$tmp/swiftui-layout.c" -o "$tmp/swiftui-layout.o"
 "${ld64[@]}" "${ldflags[@]}" "$tmp/swiftui-layout.o" -o "$out/swiftui-layout"
+# Compile a declaration-only SwiftUI client; do not fabricate a runtime implementation.
+mkdir -p "$tmp/modules/SwiftUI.swiftmodule"
+cat > "$tmp/modules/SwiftUI.swiftmodule/x86_64-apple-macos.swiftinterface" <<'EOF'
+// swift-interface-format-version: 1.0
+// swift-compiler-version: Swift version 6.3.3 (swift-6.3.3-RELEASE)
+// swift-module-flags: -target x86_64-apple-macosx13.0 -enable-library-evolution -swift-version 5 -module-name SwiftUI
+import Swift
+public struct Text {
+    public init<S>(_ content: S) where S : Swift.StringProtocol
+}
+EOF
+cat > "$tmp/text-client.swift" <<'EOF'
+import SwiftUI
+public func makeText(_ value: String) -> Text { Text(value) }
+EOF
+"$bin/swiftc" -target x86_64-apple-macosx13 -I "$tmp/modules" \
+  -module-cache-path "$tmp/cache" -Xfrontend -disable-all-autolinking \
+  -c "$tmp/text-client.swift" -o "$tmp/text-client.o"
+"$bin/llvm-nm" --undefined-only --format=darwin "$tmp/text-client.o" | tee "$out/xb16-swiftui-client-imports.txt"
+grep -Fq 'SwiftUI4TextV' "$out/xb16-swiftui-client-imports.txt"
 # Build a relocatable app with its own framework and the captured Swift edit.
 editor="$here/../../xb16"
 app="$out/XB16Editor.app/Contents"
