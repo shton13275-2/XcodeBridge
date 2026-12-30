@@ -94,6 +94,11 @@ def compare(inventory, root):
     print("Missing paths with strong loads:", sum(row["strong_consumer_count"] > 0 for row in missing))
     print("Missing direct strong entry loads:", [row["dependency"] for row in missing
           if STRONG.intersection(row["entry_load_kinds"])])
+    entry_image = next((i for i in inventory["images"] if i["path"] == inventory.get("entry")), {})
+    entry_commands = entry_image.get("load_commands", [])
+    print("Entry load command count:", len(entry_commands))
+    for cmd in entry_commands:
+        print("Entry command:", cmd["kind"], cmd["path"], rows.get(cmd["path"], {}).get("status", ""))
     trace = trace_entry(inventory, rows)
     print("Strong entry trace: images", len(trace["visited"]), "unresolved", len(trace["unresolved"]))
     for chain in trace["missing_chains"].values():
