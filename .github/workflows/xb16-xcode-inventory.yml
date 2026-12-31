@@ -67,13 +67,14 @@ jobs:
           developer="$(python3 scripts/xb16_select_xcode.py)"
           bundle="$(dirname "$(dirname "$developer")")"
           command -v gpg
+          command -v zstd || brew install zstd
           mkdir -p "$RUNNER_TEMP/xb17-transfer"
-          tar -C "$(dirname "$bundle")" -cf - "$(basename "$bundle")" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 --compress-algo none --output "$RUNNER_TEMP/xb17-transfer/xcode.tar.gpg" 3<<<"$XB17_TRANSFER_KEY"
+          tar -C "$(dirname "$bundle")" -cf - "$(basename "$bundle")" | zstd -T0 -3 -c | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 --compress-algo none --output "$RUNNER_TEMP/xb17-transfer/xcode.tar.zst.gpg" 3<<<"$XB17_TRANSFER_KEY"
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch' && inputs.transfer_xcode
         with:
           name: xb17-encrypted-xcode
-          path: ${{ runner.temp }}/xb17-transfer/xcode.tar.gpg
+          path: ${{ runner.temp }}/xb17-transfer/xcode.tar.zst.gpg
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
@@ -234,25 +235,28 @@ jobs:
           $script = @'
           set -euo pipefail
           repo="$1"
-          apt-get install -y gnupg pv libarchive-tools
+          apt-get install -y gnupg pv libarchive-tools zstd
           home=/home/xb16ci
           stage="$(mktemp -d "$home/xb17.XXXXXX")"
-          trap 'rm -rf "$stage"' EXIT
+          cleanup() {
+            rc=$?
+            if (( rc != 0 )); then
+              { df -Pk "$stage" "$repo"; findmnt -T "$stage"; dmesg | tail -n 100; } > "$repo/xb10-results/xb17-io-diagnostics.txt" 2>&1 || true
+            fi
+            rm -rf "$stage" || true
+          }
+          trap cleanup EXIT
           chown xb16ci:xb16ci "$stage"
-          archive="$repo/xb17-transfer/xcode.tar.gpg"
-          echo "XB17 decrypt start"
-          df -Pk "$stage" "$repo"
+          archive="$repo/xb17-transfer/xcode.tar.zst.gpg"
+          echo "XB17 streaming decrypt and extraction start"
+          df -Pk "$stage" "$repo" /mnt/c
           stat -c 'Encrypted bytes: %s' "$archive"
-          printf '%s\n' "$XB17_TRANSFER_KEY" | runuser -u xb16ci -- gpg --enable-progress-filter --status-fd 2 --batch --pinentry-mode loopback --passphrase-fd 0 --output "$stage/xcode.tar" --decrypt "$repo/xb17-transfer/xcode.tar.gpg"
+          printf '%s\n' "$XB17_TRANSFER_KEY" | runuser -u xb16ci -- bash -o pipefail -c 'gpg --enable-progress-filter --status-fd 2 --batch --pinentry-mode loopback --passphrase-fd 0 --output - --decrypt "$1" | zstd -dc | pv -f -i 30 -terb | bsdtar --no-same-owner --no-fflags -xf - -C "$2"' _ "$archive" "$stage"
           unset XB17_TRANSFER_KEY
-          echo "XB17 decrypt complete; extraction start"
-          df -Pk "$stage" "$repo"
-          runuser -u xb16ci -- bash -o pipefail -c 'pv -f -i 30 -pterb "$1" | bsdtar --no-same-owner --no-fflags -xf - -C "$2"' _ "$stage/xcode.tar" "$stage"
           echo "XB17 extraction complete"
           df -Pk "$stage" "$repo"
           runuser -u xb16ci -- touch "$stage/.write-check"
           rm "$stage/.write-check"
-          rm "$stage/xcode.tar"
           shopt -s nullglob
           apps=("$stage"/Xcode*.app)
           test "${#apps[@]}" -eq 1

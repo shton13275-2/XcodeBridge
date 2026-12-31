@@ -254,3 +254,7 @@ Manual inventory dispatch with transfer_xcode=true and repository secret XB17_TR
 ### XB17 extraction follow-up
 
 Run 52874298864 completed encrypted transfer and decryption but GNU tar reported SCHILY.fflags warnings, read-only filesystem errors and a segmentation fault. Switch to bsdtar with --no-fflags and no owner restoration, preserve default secure extraction checks, report GPG progress and pv archive-read progress, disk free space and phase boundaries, and extend the transfer step to 70 minutes. Root cause of the read-only filesystem is not established; the new path is unverified. No change to the encryption key or ordinary PR transfer policy.
+
+### XB17 streaming transfer optimization
+
+Run 52881172585 decrypted 11555 MiB successfully but the local TAR read failed at 75% with EIO and a bus error. Package with parallel zstd level 3 before encryption; stream GPG output through zstd, pv and bsdtar directly into a fresh staging directory, with pipefail and no launch until all pipeline stages succeed. No SDK exclusions. On failure capture filesystem and kernel diagnostics before cleanup. This avoids the intermediate plaintext TAR write/read; speed and filesystem reliability remain unverified. Existing encrypted artifacts are not compatible with this new format; dispatch a fresh run.
