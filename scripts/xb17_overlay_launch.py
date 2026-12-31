@@ -9,6 +9,7 @@ from contextlib import contextmanager
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shlex
 import signal
@@ -142,19 +143,44 @@ def launch(bundle, report):
         raise ValueError("missing actual launch report")
 
 
-def guard():
+def sudo_policy_status(returncode, message):
+    """Recognize only a denial naming our dedicated account, never a generic error."""
+    if returncode != 1 or b"NOPASSWD" in message:
+        return "not_denied"
+    text = message.decode("utf-8", "replace")
+    # sudo and sudo-rs use different denial wording. Unknown error output
+    # (configuration, PAM, unsupported flags, etc.) must remain fail-closed.
+    forms = (
+        r"(?im)^(?:sudo(?:-rs)?:\s*)?(?:Sorry, user |User )?xb16ci is not allowed to run sudo on [^\r\n]+\.\s*$",
+        r"(?im)^(?:sudo(?:-rs)?:\s*)?(?:Sorry, user |User )?xb16ci may not run sudo on [^\r\n]+\.\s*$",
+        r"(?im)^(?:sudo(?:-rs)?:\s*)?(?:User )?xb16ci is not in the sudoers file\.\s*$",
+        r"(?im)^(?:sudo(?:-rs)?:\s*)?(?:User )?xb16ci is not in the sudoers file\.\s+This incident will be reported\.\s*$",
+    )
+    if any(re.search(p, text) for p in forms):
+        return "explicit_denial"
+    return "unrecognized_denial"
+
+
+def guard(report):
+    import pwd  # POSIX-only orchestration, unit tests remain importable on Windows
     if (os.geteuid() != 0 or os.environ.get("GITHUB_ACTIONS") != "true"
             or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
             or os.environ.get("XB17_DISPOSABLE_PROVIDER_TEST") != "1"):
         raise ValueError("only explicitly enabled root orchestration on a disposable runner")
     if os.path.lexists("/etc/sudoers.d/xb17-ci"):
         raise ValueError("temporary provider-test sudoers entry still exists")
-    # Refuse if the account has *any* passwordless sudo capability; the
-    # account was created solely for this CI job, without sudo membership.
+    account = pwd.getpwnam("xb16ci")
+    if account.pw_uid == 0 or set(os.getgrouplist("xb16ci", account.pw_gid)) != {account.pw_gid}:
+        raise ValueError("guest must have only its own unprivileged primary group")
+    if account.pw_gid == 0:
+        raise ValueError("guest primary group must be unprivileged")
+    report["guest_private_group_only"] = True
     check = subprocess.run(["sudo", "-n", "-l", "-U", "xb16ci"], capture_output=True,
                            env={**os.environ, "LC_ALL": "C"}, timeout=10)
-    message = check.stdout + check.stderr
-    if check.returncode == 0 or b"NOPASSWD" in message or b"is not allowed to run sudo" not in message:
+    status = sudo_policy_status(check.returncode, check.stdout + check.stderr)
+    report["sudo_policy_exit"] = check.returncode
+    report["sudo_policy_status"] = status
+    if status != "explicit_denial":
         raise ValueError("guest sudo denial was not established")
 
 
@@ -182,7 +208,7 @@ def main():
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, interrupted)
     try:
-        guard()
+        guard(report)
         bundle = actual_bundle(args.bundle) if args.bundle else None
         stock = PROVIDER.resolve(strict=True)
         if not stock.is_relative_to(ROOT.resolve()) or not stock.is_file():

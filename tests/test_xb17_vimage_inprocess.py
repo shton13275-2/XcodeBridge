@@ -2,6 +2,9 @@ import importlib.util
 import json
 from pathlib import Path
 import sys
+import subprocess
+import time
+import os
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -42,3 +45,17 @@ class InProcessEvidenceTests(unittest.TestCase):
             self.assertEqual(r["status"], "inconclusive")
             self.assertFalse(r["abi_verified"])
             self.assertFalse(r["private_functions_called"])
+
+    def test_helper_stage_is_strict(self):
+        self.assertEqual(m.helper_stage(b"XB17_PHASE helper loaded\nXB17_PHASE vImageDecodeVectorHalf region\nraw address"), "vImageDecodeVectorHalf:region")
+        self.assertIsNone(m.helper_stage(b"XB17_PHASE private raw\n"))
+
+    @unittest.skipUnless(os.name == "posix", "process group semantics require POSIX")
+    def test_timeout_does_not_wait_for_descendant_capture(self):
+        start = time.monotonic()
+        with self.assertRaises(subprocess.TimeoutExpired) as e:
+            m.run([sys.executable, "-c",
+                   "import sys,time,subprocess; print('XB17_PHASE helper loaded', file=sys.stderr, flush=True); subprocess.Popen([sys.executable,'-c','import time; time.sleep(20)']); time.sleep(20)"],
+                  1.5)
+        self.assertLess(time.monotonic() - start, 6.0)
+        self.assertEqual(m.helper_stage(e.exception.stderr), "helper:loaded")

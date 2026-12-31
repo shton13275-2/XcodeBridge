@@ -84,3 +84,21 @@ class OverlayTests(unittest.TestCase):
         self.assertIn("-i", cmd)
         self.assertNotIn("secret", " ".join(cmd))
         self.assertEqual(cmd[:4], ["runuser", "-u", "xb16ci", "--"])
+
+    def test_sudo_policy_requires_a_named_denial_not_just_failure(self):
+        for denial in (
+            b"User xb16ci is not allowed to run sudo on runner.\n",
+            b"sudo-rs: Sorry, user xb16ci may not run sudo on runner.\n",
+            b"xb16ci is not in the sudoers file.\n",
+            b"xb16ci is not in the sudoers file. This incident will be reported.\n",
+        ):
+            self.assertEqual(m.sudo_policy_status(1, denial), "explicit_denial")
+            self.assertEqual(m.sudo_policy_status(0, denial), "not_denied")
+        for failure in (
+            b"sudo: a password is required",
+            b"sudo: invalid argument",
+            b"root is not allowed to run sudo on runner.",
+            b"User xb16ci may run the following commands on runner:",
+            b"User xb16ci is not allowed to run sudo on runner.\nNOPASSWD: ALL",
+        ):
+            self.assertNotEqual(m.sudo_policy_status(1, failure), "explicit_denial")

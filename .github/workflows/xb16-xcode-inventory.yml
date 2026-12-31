@@ -36,6 +36,10 @@ on:
         description: 'Test actual Xcode with verified temporary Accelerate overlay (requires transfer_xcode)'
         type: boolean
         default: false
+      probe_native_lldb:
+        description: 'Optional native LLDB probe (may time out)'
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -128,13 +132,6 @@ jobs:
           print(json.dumps(result))
           pathlib.Path("xb17-vimage-call-shapes.json").write_text(json.dumps(result, indent=2))
           PY
-      - name: Observe native vImage entry ABI without calling private functions
-        timeout-minutes: 4
-        continue-on-error: true
-        run: |
-          python3 -m unittest discover -s tests -p test_xb17_vimage_native.py -v
-          export DEVELOPER_DIR="$(python3 scripts/xb16_select_xcode.py)"
-          python3 scripts/xb17_vimage_native.py --output xb17-vimage-entry-evidence.json
       - name: Observe native vImage entries without a debugger
         timeout-minutes: 4
         continue-on-error: true
@@ -142,6 +139,14 @@ jobs:
           python3 -m unittest discover -s tests -p test_xb17_vimage_inprocess.py -v
           export DEVELOPER_DIR="$(python3 scripts/xb16_select_xcode.py)"
           python3 scripts/xb17_vimage_inprocess.py --output xb17-vimage-inprocess-evidence.json
+      - name: Observe native vImage entry ABI without calling private functions
+        if: github.event_name == 'workflow_dispatch' && inputs.probe_native_lldb
+        timeout-minutes: 4
+        continue-on-error: true
+        run: |
+          python3 -m unittest discover -s tests -p test_xb17_vimage_native.py -v
+          export DEVELOPER_DIR="$(python3 scripts/xb16_select_xcode.py)"
+          python3 scripts/xb17_vimage_native.py --output xb17-vimage-entry-evidence.json
       - uses: actions/upload-artifact@v4
         with:
           name: xb16-xcode-metadata
