@@ -554,3 +554,53 @@ No Xcode launch with the temporary provider was established.
   Local unit tests exercise denial-only listings, rejected mixed grants,
   secondary policy checks, dynamic markers, launch arguments and rollback.
   Actual WSL2 and Xcode execution remain subject to CI evidence.
+
+### XB17: SceneKit libSystem tanpi blocker
+
+Manual run [52970782875](https://github.com/shton13275-2/XcodeBridge/actions/runs/52970782875)
+on `5740b78` completed all jobs, but actual Xcode 26.6 exited 134.
+The loader identified `___tanpi`, referenced from SceneKit, expected in
+`/usr/lib/libSystem.B.dylib`. The paired Accelerate tests passed and
+restoration succeeded; direct bundled swiftc, clang and xcodebuild version
+invocations returned 0. This was not a working GUI or successful compilation.
+The independent Darling guest compiler CI remained failed.
+
+The documented [Darwin tanpi ABI](https://manp.gs/mac/3/__tanpi) is
+`double __tanpi(double)` (Mach-O symbol `___tanpi`), including signed
+zeros for integer inputs and signed infinite poles at half-integers.
+The pinned [Darling libm CMake source](https://github.com/darlinghq/darling/blob/589edfaa27/src/libm/CMakeLists.txt)
+installs `/usr/lib/system/libsystem_m.dylib`; its Intel build includes
+[ordinary tangent](https://github.com/darlinghq/darling/blob/589edfaa27/src/libm/Source/Intel/s_tan.S).
+[FreeBSD msun tanpi](https://github.com/freebsd/freebsd-src/blob/main/lib/msun/src/s_tanpi.c)
+was consulted for the mathematical approach (reduce modulo one, use a
+small-angle kernel, handle special values); no upstream source was copied.
+The original candidate uses an x86_64 extended-precision sine/cosine series
+with exact argument reduction and reciprocal near a pole, avoiding calls
+into the library being replaced. Only the required double ABI is added.
+
+- The native fixture verifies signed zeros, infinities, NaN, exact quarter
+  turns, large arguments, tiny/subnormal inputs, adjacent poles, existing
+  tan/sqrt, 81 high-precision reference cases (four-ULP tolerance), and on
+  Linux invalid/divide-by-zero flags. A local separate high-precision
+  comparison sampled 4,998 finite non-pole inputs, maximum observed error
+  1 ULP. This is not an exhaustive correctly-rounded guarantee, nor
+  verification of all rounding modes or errno behavior.
+- Native macOS x86_64 runs the same numerical fixture against the actual
+  system `__tanpi` without loading the candidate. On WSL2 root verifies
+  an ordinary user's prepared manifest before installation. Preparation
+  also verifies that the actual libSystem reexports the expected original
+  math library, preserves the original library version and hash, requires
+  absence of the target export, and demands no undefined references in
+  the candidate object. The temporary wrapper reexports the local stock
+  alias and publishes the exact missing symbol. The test executable
+  directly links libSystem, not the wrapper path.
+- The existing disposable-only root orchestrator now applies the math
+  provider and Accelerate overlays together, as separate transactions.
+  It requires the same deny-all sudo guard, runs numeric tanpi and both
+  DSYEV probes as the nonprivileged user, and restores both provider
+  hashes even if any test or launch fails. No overlay binaries are
+  uploaded; only JSON results are retained. Actual Xcode still requires
+  both manual transfer and overlay opt-ins. No new XB stage.
+- Local Python regression suite (44 tests) and workflow YAML/bash syntax
+  passed. Mach-O linking, native macOS reference, WSL2 runtime, and
+  actual Xcode launch after this change require new CI evidence.

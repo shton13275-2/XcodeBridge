@@ -19,10 +19,14 @@ import subprocess
 
 HOME = Path("/home/xb16ci")
 PREPARED = HOME / "xb17-prepared-overlay"
+MATH_PREPARED = HOME / "xb17-prepared-math"
 DARLING = "/opt/darling/bin/darling"
 ROOT = Path("/opt/darling/libexec/darling")
 PROVIDER = ROOT / "System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate"
 ALIAS = PROVIDER.with_name("XB17Stock")
+MATH_PROVIDER = ROOT / "usr/lib/system/libsystem_m.dylib"
+MATH_ALIAS = MATH_PROVIDER.with_name("xb17math.dylib")
+MATH_NAMES = ("overlay.dylib", "stock-alias.dylib", "probe-tanpi")
 MAGIC = bytes.fromhex("cffaedfe07000001")
 LIMIT = 128 * 1024 * 1024
 NAMES = ("overlay.dylib", "stock-alias.dylib", "probe-direct", "probe-dynamic")
@@ -45,14 +49,14 @@ def bounded_read(path, limit=LIMIT):
         return data
 
 
-def load_prepared(folder):
+def load_prepared(folder, names=NAMES):
     obj = json.loads(bounded_read(folder / "manifest.json", 8192))
-    if obj.get("schema") != 2 or set(obj.get("files", {})) != set(NAMES):
+    if obj.get("schema") != 2 or set(obj.get("files", {})) != set(names):
         raise ValueError("invalid overlay manifest")
     if not isinstance(obj.get("stock_sha256"), str) or len(obj["stock_sha256"]) != 64:
         raise ValueError("invalid original digest")
     files = {}
-    for name in NAMES:
+    for name in names:
         data = bounded_read(folder / name)
         if not data.startswith(MAGIC) or digest(data) != obj["files"][name]:
             raise ValueError("prepared Mach-O hash or architecture mismatch")
@@ -124,6 +128,16 @@ def dynamic_probe(report):
     if r.returncode or not all(marker in r.stdout for marker in markers):
         raise ValueError("unprivileged dynamic provider probe failed")
     report["dynamic_provider_probe"] = "passed"
+
+
+def math_probe(report):
+    path = "/Volumes/SystemRoot" + str(MATH_PREPARED / "probe-tanpi")
+    r = subprocess.run(user_command(DARLING, "shell", "/bin/sh", "-c", shlex.join([path])),
+                       timeout=60, capture_output=True)
+    report["math_probe_exit"] = r.returncode
+    if r.returncode or b"XB17_TANPI_NUMERICAL_AND_ORIGINAL_MATH_OK" not in r.stdout:
+        raise ValueError("unprivileged libSystem tanpi direct probe failed")
+    report["math_probe"] = "passed"
 
 
 def direct_probe(report):
@@ -242,7 +256,9 @@ def main():
     args = p.parse_args()
     report = {"provider_installed": False, "provider_restored": False,
               "direct_provider_probe": "not_run", "dynamic_provider_probe": "not_run", "actual_launch_attempted": False,
-              "vimage_implemented": False, "runtime_verified": False}
+              "vimage_implemented": False, "runtime_verified": False,
+              "math_provider": {"provider_installed": False, "provider_restored": False},
+              "math_probe": "not_run"}
     def interrupted(signum, frame):
         raise InterruptedError("disposable overlay interrupted")
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -254,21 +270,28 @@ def main():
         if not stock.is_relative_to(ROOT.resolve()) or not stock.is_file():
             raise ValueError("unexpected provider path")
         expected, files = load_prepared(PREPARED)
+        math_stock = MATH_PROVIDER.resolve(strict=True)
+        if not math_stock.is_relative_to(ROOT.resolve()) or math_stock.parent != MATH_ALIAS.parent:
+            raise ValueError("unexpected math provider path")
+        math_expected, math_files = load_prepared(MATH_PREPARED, MATH_NAMES)
         shutdown()
-        with activated(stock, ALIAS, expected, files, report):
-            try:
-                dynamic_probe(report)
-                direct_probe(report)
-                if bundle:
-                    launch(bundle, report)
-            finally:
-                shutdown()
+        with activated(math_stock, MATH_ALIAS, math_expected, math_files, report["math_provider"]):
+            with activated(stock, ALIAS, expected, files, report):
+                try:
+                    math_probe(report)
+                    dynamic_probe(report)
+                    direct_probe(report)
+                    if bundle:
+                        launch(bundle, report)
+                finally:
+                    shutdown()
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         report["error"] = str(exc)[:256]
     finally:
         args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(report))
-    return int("error" in report or not report["provider_restored"])
+    return int("error" in report or not report["provider_restored"]
+               or not report["math_provider"]["provider_restored"])
 
 
 if __name__ == "__main__":

@@ -9,6 +9,11 @@ on:
       - 'scripts/xb16_runtime_symbols.py'
       - 'scripts/xb17_dsyev_candidate.py'
       - 'scripts/xb17_overlay_launch.py'
+      - 'scripts/xb17_tanpi_candidate.py'
+      - 'tests/xb17/tanpi_compat.c'
+      - 'tests/xb17/tanpi_probe.c'
+      - 'tests/xb17/tanpi_reference.h'
+      - 'tests/test_xb17_tanpi.py'
       - 'tests/test_xb17_overlay_launch.py'
       - 'scripts/xb17_vimage_native.py'
       - 'scripts/xb17_vimage_inprocess.py'
@@ -100,6 +105,10 @@ jobs:
           with open("xb17-native-accelerate.json", "w") as out:
               json.dump(result, out, indent=2)
           PY
+      - name: Verify native x86_64 tanpi ABI and numerical fixtures
+        run: |
+          clang -arch x86_64 -std=c11 -O2 -Wall -Wextra -Werror -fno-builtin tests/xb17/tanpi_probe.c -lm -o "$RUNNER_TEMP/xb17-native-tanpi"
+          /usr/bin/arch -x86_64 "$RUNNER_TEMP/xb17-native-tanpi"
       - name: Collect bounded native SceneKit vImage call-site evidence
         timeout-minutes: 5
         continue-on-error: true
@@ -307,8 +316,8 @@ jobs:
           visudo -cf /etc/sudoers
           home=/home/xb16ci
           mkdir -p "$home/scripts" "$home/tests/xb11/cross" "$home/tests/xb10" "$home/tests/xb17"
-          cp "$repo/scripts/xb16_runtime_symbols.py" "$repo/scripts/xb17_dsyev_candidate.py" "$home/scripts/"
-          cp "$repo/tests/xb17/dsyev_candidate.c" "$repo/tests/xb17/accelerate_provider.c" "$home/tests/xb17/"
+          cp "$repo/scripts/xb16_runtime_symbols.py" "$repo/scripts/xb17_dsyev_candidate.py" "$repo/scripts/xb17_tanpi_candidate.py" "$home/scripts/"
+          cp "$repo/tests/xb17/dsyev_candidate.c" "$repo/tests/xb17/accelerate_provider.c" "$repo/tests/xb17/"tanpi_* "$home/tests/xb17/"
           cp -r "$repo/src" "$home/"
           cp "$repo/tests/xb11/cross/objc.h" "$home/tests/xb11/cross/"
           cp "$repo/tests/test_xip_decode.py" "$home/tests/"
@@ -325,6 +334,10 @@ jobs:
           runuser -u xb16ci -- env HOME="$home" timeout 20 /opt/darling/bin/darling shutdown || true
           if test -f "$home/runtime-symbols.json"; then cp "$home/runtime-symbols.json" "$repo/xb10-results/runtime-symbols.json"; fi
           runuser -u xb16ci -- env HOME="$home" GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted XB17_DISPOSABLE_PROVIDER_TEST=1 python3 "$home/scripts/xb17_dsyev_candidate.py" --provider-overlay --prepare-only --prepare-overlay-dir "$home/xb17-prepared-overlay" --output "$home/xb17-dsyev-candidate.json" || rc=$?
+          if (( rc == 0 )); then
+            runuser -u xb16ci -- env HOME="$home" GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted XB17_DISPOSABLE_PROVIDER_TEST=1 python3 "$home/scripts/xb17_tanpi_candidate.py" --prepare-dir "$home/xb17-prepared-math" --output "$home/xb17-tanpi-candidate.json" || rc=$?
+          fi
+          if test -f "$home/xb17-tanpi-candidate.json"; then cp "$home/xb17-tanpi-candidate.json" "$repo/xb10-results/xb17-tanpi-candidate.json"; fi
           if (( rc == 0 )); then
             env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted XB17_DISPOSABLE_PROVIDER_TEST=1 python3 "$repo/scripts/xb17_overlay_launch.py" --output "$repo/xb10-results/xb17-overlay-verify.json" || rc=$?
           fi

@@ -162,3 +162,21 @@ class OverlayTests(unittest.TestCase):
             m.launch(bundle, report)
             self.assertTrue(report["actual_launch_attempted"])
             self.assertEqual(report["launcher_exit"], 1)
+
+
+    def test_both_providers_rollback_on_combined_failure(self):
+        math = self.root / "libsystem_m.dylib"
+        alias = self.root / "xb17math.dylib"
+        math.write_bytes(m.MAGIC + b"math-original")
+        expected = m.digest(math.read_bytes())
+        math_report, acc_report = {}, {}
+        with self.assertRaisesRegex(RuntimeError, "combined failure"):
+            with m.activated(math, alias, expected, self.files, math_report):
+                with m.activated(self.stock, self.alias, self.expected, self.files, acc_report):
+                    raise RuntimeError("combined failure")
+        self.assertEqual(m.digest(math.read_bytes()), expected)
+        self.assertEqual(m.digest(self.stock.read_bytes()), self.expected)
+        self.assertTrue(math_report["provider_restored"])
+        self.assertTrue(acc_report["provider_restored"])
+        self.assertFalse(alias.exists())
+        self.assertFalse(self.alias.exists())
