@@ -8,6 +8,8 @@ on:
       - 'scripts/xb16_compare_xcode.py'
       - 'scripts/xb16_runtime_symbols.py'
       - 'scripts/xb17_dsyev_candidate.py'
+      - 'scripts/xb17_vimage_native.py'
+      - 'tests/test_xb17_vimage_native.py'
       - 'tests/xb17/dsyev_candidate.c'
       - 'scripts/xb18_native_reference.py'
       - 'tests/test_xb18_native_reference.py'
@@ -118,6 +120,13 @@ jobs:
           print(json.dumps(result))
           pathlib.Path("xb17-vimage-call-shapes.json").write_text(json.dumps(result, indent=2))
           PY
+      - name: Observe native vImage entry ABI without calling private functions
+        timeout-minutes: 4
+        continue-on-error: true
+        run: |
+          python3 -m unittest discover -s tests -p test_xb17_vimage_native.py -v
+          export DEVELOPER_DIR="$(python3 scripts/xb16_select_xcode.py)"
+          python3 scripts/xb17_vimage_native.py --output xb17-vimage-entry-evidence.json
       - uses: actions/upload-artifact@v4
         with:
           name: xb16-xcode-metadata
@@ -127,6 +136,7 @@ jobs:
             xcode-native-reference.json
             xb17-native-accelerate.json
             xb17-vimage-call-shapes.json
+            xb17-vimage-entry-evidence.json
           if-no-files-found: error
           retention-days: 7
       - name: Package installed Xcode for explicit encrypted transfer
