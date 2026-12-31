@@ -429,3 +429,8 @@ candidate execution are pending CI; no actual Xcode process is run.
 ### XB17 bounded dylib ID rewrite
 
 Run 52914770873 passed all three jobs, including standalone DSYEV on WSL2. Run 52914770866 failed before provider installation because llvm-install-name-tool rejected LC_SEGMENT_SPLIT_INFO (0x1e). Replace that tool with a bounded thin x86_64 LC_ID_DYLIB string edit on the temporary copy only. Require the expected original ID and sufficient existing string space; preserve every other byte and reject malformed commands. Add a synthetic regression fixture containing 0x1e. Actual provider integration and any signature implications remain unverified; vImage is still unimplemented.
+
+
+### XB17 WSL2 provider integration gate
+
+Run 52916504352 passed the Linux provider overlay, two-level binding, preserved export checks and stock restoration. Run 52916504364 passed the standalone WSL2 candidate. Extend the existing disposable hosted Windows/WSL2 job to run the same overlay and restoration test, copying the direct consumer and installing LLVM tools. A temporary sudoers entry for the isolated CI user permits install/mv/rm only for the duration of the experiment (these commands are privileged and not suitable for persistent user installations); remove it on exit. Require github-hosted runner context. No overlay persists for actual Xcode launch; vImage remains abort-only and no real Xcode startup claim is made.
