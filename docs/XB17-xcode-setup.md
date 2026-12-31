@@ -246,3 +246,7 @@ A valid exit or timeout alone is still not proof of Xcode boot.
 The hosted non-macOS CI restriction remains: no Xcode archive or
 bundle transfer to those jobs. An actual Xcode input available in
 an authorized WSL2 test environment is the remaining requirement.
+
+## XB17: opt-in encrypted runner transfer
+
+Manual inventory dispatch with transfer_xcode=true and repository secret XB17_TRANSFER_KEY (a strong random passphrase) packages the installed runner bundle as a GPG AES256 encrypted tar, retains the ciphertext artifact for one day, decrypts inside WSL2, extracts as the ordinary test user and attempts the actual entry with the existing launcher. Only a reduced diagnostic summary is uploaded. Ordinary PR CI remains metadata-only. This explicit workflow route uses app_launch rather than the local-only xcode_setup command. No Apple account credentials are used. Transfer, disk capacity, GPG availability and actual launch remain unverified. A launch diagnostic is not a window or successful startup. The earlier XB18 label refers to an XB17 follow-up, not a new final stage.

@@ -19,12 +19,17 @@ on:
       - 'src/xcodebridge/macho.py'
       - 'src/xcodebridge/symbols.py'
   workflow_dispatch:
+    inputs:
+      transfer_xcode:
+        description: 'Run encrypted Xcode transfer (requires XB17_TRANSFER_KEY)'
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   inventory:
     runs-on: macos-latest
-    timeout-minutes: 15
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,6 +57,26 @@ jobs:
             xcode-native-reference.json
           if-no-files-found: error
           retention-days: 7
+      - name: Package installed Xcode for explicit encrypted transfer
+        if: github.event_name == 'workflow_dispatch' && inputs.transfer_xcode
+        env:
+          XB17_TRANSFER_KEY: ${{ secrets.XB17_TRANSFER_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$XB17_TRANSFER_KEY" || { echo "Missing XB17_TRANSFER_KEY"; exit 1; }
+          developer="$(python3 scripts/xb16_select_xcode.py)"
+          bundle="$(dirname "$(dirname "$developer")")"
+          command -v gpg
+          mkdir -p "$RUNNER_TEMP/xb17-transfer"
+          tar -C "$(dirname "$bundle")" -cf - "$(basename "$bundle")" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 --compress-algo none --output "$RUNNER_TEMP/xb17-transfer/xcode.tar.gpg" 3<<<"$XB17_TRANSFER_KEY"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.transfer_xcode
+        with:
+          name: xb17-encrypted-xcode
+          path: ${{ runner.temp }}/xb17-transfer/xcode.tar.gpg
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
   compare:
     runs-on: ubuntu-26.04
     needs: inventory
@@ -109,7 +134,7 @@ jobs:
   wsl2-runtime:
     runs-on: windows-2025
     needs: compare
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -190,6 +215,55 @@ jobs:
           $quoted = $repo.Replace("'", "'\''")
           & wsl.exe --distribution $env:XB10_DISTRO --user root --exec bash -lc "echo '$encoded' | base64 -d | bash -s -- '$quoted'"
           if ($LASTEXITCODE -ne 0) { throw "WSL2 runtime probe failed ($LASTEXITCODE)" }
+      - uses: actions/download-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.transfer_xcode
+        with:
+          name: xb17-encrypted-xcode
+          path: xb17-transfer
+      - name: Decrypt and attempt actual Xcode launch in WSL2
+        if: github.event_name == 'workflow_dispatch' && inputs.transfer_xcode
+        timeout-minutes: 35
+        shell: pwsh
+        env:
+          XB17_TRANSFER_KEY: ${{ secrets.XB17_TRANSFER_KEY }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (-not $env:XB17_TRANSFER_KEY) { throw "Missing transfer key" }
+          $env:WSLENV = "$($env:WSLENV):XB17_TRANSFER_KEY"
+          $repo = (& wsl.exe --distribution $env:XB10_DISTRO --user root --exec wslpath -a "$env:GITHUB_WORKSPACE").Trim()
+          $script = @'
+          set -euo pipefail
+          repo="$1"
+          apt-get install -y gnupg
+          home=/home/xb16ci
+          stage="$(mktemp -d "$home/xb17.XXXXXX")"
+          trap 'rm -rf "$stage"' EXIT
+          chown xb16ci:xb16ci "$stage"
+          printf '%s\n' "$XB17_TRANSFER_KEY" | runuser -u xb16ci -- gpg --batch --pinentry-mode loopback --passphrase-fd 0 --output "$stage/xcode.tar" --decrypt "$repo/xb17-transfer/xcode.tar.gpg"
+          unset XB17_TRANSFER_KEY
+          runuser -u xb16ci -- tar --no-same-owner -xf "$stage/xcode.tar" -C "$stage"
+          rm "$stage/xcode.tar"
+          shopt -s nullglob
+          apps=("$stage"/Xcode*.app)
+          test "${#apps[@]}" -eq 1
+          unset WAYLAND_DISPLAY
+          cd "$home"
+          runuser -u xb16ci -- env HOME="$home" PYTHONPATH="$home/src" XAUTHLOCALHOSTNAME="$(hostname)" xvfb-run -a -f "$home/.Xauthority" -s '-screen 0 1024x768x24 -nolisten tcp' python3 -m xcodebridge.app_launch "${apps[0]}" --execute --entry-only --bundle-developer-dir --probe-toolchain --timeout 60 --output "$stage/launch.json" || true
+          python3 - "$stage/launch.json" "$repo/xb10-results/actual-xcode-summary.json" <<'PY'
+          import json, sys
+          r = json.load(open(sys.argv[1]))
+          summary = {k: r.get(k) for k in ("status", "exit_code", "diagnostic", "runtime_verified")}
+          summary["guest_toolchain_status"] = r.get("guest_toolchain", {}).get("status")
+          with open(sys.argv[2], "w") as f:
+              json.dump(summary, f)
+          print(summary)
+          PY
+          runuser -u xb16ci -- env HOME="$home" timeout 20 /opt/darling/bin/darling shutdown || true
+          '@
+          $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($script -replace "`r`n", "`n")))
+          $quoted = $repo.Replace("'", "'\''")
+          & wsl.exe --distribution $env:XB10_DISTRO --user root --exec bash -lc "echo '$encoded' | base64 -d | bash -s -- '$quoted'"
+          if ($LASTEXITCODE -ne 0) { throw "Actual Xcode diagnostic failed" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
