@@ -186,6 +186,36 @@ def compare_entry_symbols(inventory, rows, root, inspect=inspect_provider):
             "counts": counts, "findings": findings, "runtime_verified": False}
 
 
+def compare_accelerate_symbols(inventory, rows, root, inspect=inspect_provider):
+    """Static evidence only; reexports and dlopen are evaluated separately."""
+    source = inventory.get("accelerate_imports", {"status": "not_collected"})
+    cache, findings = {}, []
+    for item in source.get("findings", []):
+        dependency, symbol = item["dependency"], item["symbol"]
+        result = dict(item)
+        if rows.get(dependency, {}).get("status") != "runtime_file_present":
+            result["status"] = "provider_unverified"
+        else:
+            if dependency not in cache:
+                try:
+                    cache[dependency] = inspect(root / dependency.lstrip("/"))
+                except (OSError, ValueError, RuntimeError) as error:
+                    cache[dependency] = str(error)
+            data = cache[dependency]
+            if isinstance(data, str):
+                result.update(status="provider_inspection_failed", error=data)
+            else:
+                exports, reexports, defined = data
+                result["status"] = ("direct_export_observed" if symbol in exports else
+                                    "reexport_observed" if symbol in reexports else
+                                    "external_definition_observed" if symbol in defined else
+                                    "not_observed_in_provider")
+        findings.append(result)
+    counts = dict(Counter(row["status"] for row in findings))
+    print("Accelerate static evidence:", source["status"], counts)
+    return {**source, "findings": findings, "counts": counts, "runtime_verified": False}
+
+
 def compare(inventory, root):
     root = Path(root).resolve(strict=True)
     rows = {}
@@ -234,7 +264,8 @@ def compare(inventory, root):
     print("Strong entry trace: images", len(trace["visited"]), "unresolved", len(trace["unresolved"]))
     for chain in trace["missing_chains"].values():
         print("Missing runtime path:", " -> ".join(chain))
-    return {"entry_symbols": compare_entry_symbols(inventory, rows, root), "entry_trace": trace, "xcode_version": inventory["xcode_version"], "runtime_verified": False,
+    return {"accelerate_symbols": compare_accelerate_symbols(inventory, rows, root),
+            "entry_symbols": compare_entry_symbols(inventory, rows, root), "entry_trace": trace, "xcode_version": inventory["xcode_version"], "runtime_verified": False,
             "counts": dict(Counter(row["status"] for row in ordered)),
             "dependencies": ordered, "source_errors": inventory.get("errors", [])}
 
@@ -252,4 +283,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 

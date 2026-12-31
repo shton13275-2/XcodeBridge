@@ -26,6 +26,50 @@ def parse_entry_imports(output):
     return {"status": "collected", "imports": imports, "unparsed_lines": unparsed}
 
 
+def accelerate_imports(bundle, images):
+    """Collect imports for images directly linked to Accelerate or its subframeworks."""
+    if __package__:
+        from .xb16_compare_xcode import provider_aliases
+    else:
+        from xb16_compare_xcode import provider_aliases
+    findings, errors = {}, []
+    inspected = 0
+    unparsed = 0
+    for image in images:
+        if image.get("analysis_status") != "x86_64":
+            continue
+        paths = {c["path"] for c in image["load_commands"] if c["kind"] != "LC_RPATH"}
+        providers = {p for p in paths if p.startswith("/System/Library/Frameworks/Accelerate.framework/")}
+        if not providers:
+            continue
+        try:
+            result = parse_entry_imports(command("nm", "-arch", "x86_64", "-m", "-u",
+                                                 str(bundle / image["path"])))
+        except (subprocess.SubprocessError, OSError) as error:
+            errors.append({"path": image["path"], "error": str(error)})
+            continue
+        inspected += 1
+        unparsed += result["unparsed_lines"]
+        for item in result["imports"]:
+            matches = {p for p in paths if item["provider"] in provider_aliases(p)}
+            if not matches.intersection(providers):
+                continue
+            if len(matches) != 1:
+                errors.append({"path": image["path"], "symbol": item["symbol"],
+                               "error": "ambiguous provider abbreviation"})
+                continue
+            dependency = next(iter(matches))
+            key = (dependency, item["symbol"])
+            row = findings.setdefault(key, {"dependency": dependency, "symbol": item["symbol"],
+                                            "weak": True, "consumers": []})
+            row["weak"] = row["weak"] and item["weak"]
+            if image["path"] not in row["consumers"]:
+                row["consumers"].append(image["path"])
+    return {"status": "partial" if errors or unparsed else "collected",
+            "inspected_images": inspected, "unparsed_lines": unparsed,
+            "errors": errors, "findings": list(findings.values())}
+
+
 def main():
     developer = Path(os.environ.get("DEVELOPER_DIR") or command("xcode-select", "-p")).resolve()
     bundle = developer.parent.parent
@@ -35,7 +79,7 @@ def main():
     if not entry.is_file():
         raise ValueError("selected Xcode executable missing")
     targets = [entry]
-    for directory in ("Frameworks", "SharedFrameworks", "PrivateFrameworks"):
+    for directory in ("Frameworks", "SharedFrameworks", "PrivateFrameworks", "SystemFrameworks"):
         root = bundle / "Contents" / directory
         for framework in sorted(root.rglob("*.framework")):
             binary = framework / framework.stem
@@ -73,11 +117,15 @@ def main():
     except (subprocess.SubprocessError, OSError) as error:
         entry_imports = {"status": "inspection_failed", "error": str(error), "imports": []}
     print("Entry imports:", entry_imports["status"], len(entry_imports["imports"]))
-    report = {"entry_imports": entry_imports, "xcode_version": command("xcodebuild", "-version"),
+    accel = accelerate_imports(bundle, images)
+    if errors:
+        accel["status"] = "partial"
+    print("Accelerate imports:", accel["status"], len(accel["findings"]), "images:", accel["inspected_images"])
+    report = {"entry_imports": entry_imports, "accelerate_imports": accel, "xcode_version": command("xcodebuild", "-version"),
               "bundle_identifier": info.get("CFBundleIdentifier"),
               "entry": str(entry.relative_to(bundle)), "images": images,
               "errors": errors, "runtime_verified": False,
-              "coverage": "x86_64 slices of main executable, bundled frameworks and dylibs under Frameworks, SharedFrameworks and PrivateFrameworks"}
+              "coverage": "x86_64 slices of main executable, bundled frameworks and dylibs under Frameworks, SharedFrameworks, PrivateFrameworks and SystemFrameworks"}
     Path(sys.argv[1]).write_text(json.dumps(report, indent=2) + "\n")
     print("Xcode inventory:", report["xcode_version"], "images:", len(images), "errors:", len(errors))
     print("x86_64 images:", sum(x["analysis_status"] == "x86_64" for x in images))
@@ -87,4 +135,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 

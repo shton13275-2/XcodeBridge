@@ -70,11 +70,11 @@ def groups(report):
     return providers, unmapped
 
 
-def execute(binary, args):
+def execute(binary, args, timeout=120):
     command = [DARLING, "shell", "/bin/sh", "-c",
                shlex.join(["/Volumes/SystemRoot" + str(binary), *args])]
     try:
-        run = subprocess.run(command, capture_output=True, text=True, timeout=120)
+        run = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
         return {"exit_code": run.returncode, "stdout": run.stdout,
                 "stderr": run.stderr, "timed_out": False}
     except subprocess.TimeoutExpired as error:
@@ -142,6 +142,50 @@ def init_markers(stdout):
     return [x for x in stdout.splitlines() if x in expected] == expected
 
 
+ACCELERATE = "/System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate"
+KNOWN_BLOCKER = "_vImageDecodeVectorHalf"
+
+
+def probe_accelerate(comparison, binary, execute_probe=None):
+    """Probe unique Accelerate imports without calling functions of unknown ABI."""
+    if execute_probe is None:
+        def execute_probe(binary, args):
+            return execute(binary, args, timeout=25)
+    source = comparison.get("accelerate_symbols", {"status": "not_collected"})
+    findings = list(source.get("findings", []))
+    if not any(r["dependency"] == ACCELERATE and r["symbol"] == KNOWN_BLOCKER for r in findings):
+        findings.insert(0, {"dependency": ACCELERATE, "symbol": KNOWN_BLOCKER,
+                            "weak": False, "consumers": [],
+                            "status": "prior_loader_diagnostic_only"})
+    findings.sort(key=lambda r: (r["symbol"] != KNOWN_BLOCKER, r["dependency"], r["symbol"]))
+    providers, observations = defaultdict(list), []
+    for row in findings:
+        dep, symbol = row["dependency"], row["symbol"]
+        if (not dep.startswith("/System/Library/Frameworks/Accelerate.framework/")
+                or not symbol.startswith("_") or len(symbol) < 2
+                or len(symbol) > 2048 or any(ord(c) < 32 for c in dep + symbol)):
+            observations.append(dict(row, runtime_status="not_tested"))
+        else:
+            providers[dep].append(row)
+    # Bound the added work; surface anything not probed rather than dropping it.
+    budget = 16
+    for dep, rows in providers.items():
+        for start in range(0, len(rows), 64):
+            batch = rows[start:start + 64]
+            if budget == 0:
+                observations.extend(dict(r, runtime_status="not_tested_budget") for r in batch)
+                continue
+            budget -= 1
+            run = execute_probe(binary, [dep, *(r["symbol"][1:] for r in batch)])
+            observations.extend(classify(batch, run))
+    counts = dict(Counter(r["runtime_status"] for r in observations))
+    blocker = next(r for r in observations if r["dependency"] == ACCELERATE and r["symbol"] == KNOWN_BLOCKER)
+    print("Accelerate runtime evidence:", counts, "known blocker:", blocker["runtime_status"])
+    return {"inventory_status": source["status"], "counts": counts,
+            "known_blocker": blocker, "findings": observations,
+            "lookup_only": True, "xcode_executed": False}
+
+
 def probe(comparison):
     providers, observations = groups(comparison)
     runs = {}
@@ -153,6 +197,7 @@ def probe(comparison):
             observations.extend(classify(rows, run))
         init = execute(binary, [])
         bundle = bundle_launch(binary, Path(temp))
+        accelerate = probe_accelerate(comparison, binary)
     init_ok = (init["exit_code"] == 0 and not init["timed_out"]
                and init_markers(init["stdout"]))
     all_resolved = all(r["runtime_status"] == "resolved" for r in observations)
@@ -163,6 +208,7 @@ def probe(comparison):
             "strong_resolved": strong_resolved, "all_resolved": all_resolved,
             "initialization_passed": init_ok, "initialization": init,
             "bundle_launch_probe": bundle,
+            "accelerate_symbols": accelerate,
             "findings": observations, "provider_runs": runs, "xcode_executed": False}
 
 
@@ -227,3 +273,4 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

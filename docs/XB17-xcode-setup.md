@@ -262,3 +262,40 @@ Run 52881172585 decrypted 11555 MiB successfully but the local TAR read failed a
 ### XB17 actual loader diagnostics
 
 Run 52886337366 completed streaming extraction in 11m03s and attempted actual Xcode execution; exit 134, reported_missing_symbol, guest toolchain failed. Preserve bounded loader and xcrun diagnostic lines in the summary artifact and CI log, with temporary staging paths redacted. No compatibility fix is claimed until the missing symbol is identified. Add a synthetic diagnostic filtering test.
+
+
+### XB17 Accelerate symbol triage
+
+Manual run [52889228691](https://github.com/shton13275-2/XcodeBridge/actions/runs/52889228691)
+completed streaming extraction of Xcode 26.6 and attempted launch in WSL2.
+Exit 134 was classified as a missing symbol: SceneKit under
+Contents/SystemFrameworks referenced `_vImageDecodeVectorHalf`, expected
+in `/System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate`.
+The green workflow recorded the diagnostic; Xcode startup did not succeed.
+
+The inventory now includes SystemFrameworks and records unique imports
+from Accelerate and its subframeworks for all inventoried x86_64 images
+with a matching direct dependency. Provider abbreviations must match
+unambiguously; errors and unparsed lines are recorded. Weak imports
+remain weak only if every observed consumer imports them weakly.
+The Linux static comparison records direct exports, reexports, external
+definitions, provider inspection errors or missing observations, not
+proof of runtime binding. The scope is Accelerate imports in the four
+inventoried framework directories and the main executable, not every
+Xcode plugin or the full transitive OS dependency graph.
+
+Both Linux and WSL2 run the existing SDK-free dlsym probe against
+these providers, checking the previously reported blocker first and
+grouping lookups in batches of at most 64, with a 25-second timeout per
+batch and a total budget of 16 batches. Imports outside the budget
+remain explicitly untested; provider-open failure and incomplete probes
+are distinct from a negative dlsym result. The blocker is checked even
+if the current inventory does not observe it, with historical provenance.
+Results are additive in the existing comparison.json and runtime-symbols.json
+artifacts under accelerate_symbols. They do not alter entry-probe gates
+or transfer policy and do not require encrypted Xcode transfer.
+
+Only symbol lookup is performed, not invocation or behavioral testing.
+The function's ABI and contract are not established; no unverified stub
+or implementation is supplied. The runtime results on Darling and
+the latest installed Xcode inventory still require CI validation.
