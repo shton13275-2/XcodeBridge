@@ -2,6 +2,11 @@
 name: XB16 actual Xcode inventory
 on:
   workflow_dispatch:
+    inputs:
+      transfer_xcode:
+        description: 'Run encrypted Xcode transfer (select development branch)'
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
