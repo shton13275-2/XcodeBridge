@@ -48,6 +48,24 @@ jobs:
         run: |
           export DEVELOPER_DIR="$(python3 scripts/xb16_select_xcode.py)"
           PYTHONPATH=src python3 scripts/xb18_native_reference.py --developer-dir "$DEVELOPER_DIR" --observe-launch --output xcode-native-reference.json
+      - name: Inspect native Accelerate symbol availability
+        run: |
+          /usr/bin/arch -x86_64 /usr/bin/python3 - <<'PY'
+          import ctypes, json, platform
+          path = "/System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate"
+          lib = ctypes.CDLL(path)
+          result = {"architecture": platform.machine(), "lookup_only": True, "symbols": {}}
+          for name in ("vImageDecodeVectorHalf", "vImageEncodeVectorHalf", "dsyev$NEWLAPACK", "dsyev_"):
+              try:
+                  getattr(lib, name)
+                  result["symbols"][name] = "resolved"
+              except AttributeError:
+                  result["symbols"][name] = "unresolved"
+          assert result["architecture"] == "x86_64"
+          print(json.dumps(result))
+          with open("xb17-native-accelerate.json", "w") as out:
+              json.dump(result, out, indent=2)
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: xb16-xcode-metadata
@@ -55,6 +73,7 @@ jobs:
             xcode-inventory.json
             xcode-size.txt
             xcode-native-reference.json
+            xb17-native-accelerate.json
           if-no-files-found: error
           retention-days: 7
       - name: Package installed Xcode for explicit encrypted transfer

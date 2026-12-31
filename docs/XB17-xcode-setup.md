@@ -299,3 +299,8 @@ Only symbol lookup is performed, not invocation or behavioral testing.
 The function's ABI and contract are not established; no unverified stub
 or implementation is supplied. The runtime results on Darling and
 the latest installed Xcode inventory still require CI validation.
+
+
+### XB17 native Accelerate reference
+
+The macOS inventory now performs x86_64-only native dynamic symbol lookups for the three required missing Accelerate imports and the legacy dsyev_ entry point. Results are saved as xb17-native-accelerate.json. This is a lookup-only reference, not ABI validation or a compatibility implementation; no unknown function is called. The runner must support x86_64 execution.
