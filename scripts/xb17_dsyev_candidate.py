@@ -157,7 +157,7 @@ def rewrite_dylib_id(path, old, new):
     path.write_bytes(data)
 
 
-def provider_overlay(root, inc, built, result):
+def provider_overlay(root, inc, built, result, prepared_output=None):
     ensure_disposable()
     obj, dynamic_probe, common, link = built
     result["provider_overlay"] = "building"
@@ -267,6 +267,19 @@ def provider_overlay(root, inc, built, result):
             raise ValueError("provider experiment did not remove its temporary files")
         result["provider_restored"] = True
         print("ORIGINAL_ACCELERATE_RESTORED", flush=True)
+    if prepared_output is not None:
+        # Files remain only on the disposable WSL2 host. Export only after
+        # direct binding and restoration have both succeeded.
+        prepared_output.mkdir(mode=0o700, parents=False, exist_ok=False)
+        source_files = {"overlay.dylib": wrapper, "stock-alias.dylib": original, "probe-direct": direct}
+        hashes = {}
+        for name, source in source_files.items():
+            target = prepared_output / name
+            shutil.copy2(source, target)
+            hashes[name] = hashlib.sha256(target.read_bytes()).hexdigest()
+        (prepared_output / "manifest.json").write_text(json.dumps(
+            {"schema": 1, "stock_sha256": stock_hash, "files": hashes}, indent=2) + "\n")
+        result["prepared_overlay"] = "saved_after_verified_restoration"
 
 
 def main():
@@ -274,11 +287,14 @@ def main():
     p.add_argument("--source", type=Path, help="optional local copy with the pinned SHA-256")
     p.add_argument("--native-only", action="store_true")
     p.add_argument("--provider-overlay", action="store_true", help="disposable hosted CI only")
+    p.add_argument("--prepare-overlay-dir", type=Path, help="save verified files locally on disposable CI only")
     p.add_argument("--output", type=Path, required=True)
     args = p.parse_args()
     result = {"commit": COMMIT, "sha256": SHA256, "native_elf": "not_run",
               "darling_macho": "not_run", "accelerate_modified": False, "xcode_executed": False}
     try:
+        if args.prepare_overlay_dir is not None and not args.provider_overlay:
+            raise ValueError("prepare-overlay-dir requires provider-overlay")
         if args.provider_overlay:
             ensure_disposable()
             if args.native_only:
@@ -300,7 +316,7 @@ def main():
                 built = macho(source, inc, root)
                 result["darling_macho"] = "passed"
                 if args.provider_overlay:
-                    provider_overlay(root, inc, built, result)
+                    provider_overlay(root, inc, built, result, args.prepare_overlay_dir)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         result["error"] = str(exc)
     finally:

@@ -1,0 +1,208 @@
+"""XB17: a disposable WSL2 provider experiment with an unprivileged consumer.
+
+Only a previously verified Darling overlay is used. No persistent install,
+no guessed vImage ABI and no launch-success claim. Root owns restoration;
+the actual app and direct consumer have neither sudo nor runner secrets.
+"""
+import argparse
+from contextlib import contextmanager
+import hashlib
+import json
+import os
+from pathlib import Path
+import shlex
+import signal
+import socket
+import stat
+import subprocess
+
+HOME = Path("/home/xb16ci")
+PREPARED = HOME / "xb17-prepared-overlay"
+DARLING = "/opt/darling/bin/darling"
+ROOT = Path("/opt/darling/libexec/darling")
+PROVIDER = ROOT / "System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate"
+ALIAS = PROVIDER.with_name("XB17Stock")
+MAGIC = bytes.fromhex("cffaedfe07000001")
+LIMIT = 128 * 1024 * 1024
+NAMES = ("overlay.dylib", "stock-alias.dylib", "probe-direct")
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def bounded_read(path, limit=LIMIT):
+    """Read a regular file, not a symlink, FIFO, device or unbounded input."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as f:
+        info = os.fstat(f.fileno())
+        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= limit:
+            raise ValueError("invalid prepared file")
+        data = f.read(limit + 1)
+        if len(data) != info.st_size or len(data) > limit:
+            raise ValueError("prepared file changed or oversized")
+        return data
+
+
+def load_prepared(folder):
+    obj = json.loads(bounded_read(folder / "manifest.json", 8192))
+    if obj.get("schema") != 1 or set(obj.get("files", {})) != set(NAMES):
+        raise ValueError("invalid overlay manifest")
+    if not isinstance(obj.get("stock_sha256"), str) or len(obj["stock_sha256"]) != 64:
+        raise ValueError("invalid original digest")
+    files = {}
+    for name in NAMES:
+        data = bounded_read(folder / name)
+        if not data.startswith(MAGIC) or digest(data) != obj["files"][name]:
+            raise ValueError("prepared Mach-O hash or architecture mismatch")
+        files[name] = data
+    return obj["stock_sha256"], files
+
+
+def write_new(path, data):
+    # Only create a new root-owned file; don't follow or replace a stale path.
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o755)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+    except BaseException:
+        path.unlink()
+        raise
+
+
+@contextmanager
+def activated(stock, alias, expected, files, report):
+    backup = stock.with_name(stock.name + ".xb17-actual-backup")
+    if os.path.lexists(backup) or os.path.lexists(alias):
+        raise ValueError("stale overlay or backup")
+    if digest(bounded_read(stock)) != expected:
+        raise ValueError("original provider no longer matches verified digest")
+    try:
+        write_new(alias, files["stock-alias.dylib"])
+        os.rename(stock, backup)
+        write_new(stock, files["overlay.dylib"])
+        report["provider_installed"] = True
+        yield
+    finally:
+        # The paths are root-owned and were checked absent above. Check
+        # existence rather than flags that a signal could interrupt between
+        # a successful rename/create and the subsequent assignment.
+        try:
+            if os.path.lexists(backup):
+                os.replace(backup, stock)
+        finally:
+            if os.path.lexists(alias):
+                alias.unlink()
+        if digest(bounded_read(stock)) != expected or os.path.lexists(alias) or os.path.lexists(backup):
+            raise ValueError("original provider restoration failed")
+        report["provider_restored"] = True
+
+
+def user_command(*args):
+    # Don't pass CI credentials, transfer passphrase, root HOME or PATH.
+    return ["runuser", "-u", "xb16ci", "--", "env", "-i",
+            "HOME=" + str(HOME), "USER=xb16ci", "LOGNAME=xb16ci",
+            "PATH=/usr/local/bin:/usr/bin:/bin", "XAUTHLOCALHOSTNAME=" + socket.gethostname(),
+            "PYTHONPATH=" + str(HOME / "src"), *map(str, args)]
+
+
+def shutdown():
+    subprocess.run(user_command(DARLING, "shutdown"), timeout=25,
+                   check=False, capture_output=True)
+
+
+def direct_probe(report):
+    probe = "/Volumes/SystemRoot" + str(PREPARED / "probe-direct")
+    r = subprocess.run(user_command(DARLING, "shell", "/bin/sh", "-c", shlex.join([probe])),
+                       timeout=60, capture_output=True)
+    markers = (b"DSYEV_TWO_LEVEL_BINDING_OK", b"ORIGINAL_EXPORT_OK vDSP_vadd",
+               b"ORIGINAL_EXPORT_OK vImageBuffer_Init", b"ORIGINAL_EXPORT_OK cblas_ddot$NEWLAPACK",
+               b"FAIL_LOUD_EXPORT_PRESENT_NOT_IMPLEMENTED vImageDecodeVectorHalf",
+               b"FAIL_LOUD_EXPORT_PRESENT_NOT_IMPLEMENTED vImageEncodeVectorHalf")
+    if r.returncode or not all(m in r.stdout for m in markers):
+        raise ValueError("unprivileged direct provider probe failed")
+    report["direct_provider_probe"] = "passed"
+
+
+def launch(bundle, report):
+    stage = bundle.parent
+    out = stage / "launch.json"
+    if os.path.lexists(out):
+        raise ValueError("stale launch report")
+    report["actual_launch_attempted"] = True
+    r = subprocess.run(user_command("xvfb-run", "-a", "-f", HOME / ".Xauthority",
+                       "-s", "-screen 0 1024x768x24 -nolisten tcp",
+                       "python3", "-m", "xcodebridge.app_launch", bundle, "--execute",
+                       "--entry-only", "--bundle-developer-dir", "--probe-toolchain",
+                       "--timeout", "60", "--output", out), timeout=110, capture_output=True)
+    report["launcher_exit"] = r.returncode
+    if not out.is_file() or out.is_symlink():
+        raise ValueError("missing actual launch report")
+
+
+def guard():
+    if (os.geteuid() != 0 or os.environ.get("GITHUB_ACTIONS") != "true"
+            or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
+            or os.environ.get("XB17_DISPOSABLE_PROVIDER_TEST") != "1"):
+        raise ValueError("only explicitly enabled root orchestration on a disposable runner")
+    if os.path.lexists("/etc/sudoers.d/xb17-ci"):
+        raise ValueError("temporary provider-test sudoers entry still exists")
+    # Refuse if the account has *any* passwordless sudo capability; the
+    # account was created solely for this CI job, without sudo membership.
+    check = subprocess.run(["sudo", "-n", "-l", "-U", "xb16ci"], capture_output=True,
+                           env={**os.environ, "LC_ALL": "C"}, timeout=10)
+    message = check.stdout + check.stderr
+    if check.returncode == 0 or b"NOPASSWD" in message or b"is not allowed to run sudo" not in message:
+        raise ValueError("guest sudo denial was not established")
+
+
+def actual_bundle(path):
+    if os.environ.get("XB17_ACTUAL_OVERLAY_LAUNCH") != "1":
+        raise ValueError("actual overlay launch requires separate opt-in")
+    b = path.resolve(strict=True)
+    if (b != path.absolute() or b.parent.parent != HOME or
+            not b.parent.name.startswith("xb17.") or
+            not b.name.startswith("Xcode") or b.suffix != ".app" or not b.is_dir()):
+        raise ValueError("bundle must be in the fresh WSL2 transfer stage")
+    return b
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--bundle", type=Path, help="explicit actual launch; otherwise verify only")
+    p.add_argument("--output", type=Path, required=True)
+    args = p.parse_args()
+    report = {"provider_installed": False, "provider_restored": False,
+              "direct_provider_probe": "not_run", "actual_launch_attempted": False,
+              "vimage_implemented": False, "runtime_verified": False}
+    def interrupted(signum, frame):
+        raise InterruptedError("disposable overlay interrupted")
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, interrupted)
+    try:
+        guard()
+        bundle = actual_bundle(args.bundle) if args.bundle else None
+        stock = PROVIDER.resolve(strict=True)
+        if not stock.is_relative_to(ROOT.resolve()) or not stock.is_file():
+            raise ValueError("unexpected provider path")
+        expected, files = load_prepared(PREPARED)
+        shutdown()
+        with activated(stock, ALIAS, expected, files, report):
+            try:
+                direct_probe(report)
+                if bundle:
+                    launch(bundle, report)
+            finally:
+                shutdown()
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        report["error"] = str(exc)[:256]
+    finally:
+        args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(report))
+    return int("error" in report or not report["provider_restored"])
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

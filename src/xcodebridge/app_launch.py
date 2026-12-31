@@ -10,6 +10,8 @@ import re
 
 from xcodebridge.app_preflight import preflight
 
+VIMAGE_ABORT = re.compile(r"vImage: (?:vImageDecodeVectorHalf|vImageEncodeVectorHalf) is not implemented")
+
 
 def guest_developer_dir(bundle):
     root = Path(bundle).resolve(strict=True)
@@ -78,6 +80,8 @@ def launch(bundle, darling, timeout, *, entry_only=False, bundle_developer_dir=F
         result["diagnostic"] = "reported_missing_library"
     elif "Symbol not found:" in stderr:
         result["diagnostic"] = "reported_missing_symbol"
+    elif VIMAGE_ABORT.search(stderr):
+        result["diagnostic"] = "reported_vimage_unimplemented"
     elif result["status"] == "timeout":
         result["diagnostic"] = "launcher_timeout"
     elif result["status"] == "launcher_error":
@@ -118,7 +122,7 @@ def diagnostic_lines(stderr):
     pattern = re.compile(r"(?:Symbol not found:|Library not loaded:|Referenced from:|Expected in:|library not found for|xcrun:|Reason:)", re.I)
     lines = []
     for line in stderr.splitlines():
-        if pattern.search(line):
+        if pattern.search(line) or VIMAGE_ABORT.search(line):
             line = re.sub(r"/(?:Volumes/SystemRoot/)?home/xb16ci/xb17\.[^/\s]+", "<stage>", line)
             line = "".join(c for c in line if c.isprintable())[:1024]
             lines.append(line)

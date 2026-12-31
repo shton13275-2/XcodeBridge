@@ -111,3 +111,17 @@ class LoaderDiagnosticTests(unittest.TestCase):
         lines = diagnostic_lines("unrelated output\nSymbol not found: _example\nReferenced from: /Volumes/SystemRoot/home/xb16ci/xb17.ABC/Xcode.app\nExpected in: /usr/lib/libExample.dylib")
         self.assertEqual(lines, ["Symbol not found: _example", "Referenced from: <stage>/Xcode.app", "Expected in: /usr/lib/libExample.dylib"])
         self.assertEqual(len(diagnostic_lines("Symbol not found: _x\n" * 40)), 24)
+
+    def test_vimage_abort_is_distinct_from_missing_loader_symbol(self):
+        from xcodebridge.app_launch import diagnostic_lines
+        msg = "vImage: vImageDecodeVectorHalf is not implemented"
+        with tempfile.TemporaryDirectory() as directory:
+            report = {"entry": "Contents/MacOS/Test", "inventory": {"parse_errors": []},
+                      "entry_x86_64_executable": True}
+            with patch("xcodebridge.app_launch.preflight", return_value=report), patch(
+                    "xcodebridge.app_launch.subprocess.run", return_value=subprocess.CompletedProcess(
+                        [], 134, b"", msg.encode())):
+                result = launch(directory, "darling", 30)
+        self.assertEqual(result["diagnostic"], "reported_vimage_unimplemented")
+        self.assertFalse(result["runtime_verified"])
+        self.assertEqual(diagnostic_lines(msg), [msg])
