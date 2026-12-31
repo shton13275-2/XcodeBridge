@@ -52,6 +52,11 @@ int main(int argc, char **argv) {
         m[0] = 2; m[1] = 1; m[2] = 1; m[3] = 2;
         v[0] = 0; v[1] = 0;
         fn(&job, &uplo, &n, matrix, &lda, values, work, &lwork, &info);
+        Object system = dlopen("/usr/lib/libSystem.B.dylib", 2);
+        if (system) {
+            int (*print)(const char *, ...) = (int (*)(const char *, ...))dlsym(system, "printf");
+            if (print) print("DSYEV_RESULT info=%d eigenvalues=%.17g,%.17g\n", info, values[0], values[1]);
+        }
         if (info != 0 || !(values[0] > 0.999999999 && values[0] < 1.000000001 &&
                           values[1] > 2.999999999 && values[1] < 3.000000001)) {
             puts("DSYEV_NUMERICAL_FAILED"); return 22;

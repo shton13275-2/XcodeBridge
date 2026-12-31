@@ -317,3 +317,6 @@ Native run 52897386395 confirmed INFO=0 and eigenvalues 1,3 for both entry point
 
 
 Run 52898976783 failed linking the SDK-free DSYEV fixture with undefined _memset; WSL2 was skipped. Use explicit volatile scalar initialization rather than aggregate initialization to avoid compiler-generated memset for these arrays. Numerical behavior is unchanged; the next CI must verify the fix.
+
+
+Run 52900712693 passed all three inventory jobs after the memset fix. Both Darling hosts resolved legacy dsyev_ but returned numerical failure (22); NEWLAPACK was unresolved (21). The fixture now logs INFO and both actual eigenvalues through dynamically resolved printf, without adding a static SDK dependency. This does not repair LAPACK or change the gate.
