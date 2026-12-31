@@ -372,3 +372,55 @@ adds fail-loud placeholder exports, not the private packed-format
 implementation. They abort if called; they do not establish vImage
 behavioral compatibility. No unknown vImage ABI is guessed or called.
 No claim of Xcode launch success is made.
+
+
+### XB17 temporary Accelerate provider integration
+
+[Candidate CI 52913080930](https://github.com/shton13275-2/XcodeBridge/actions/runs/52913080930)
+passed: the ELF and Darling x86_64 Mach-O probes each passed all three
+DSYEV names, including workspace, eigenvectors, both UPLO values, padded
+stride, and INFO. The stock Accelerate provider was not modified in that run.
+
+The next candidate CI additionally exercises the exact Accelerate
+install name. The test makes an x86_64 copy of the installed **open-source
+Darling** umbrella dylib, assigns a distinct ID at a sibling path, and
+constructs a Mach-O overlay reexporting that original umbrella. Its own
+export list contains only the three pinned upstream DSYEV names and
+two upstream fail-loud vImage placeholder names. The vImage source is
+separately fixed to fd55f3a041213c405c71218fee37010920f9ac4e and its
+SHA-256 is verified; both functions abort if invoked and are strictly
+lookup-only in our probe. The overlay is not a vImage implementation.
+
+The test is opt-in and rejects any environment other than an explicitly
+enabled disposable GitHub-hosted Actions runner. Neither an existing
+user installation nor any Apple binary is modified by this test.
+The original Darling file is moved aside before installing the overlay
+and restored in a finally block; the restored original file's SHA-256
+is checked and the temporary alias removed. No overlay binary is
+distributed or published.
+
+The independent SDK-free consumer links `dsyev_` and
+`dsyev$NEWLAPACK` to the actual Accelerate install name, not a flat
+namespace or the isolated candidate filename. The CI requires:
+
+- Three known original exports (`vDSP_vadd`, `vImageBuffer_Init`,
+  `cblas_ddot$NEWLAPACK`) resolve before the temporary overlay and
+  remain resolvable afterwards.
+- All three DSYEV names pass the independent numerical suite through
+  the actual provider handle.
+- Both direct LP64 imports compute eigenvalues 1 and 3 with INFO=0.
+- Both vImage placeholders are present, without calling them; their
+  behavioral status remains unimplemented.
+- The original provider is restored byte-for-byte.
+
+The existing inventory workflow also builds and exercises the pinned
+**standalone** candidate in WSL2 without replacing Accelerate there.
+Results are saved in its existing WSL2 artifact. This keeps WSL2
+candidate validation separate from the Linux provider integration and
+does not require Xcode transfer or credentials.
+
+Local verification: the ELF numerical suite still passes; both new
+consumer variants compile, Python and both workflow YAML documents parse,
+and an invocation of the overlay outside disposable hosted CI is
+rejected before compilation. The actual provider binding and WSL2
+candidate execution are pending CI; no actual Xcode process is run.

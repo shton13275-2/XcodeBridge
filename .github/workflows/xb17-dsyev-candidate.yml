@@ -5,6 +5,7 @@ on:
       - '.github/workflows/xb17-dsyev-candidate.yml'
       - 'scripts/xb17_dsyev_candidate.py'
       - 'tests/xb17/dsyev_candidate.c'
+      - 'tests/xb17/accelerate_provider.c'
       - 'scripts/xb10_nightly_probe.sh'
       - 'scripts/xb10_nightly.py'
       - 'config/darling-nightly.json'
@@ -24,11 +25,13 @@ jobs:
           XCODEBRIDGE_INSTALL_ONLY: "1"
         run: |
           bash scripts/xb10_nightly_probe.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/xb17-darling"
-          sudo apt-get install -y clang lld build-essential
-      - name: Build and exercise upstream DSYEV in ELF and Mach-O
+          sudo apt-get install -y clang lld llvm build-essential
+      - name: Verify DSYEV and exact Accelerate provider binding (disposable overlay)
+        env:
+          XB17_DISPOSABLE_PROVIDER_TEST: '1'
         run: |
           trap 'timeout 20 /opt/darling/bin/darling shutdown || true' EXIT
-          python3 scripts/xb17_dsyev_candidate.py --output xb17-dsyev-candidate.json
+          python3 scripts/xb17_dsyev_candidate.py --provider-overlay --output xb17-dsyev-candidate.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

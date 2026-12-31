@@ -1,7 +1,9 @@
-"""Build a standalone, pinned upstream Darling DSYEV candidate; never replace Accelerate."""
+"""Build pinned Darling compatibility candidates and optionally test a temporary CI-only provider overlay."""
 import argparse
 import hashlib
 import json
+import os
+import shutil
 from pathlib import Path
 import shlex
 import subprocess
@@ -13,7 +15,12 @@ SOURCE = "src/frameworks/Accelerate/vecLib/LAPACK/src/lapack_posv_syev.c"
 SHA256 = "98d846b5f5d4f08f2c46a607480c3e2d2b7b9c8c89ef73ace8db2efd288129b7"
 DARLING = "/opt/darling/bin/darling"
 PROBE = ROOT / "tests/xb17/dsyev_candidate.c"
-NAMES = ["dsyev", "dsyev_", "dsyev$NEWLAPACK"]
+ACCELERATE = "/System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate"
+STOCK_ALIAS = "/System/Library/Frameworks/Accelerate.framework/Versions/A/XB17Stock"
+DARLING_ROOT = Path("/opt/darling/libexec/darling")
+VIMAGE_COMMIT = "fd55f3a041213c405c71218fee37010920f9ac4e"
+VIMAGE_SOURCE = "src/frameworks/Accelerate/vImage/src/vImageVectorHalf.c"
+VIMAGE_SHA256 = "3f5860af0ba8dd67512af54b7c20dc474cb360282043a443b5a53e4284778205"
 
 
 def run(args, timeout=90):
@@ -85,17 +92,160 @@ exports:
             raise ValueError(f"not an x86_64 Mach-O: {f.name}")
     run([DARLING, "shell", "/bin/sh", "-c",
          shlex.join(["/Volumes/SystemRoot" + str(probe), "/Volumes/SystemRoot" + str(lib)])])
+    return obj, probe, common, link
+
+
+def guest(probe, *args):
+    run([DARLING, "shell", "/bin/sh", "-c",
+         shlex.join(["/Volumes/SystemRoot" + str(probe), *args])])
+
+
+def tbd(path, install_name, symbols, current="4.0"):
+    path.write_text(
+        "--- !tapi-tbd\ntbd-version: 4\ntargets: [ x86_64-macos ]\n"
+        f"install-name: {install_name}\ncurrent-version: {current}\n"
+        "compatibility-version: 1.0\nexports:\n  - targets: [ x86_64-macos ]\n"
+        "    symbols: [ " + ", ".join(symbols) + " ]\n...\n")
+
+
+def stop_darling():
+    subprocess.run([DARLING, "shutdown"], check=False, timeout=30)
+
+
+def ensure_disposable():
+    # Never perform an in-place provider experiment on a developer's machine.
+    if (os.environ.get("GITHUB_ACTIONS") != "true" or
+            os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" or
+            os.environ.get("XB17_DISPOSABLE_PROVIDER_TEST") != "1"):
+        raise ValueError("provider overlay requires an explicitly enabled disposable hosted CI runner")
+
+
+def provider_overlay(root, inc, built, result):
+    ensure_disposable()
+    obj, dynamic_probe, common, link = built
+    result["provider_overlay"] = "building"
+    result["vimage_status"] = "upstream_abort_placeholders_only"
+    result["vimage_called"] = False
+    result["provider_restored"] = False
+    vimage, vobj = root / "vimage.c", root / "vimage.o"
+    run(["curl", "--fail", "--silent", "--show-error", "--proto", "=https",
+         "--connect-timeout", "15", "--max-time", "60",
+         f"https://raw.githubusercontent.com/darlinghq/darling/{VIMAGE_COMMIT}/{VIMAGE_SOURCE}",
+         "-o", vimage])
+    if hashlib.sha256(vimage.read_bytes()).hexdigest() != VIMAGE_SHA256:
+        raise ValueError("pinned vImage source SHA-256 mismatch")
+    # Darwin stdio's stderr macro uses the exported __stderrp pointer.
+    (inc / "stdio.h").write_text(
+        "typedef struct xb17_FILE FILE; extern FILE *__stderrp;\n"
+        "#define stderr __stderrp\n"
+        "int fprintf(FILE *, const char *, ...); int printf(const char *, ...);\n")
+    with (inc / "stdlib.h").open("a") as f:
+        f.write("void abort(void) __attribute__((noreturn));\n")
+    libsystem = root / "libSystem.tbd"
+    libsystem.write_text(libsystem.read_text().replace(
+        "_printf, _puts", "_printf, _fprintf, ___stderrp, _abort, _puts"))
+    run([*common, vimage, "-o", vobj])
+
+    source = ROOT / "tests/xb17/accelerate_provider.c"
+    preserved = root / "probe-preserved"
+    run([*common, "-Wall", "-Wextra", "-Werror", "-DXB17_BASELINE",
+         source, "-o", root / "preserved.o"])
+    run([*link, "-e", "_main", "-o", preserved, root / "preserved.o"])
+    guest(preserved)
+    result["original_exports_before"] = "passed"
+
+    # The original umbrella is retained, with a separate LC_ID_DYLIB and
+    # same directory so @loader_path references retain their meaning.
+    stock_path = DARLING_ROOT / ACCELERATE.lstrip("/")
+    stock = stock_path.resolve(strict=True)
+    alias = DARLING_ROOT / STOCK_ALIAS.lstrip("/")
+    backup = stock.with_name(stock.name + ".xb17-ci-backup")
+    if not stock.is_file() or not stock.is_relative_to(DARLING_ROOT.resolve()):
+        raise ValueError("unexpected Darling provider path")
+    if alias.exists() or alias.is_symlink() or backup.exists() or backup.is_symlink():
+        raise ValueError("provider experiment refuses a stale alias or backup")
+    stock_hash = hashlib.sha256(stock.read_bytes()).hexdigest()
+    original = root / "stock-x86_64.dylib"
+    with stock.open("rb") as f:
+        magic = f.read(8)
+    if magic == bytes.fromhex("cffaedfe07000001"):
+        shutil.copy2(stock, original)
+    elif magic[:4] in (bytes.fromhex("cafebabe"), bytes.fromhex("cafebabf"),
+                       bytes.fromhex("bebafeca"), bytes.fromhex("bfbafeca")):
+        run(["llvm-lipo", stock, "-thin", "x86_64", "-output", original])
+    else:
+        raise ValueError("unexpected original Accelerate architecture")
+    run(["llvm-install-name-tool", "-id", STOCK_ALIAS, original])
+    run(["llvm-objdump", "--macho", "--dylib-id", original])
+
+    # Reexport the original image. Only the exact five new symbols are
+    # defined locally; other original exports are delegated through dyld.
+    stock_tbd = root / "stock.tbd"
+    tbd(stock_tbd, STOCK_ALIAS, ["_dsyev_"])
+    exported = root / "overlay-exports.txt"
+    symbols = ["_dsyev", "_dsyev_", "_dsyev$NEWLAPACK",
+               "_vImageDecodeVectorHalf", "_vImageEncodeVectorHalf"]
+    exported.write_text("\n".join(symbols) + "\n")
+    wrapper = root / "Accelerate-overlay.dylib"
+    run([*link, "-dylib", "-install_name", ACCELERATE,
+         "-compatibility_version", "1.0", "-current_version", "4.0",
+         "-exported_symbols_list", exported, "-reexport_library", stock_tbd,
+         "-o", wrapper, obj, vobj])
+    run(["llvm-objdump", "--macho", "--dylibs-used", wrapper])
+
+    # The direct consumer binds to the original Accelerate install name, not
+    # to the candidate filename or a flat-namespace/interposition workaround.
+    consumer_tbd = root / "consumer-accelerate.tbd"
+    tbd(consumer_tbd, ACCELERATE, ["_dsyev_", "_dsyev$NEWLAPACK"])
+    direct = root / "probe-direct"
+    run([*common, "-Wall", "-Wextra", "-Werror", source, "-o", root / "direct.o"])
+    run([*link, "-e", "_main", "-o", direct, root / "direct.o", consumer_tbd])
+    run(["llvm-objdump", "--macho", "--dylibs-used", direct])
+
+    stop_darling()
+    try:
+        run(["sudo", "-n", "install", "-m", "0755", original, alias])
+        run(["sudo", "-n", "mv", stock, backup])
+        run(["sudo", "-n", "install", "-m", "0755", wrapper, stock])
+        result["accelerate_modified"] = True
+        guest(dynamic_probe, ACCELERATE)
+        result["accelerate_dsyev_dlsym"] = "passed"
+        guest(direct)
+        result["accelerate_two_level_binding"] = "passed"
+        result["original_exports_after"] = "passed"
+        result["provider_overlay"] = "passed"
+    finally:
+        try:
+            stop_darling()
+        finally:
+            try:
+                if backup.exists():
+                    run(["sudo", "-n", "mv", "-f", backup, stock])
+            finally:
+                if alias.exists():
+                    run(["sudo", "-n", "rm", "-f", alias])
+        if hashlib.sha256(stock.read_bytes()).hexdigest() != stock_hash:
+            raise ValueError("original Accelerate restoration verification failed")
+        if backup.exists() or alias.exists():
+            raise ValueError("provider experiment did not remove its temporary files")
+        result["provider_restored"] = True
+        print("ORIGINAL_ACCELERATE_RESTORED", flush=True)
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--source", type=Path, help="optional local copy with the pinned SHA-256")
     p.add_argument("--native-only", action="store_true")
+    p.add_argument("--provider-overlay", action="store_true", help="disposable hosted CI only")
     p.add_argument("--output", type=Path, required=True)
     args = p.parse_args()
     result = {"commit": COMMIT, "sha256": SHA256, "native_elf": "not_run",
               "darling_macho": "not_run", "accelerate_modified": False, "xcode_executed": False}
     try:
+        if args.provider_overlay:
+            ensure_disposable()
+            if args.native_only:
+                raise ValueError("provider overlay requires the Mach-O test")
         with tempfile.TemporaryDirectory(prefix="xb17-dsyev-") as directory:
             root = Path(directory)
             source = root / "candidate.c"
@@ -110,8 +260,10 @@ def main():
             native(source, inc, root)
             result["native_elf"] = "passed"
             if not args.native_only:
-                macho(source, inc, root)
+                built = macho(source, inc, root)
                 result["darling_macho"] = "passed"
+                if args.provider_overlay:
+                    provider_overlay(root, inc, built, result)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         result["error"] = str(exc)
     finally:
