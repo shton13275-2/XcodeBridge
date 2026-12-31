@@ -47,7 +47,10 @@ int main(int argc, char **argv) {
         if (!fn) { puts("DSYEV_UNRESOLVED"); return 21; }
         char job = 'N', uplo = 'U';
         int n = 2, lda = 2, lwork = 64, info = -999;
-        double matrix[4] = {2, 1, 1, 2}, values[2] = {0, 0}, work[64];
+        double matrix[4], values[2], work[64];
+        volatile double *m = matrix, *v = values;
+        m[0] = 2; m[1] = 1; m[2] = 1; m[3] = 2;
+        v[0] = 0; v[1] = 0;
         fn(&job, &uplo, &n, matrix, &lda, values, work, &lwork, &info);
         if (info != 0 || !(values[0] > 0.999999999 && values[0] < 1.000000001 &&
                           values[1] > 2.999999999 && values[1] < 3.000000001)) {
