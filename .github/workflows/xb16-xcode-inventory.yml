@@ -134,7 +134,7 @@ jobs:
   wsl2-runtime:
     runs-on: windows-2025
     needs: compare
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
@@ -222,7 +222,7 @@ jobs:
           path: xb17-transfer
       - name: Decrypt and attempt actual Xcode launch in WSL2
         if: github.event_name == 'workflow_dispatch' && inputs.transfer_xcode
-        timeout-minutes: 35
+        timeout-minutes: 70
         shell: pwsh
         env:
           XB17_TRANSFER_KEY: ${{ secrets.XB17_TRANSFER_KEY }}
@@ -234,18 +234,29 @@ jobs:
           $script = @'
           set -euo pipefail
           repo="$1"
-          apt-get install -y gnupg
+          apt-get install -y gnupg pv libarchive-tools
           home=/home/xb16ci
           stage="$(mktemp -d "$home/xb17.XXXXXX")"
           trap 'rm -rf "$stage"' EXIT
           chown xb16ci:xb16ci "$stage"
-          printf '%s\n' "$XB17_TRANSFER_KEY" | runuser -u xb16ci -- gpg --batch --pinentry-mode loopback --passphrase-fd 0 --output "$stage/xcode.tar" --decrypt "$repo/xb17-transfer/xcode.tar.gpg"
+          archive="$repo/xb17-transfer/xcode.tar.gpg"
+          echo "XB17 decrypt start"
+          df -Pk "$stage" "$repo"
+          stat -c 'Encrypted bytes: %s' "$archive"
+          printf '%s\n' "$XB17_TRANSFER_KEY" | runuser -u xb16ci -- gpg --enable-progress-filter --status-fd 2 --batch --pinentry-mode loopback --passphrase-fd 0 --output "$stage/xcode.tar" --decrypt "$repo/xb17-transfer/xcode.tar.gpg"
           unset XB17_TRANSFER_KEY
-          runuser -u xb16ci -- tar --no-same-owner -xf "$stage/xcode.tar" -C "$stage"
+          echo "XB17 decrypt complete; extraction start"
+          df -Pk "$stage" "$repo"
+          runuser -u xb16ci -- bash -o pipefail -c 'pv -f -i 30 -pterb "$1" | bsdtar --no-same-owner --no-fflags -xf - -C "$2"' _ "$stage/xcode.tar" "$stage"
+          echo "XB17 extraction complete"
+          df -Pk "$stage" "$repo"
+          runuser -u xb16ci -- touch "$stage/.write-check"
+          rm "$stage/.write-check"
           rm "$stage/xcode.tar"
           shopt -s nullglob
           apps=("$stage"/Xcode*.app)
           test "${#apps[@]}" -eq 1
+          echo "XB17 actual launch start"
           unset WAYLAND_DISPLAY
           cd "$home"
           runuser -u xb16ci -- env HOME="$home" PYTHONPATH="$home/src" XAUTHLOCALHOSTNAME="$(hostname)" xvfb-run -a -f "$home/.Xauthority" -s '-screen 0 1024x768x24 -nolisten tcp' python3 -m xcodebridge.app_launch "${apps[0]}" --execute --entry-only --bundle-developer-dir --probe-toolchain --timeout 60 --output "$stage/launch.json" || true

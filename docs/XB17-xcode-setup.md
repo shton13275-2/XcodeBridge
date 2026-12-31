@@ -250,3 +250,7 @@ an authorized WSL2 test environment is the remaining requirement.
 ## XB17: opt-in encrypted runner transfer
 
 Manual inventory dispatch with transfer_xcode=true and repository secret XB17_TRANSFER_KEY (a strong random passphrase) packages the installed runner bundle as a GPG AES256 encrypted tar, retains the ciphertext artifact for one day, decrypts inside WSL2, extracts as the ordinary test user and attempts the actual entry with the existing launcher. Only a reduced diagnostic summary is uploaded. Ordinary PR CI remains metadata-only. This explicit workflow route uses app_launch rather than the local-only xcode_setup command. No Apple account credentials are used. Transfer, disk capacity, GPG availability and actual launch remain unverified. A launch diagnostic is not a window or successful startup. The earlier XB18 label refers to an XB17 follow-up, not a new final stage.
+
+### XB17 extraction follow-up
+
+Run 52874298864 completed encrypted transfer and decryption but GNU tar reported SCHILY.fflags warnings, read-only filesystem errors and a segmentation fault. Switch to bsdtar with --no-fflags and no owner restoration, preserve default secure extraction checks, report GPG progress and pv archive-read progress, disk free space and phase boundaries, and extend the transfer step to 70 minutes. Root cause of the read-only filesystem is not established; the new path is unverified. No change to the encryption key or ordinary PR transfer policy.
