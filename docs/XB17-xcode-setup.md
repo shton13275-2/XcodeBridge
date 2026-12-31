@@ -424,3 +424,8 @@ consumer variants compile, Python and both workflow YAML documents parse,
 and an invocation of the overlay outside disposable hosted CI is
 rejected before compilation. The actual provider binding and WSL2
 candidate execution are pending CI; no actual Xcode process is run.
+
+
+### XB17 bounded dylib ID rewrite
+
+Run 52914770873 passed all three jobs, including standalone DSYEV on WSL2. Run 52914770866 failed before provider installation because llvm-install-name-tool rejected LC_SEGMENT_SPLIT_INFO (0x1e). Replace that tool with a bounded thin x86_64 LC_ID_DYLIB string edit on the temporary copy only. Require the expected original ID and sufficient existing string space; preserve every other byte and reject malformed commands. Add a synthetic regression fixture containing 0x1e. Actual provider integration and any signature implications remain unverified; vImage is still unimplemented.

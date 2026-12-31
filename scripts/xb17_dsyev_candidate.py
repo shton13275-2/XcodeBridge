@@ -7,6 +7,7 @@ import shutil
 from pathlib import Path
 import shlex
 import subprocess
+import struct
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -120,6 +121,42 @@ def ensure_disposable():
         raise ValueError("provider overlay requires an explicitly enabled disposable hosted CI runner")
 
 
+def rewrite_dylib_id(path, old, new):
+    """Edit only the existing LC_ID_DYLIB string in a thin x86_64 dylib."""
+    data = bytearray(path.read_bytes())
+    if len(data) < 32 or data[:8] != bytes.fromhex("cffaedfe07000001"):
+        raise ValueError("expected thin x86_64 Mach-O")
+    filetype, count, size = struct.unpack_from("<III", data, 12)
+    if filetype != 6 or size > len(data) - 32 or count > size // 8:
+        raise ValueError("invalid dylib header")
+    end, pos, ids = 32 + size, 32, []
+    for _ in range(count):
+        if pos + 8 > end:
+            raise ValueError("truncated load command")
+        cmd, length = struct.unpack_from("<II", data, pos)
+        if length < 8 or length % 8 or pos + length > end:
+            raise ValueError("invalid load command size")
+        if cmd == 0xd:
+            if length < 24:
+                raise ValueError("invalid LC_ID_DYLIB")
+            offset = struct.unpack_from("<I", data, pos + 8)[0]
+            if not 24 <= offset < length:
+                raise ValueError("invalid dylib name offset")
+            ids.append((pos + offset, pos + length))
+        pos += length
+    if pos != end or len(ids) != 1:
+        raise ValueError("expected exactly one dylib ID")
+    start, stop = ids[0]
+    nul = data.find(b"\0", start, stop)
+    if nul < 0 or data[start:nul] != old.encode():
+        raise ValueError("unexpected original dylib ID")
+    replacement = new.encode() + b"\0"
+    if len(replacement) > nul - start + 1:
+        raise ValueError("replacement ID exceeds original string")
+    data[start:nul + 1] = replacement.ljust(nul - start + 1, b"\0")
+    path.write_bytes(data)
+
+
 def provider_overlay(root, inc, built, result):
     ensure_disposable()
     obj, dynamic_probe, common, link = built
@@ -175,7 +212,7 @@ def provider_overlay(root, inc, built, result):
         run(["llvm-lipo", stock, "-thin", "x86_64", "-output", original])
     else:
         raise ValueError("unexpected original Accelerate architecture")
-    run(["llvm-install-name-tool", "-id", STOCK_ALIAS, original])
+    rewrite_dylib_id(original, ACCELERATE, STOCK_ALIAS)
     run(["llvm-objdump", "--macho", "--dylib-id", original])
 
     # Reexport the original image. Only the exact five new symbols are
