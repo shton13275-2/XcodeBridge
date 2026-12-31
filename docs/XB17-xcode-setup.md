@@ -320,3 +320,55 @@ Run 52898976783 failed linking the SDK-free DSYEV fixture with undefined _memset
 
 
 Run 52900712693 passed all three inventory jobs after the memset fix. Both Darling hosts resolved legacy dsyev_ but returned numerical failure (22); NEWLAPACK was unresolved (21). The fixture now logs INFO and both actual eigenvalues through dynamically resolved printf, without adding a static SDK dependency. This does not repair LAPACK or change the gate.
+
+
+### XB17 upstream DSYEV compatibility candidate
+
+Inventory run [52908832357](https://github.com/shton13275-2/XcodeBridge/actions/runs/52908832357)
+passed on all three jobs but the Linux and WSL2 runtime logs each recorded
+`dsyev_` returning INFO=-999 and eigenvalues 0,0; `dsyev$NEWLAPACK`
+was unresolved. The pinned Darling revision 589edfaa27 contains the
+legacy DSYEV stub in LAPACK.c. Upstream Darling commit
+[e83c79472154](https://github.com/darlinghq/darling/commit/e83c79472154e1f8defaf2c828b192dd4624c4ff)
+(2026-12-29) replaces it with a double-precision symmetric eigensolver
+and adds the NEWLAPACK entry point. The latest available official
+Nightly observed on 2026-12-31, 20261229-cca9d807b4, predates that
+change; its exact source still does not define the new symbols.
+
+Rather than replace any installed system framework, the new independent
+CI builds a **standalone candidate dylib** from precisely that upstream
+GPL source file, downloaded directly from the public Darling repository
+at the full commit SHA and checked against a pinned SHA-256. It also
+builds an ELF candidate for an independent host check. Neither the
+source nor the resulting GPL binary is vendored or uploaded by this
+workflow. The workflow only publishes a result JSON. SDK-free build
+declarations are intentionally limited to the standard C functions needed
+by the candidate and probe. No Apple SDK or Xcode binary is transferred
+or modified for this check.
+
+The original XcodeBridge probe calls each of the three known LP64 DSYEV
+entry points through the candidate library's explicit handle and tests
+workspace query, both UPLO triangles with poisoned unused elements,
+distinct eigenvalues, eigenvector residuals and orthogonality, stride
+padding, eigenvalue-only mode, and invalid JOBZ (INFO=-1).
+All three symbols passed the local Linux ELF test; a corrupted source
+was rejected before compilation. Mach-O build and Darling guest execution
+are required by [the independent candidate CI](../.github/workflows/xb17-dsyev-candidate.yml).
+WSL2 candidate execution and binding from the real Accelerate provider
+are not yet verified. The existing pinned installation is unchanged.
+
+Reproduction on a disposable Ubuntu 26.04 x86_64 runner with the pinned
+Darling installation and clang/lld/build-essential:
+
+```sh
+python3 scripts/xb17_dsyev_candidate.py --output xb17-dsyev-candidate.json
+```
+
+Use `--native-only --source /path/to/pinned/source.c` for an isolated
+Linux check; the source hash is verified regardless of its origin.
+
+The vImage upstream [merge fd55f3a](https://github.com/darlinghq/darling/commit/fd55f3a041213c405c71218fee37010920f9ac4e)
+adds fail-loud placeholder exports, not the private packed-format
+implementation. They abort if called; they do not establish vImage
+behavioral compatibility. No unknown vImage ABI is guessed or called.
+No claim of Xcode launch success is made.

@@ -1,0 +1,38 @@
+name: XB17 DSYEV upstream compatibility candidate
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/xb17-dsyev-candidate.yml'
+      - 'scripts/xb17_dsyev_candidate.py'
+      - 'tests/xb17/dsyev_candidate.c'
+      - 'scripts/xb10_nightly_probe.sh'
+      - 'scripts/xb10_nightly.py'
+      - 'config/darling-nightly.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned Darling and build tools
+        env:
+          XCODEBRIDGE_INSTALL_ONLY: "1"
+        run: |
+          bash scripts/xb10_nightly_probe.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/xb17-darling"
+          sudo apt-get install -y clang lld build-essential
+      - name: Build and exercise upstream DSYEV in ELF and Mach-O
+        run: |
+          trap 'timeout 20 /opt/darling/bin/darling shutdown || true' EXIT
+          python3 scripts/xb17_dsyev_candidate.py --output xb17-dsyev-candidate.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xb17-dsyev-candidate-report
+          path: xb17-dsyev-candidate.json
+          if-no-files-found: warn
+          retention-days: 7
