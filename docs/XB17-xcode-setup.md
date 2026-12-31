@@ -665,3 +665,89 @@ and streamed into 11.3 GiB of extracted content in 5m27s in that run.
   runtime probe tests passed; YAML and embedded bash syntax passed. The
   complete remote test suite, native reference, and actual runtime lookup
   await CI on this change. GUI launch has not yet succeeded.
+
+### XB17: classify actual missing lookups and add float4 math
+
+[CI run 52981972084](https://github.com/shton13275-2/XcodeBridge/actions/runs/52981972084)
+on `a804656` passed all three jobs; five of six PR workflows passed.
+The independent guest Swift check still failed because its xcrun/CLT
+route has no working compiler. Both original overlay probes passed and
+the stock providers were restored. No actual transfer/GUI launch was
+run on that commit.
+
+The downloaded [runtime artifact](https://github.com/shton13275-2/XcodeBridge/actions/runs/52981972084/artifacts/18337522404)
+was verified against its listed SHA-256
+`8a649a8f179d1f5118bf4c9e5844da21f384edd3639f4707dcacf611d89a3612`.
+Its `xb17-batch-runtime.json` classifies 147 unresolved lookups in
+**stock** Darling: 141 strong and 6 weak, not 147 confirmed GUI blockers.
+There were also 321 resolved, 311 provider-open failures, and 11,125
+untested by the budget. The 64,595 collected import pairs cover 408
+x86_64 images; 202 unmapped pairs are separately recorded.
+
+| Provider | Strong | Weak | Total |
+| --- | ---: | ---: | ---: |
+| CoreGraphics | 64 | 0 | 64 |
+| Vision | 47 | 0 | 47 |
+| libSystem | 14 | 1 | 15 |
+| Metal | 12 | 0 | 12 |
+| Accelerate | 3 | 5 | 8 |
+| CoreText | 1 | 0 | 1 |
+| Total | 141 | 6 | 147 |
+
+- First-priority evidence is the actual loader's CoreGraphics failure plus
+  the seven CoreGraphics imports of SceneKit/VFX. The five color iterator,
+  matrix, TRC and transform names, and the two image-provider names, are
+  strong imports. The current public
+  [Darling Cocotron CGPrivateFailLoud.c](https://github.com/darlinghq/darling-cocotron/blob/master/CoreGraphics/CGPrivateFailLoud.c)
+  blob `0ecdd9a841819aff6d514df441b00e2cb3309400` has aborting entries
+  matching **59 of the 64** missing CoreGraphics names, including all seven
+  SceneKit/VFX imports. The remaining names are CGPathGetTypeID and four
+  CGRegion operations. A public CGPathGetTypeID signature alone does not
+  guarantee CF type identity for the Onyx2D backing objects.
+  [Cocotron CGColorConversionInfo.m](https://github.com/darlinghq/darling-cocotron/blob/master/CoreGraphics/CGColorConversionInfo.m)
+  blob `b42d2e61f87b2d996d6e2901e559165deb1d9d9d` implements the public
+  construction API, not the needed iterator callbacks.
+  No guessed CoreGraphics ABI, abort alias or no-op is added.
+- [Darling vImageVectorHalf.c](https://github.com/darlinghq/darling/blob/master/src/frameworks/Accelerate/vImage/src/vImageVectorHalf.c)
+  blob `28e9186bd092986f19993574db815bfaed2c8ebf` matches the pinned
+  upstream source and still aborts for both private vector-half calls.
+  The private argument layout and semantics remain unknown; the native
+  SceneKit call-shape observer now also gathers bounded register/operand
+  class metadata for the five color functions. This evidence does not
+  prove ABI and does not call them.
+- Of the 15 libSystem names, the existing tanpi overlay addresses one;
+  VFX strongly imports three additional float4 functions. The public
+  [LLVM vector-function map](https://github.com/llvm/llvm-project/blob/main/llvm/include/llvm/Analysis/VecFuncs.def)
+  blob `10161fa794dad7bdebdeedb5f9770936e496f8d4` and the declarations
+  in [Zig's Darwin SIMD headers](https://github.com/ziglang/zig/blob/master/lib/libc/include/any-darwin-any/simd/math.h)
+  blob `1265d365b50f9758e9fa2a3e8e0159bb27a16f6e` establish the ABI:
+  two unary float4 calls for sine/cosine and a binary float4 call for
+  power. An independent implementation invokes stock sinf/cosf/powf
+  for each lane using non-lazy function-pointer bindings to the
+  original math alias. The temporary provider refuses to override
+  existing implementations; verifies all three stock scalar exports;
+  checks the exact candidate undefined-symbol set; and reexports stock
+  math with the original version/identity restoration guard.
+  The existing direct libSystem consumer exercises all four candidate
+  symbols in the same process and checks mixed lanes, negative angles,
+  signed zero, fractional and negative exponents against scalar results
+  (8 ULP tolerance). This is not exhaustive SIMD accuracy, exception flag,
+  errno, performance or rounding-mode equivalence. Native x86_64 macOS
+  uses the same probe with its system library, and WSL2 requires both
+  numerical markers with Accelerate active before any actual launch.
+- Provider-open failures were not classified as missing individual symbols:
+  CoreRE 64, CoreDevice 64, RealityFoundation 64, ktrace 64, Geometry 41,
+  MLAssetIO 10, libswiftSpatial 3, MLCompute 1. Bundled-library resolver
+  context still needs examination. Vision, Metal and CoreText lookup
+  failures are routed to later ABI/feature checks within XB17.
+- Batch lookup now emits per-provider strong/weak and SceneKit/VFX counts;
+  extends the ceiling to 256 batches but enforces a 90-second lookup
+  deadline (maximum eight seconds per call), skips repeated calls to
+  providers that failed to open, and explicitly records those untested
+  rows rather than misclassifying them. On manual transfer+overlay runs
+  lookup still follows the GUI attempt. No safety guard or transfer
+  opt-in is relaxed. No new XB stage.
+- Local regression: 50 Python tests and 3 standalone runtime tests,
+  workflow YAML and embedded bash syntax passed. Local x86_64 C tests
+  passed with the three new functions. Native macOS, Mach-O link and WSL2
+  actual provider compatibility await CI; the GUI blocker remains open.

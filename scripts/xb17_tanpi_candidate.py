@@ -19,6 +19,20 @@ MAGIC = bytes.fromhex("cffaedfe07000001")
 NAMES = ("overlay.dylib", "stock-alias.dylib", "probe-tanpi")
 SOURCE = ROOT / "tests/xb17/tanpi_compat.c"
 PROBE = ROOT / "tests/xb17/tanpi_probe.c"
+EXPORTS = {"___tanpi", "__simd_sin_f4", "__simd_cos_f4", "__simd_pow_f4"}
+SCALAR_IMPORTS = {"_sinf", "_cosf", "_powf"}
+
+
+def nm_names(text):
+    return {line.split()[-1] for line in text.splitlines() if line.strip()}
+
+
+def verify_stock_exports(text):
+    symbols = nm_names(text)
+    if EXPORTS & symbols:
+        raise ValueError("original math provider already defines candidate export; reassess overlay")
+    if not SCALAR_IMPORTS <= symbols:
+        raise ValueError("stock math provider missing required scalar exports")
 
 
 def sha(path):
@@ -81,11 +95,10 @@ def prepare(folder, tmp, result):
     # Reject replacing an already-implemented native export.
     symbols = subprocess.run(["llvm-nm", "--defined-only", "--extern-only", str(original)],
                              check=True, capture_output=True, text=True, timeout=30).stdout
-    if re.search(r"(?m)\s___tanpi\s*$", symbols):
-        raise ValueError("original provider already defines tanpi; reassess overlay")
+    verify_stock_exports(symbols)
     rewrite_dylib_id(original, MATH, ALIAS)
     alias_tbd = tmp / "math-alias.tbd"
-    tbd(alias_tbd, ALIAS, ["_tan", "_sqrt"], current=current)
+    tbd(alias_tbd, ALIAS, sorted(SCALAR_IMPORTS | {"_tan", "_sqrt"}), current=current)
     wrapper = tmp / "math-overlay.dylib"
     obj = tmp / "tanpi.o"
     common = ["clang", "-target", "x86_64-apple-macos11", "-ffreestanding",
@@ -93,18 +106,23 @@ def prepare(folder, tmp, result):
     run([*common, SOURCE, "-o", obj])
     undefined = subprocess.run(["llvm-nm", "--undefined-only", str(obj)], check=True,
                                capture_output=True, text=True, timeout=30).stdout
-    if undefined.strip():
-        raise ValueError("math candidate has unexpected external dependencies")
+    if nm_names(undefined) != SCALAR_IMPORTS:
+        raise ValueError("math candidate scalar dependency set mismatch")
     export = tmp / "math-exports.txt"
-    export.write_text("___tanpi\n")
+    export.write_text("\n".join(sorted(EXPORTS)) + "\n")
     link = ["ld64.lld", "-arch", "x86_64", "-platform_version", "macos", "11.0", "11.0"]
     run([*link, "-dylib", "-install_name", MATH, "-current_version", current,
          "-compatibility_version", compatibility, "-exported_symbols_list", export,
          "-reexport_library", alias_tbd, "-o", wrapper, obj])
+    wrapper_undefined = subprocess.run(
+        ["llvm-nm", "--undefined-only", str(wrapper)], check=True,
+        capture_output=True, timeout=30, text=True).stdout
+    if nm_names(wrapper_undefined) != SCALAR_IMPORTS:
+        raise ValueError("math wrapper must bind only the three scalar imports")
     if ALIAS not in [name(s) for s in commands(load_commands(wrapper), "LC_REEXPORT_DYLIB")]:
         raise ValueError("math wrapper does not reexport original alias")
     system_tbd = tmp / "libSystem.tbd"
-    tbd(system_tbd, SYSTEM, ["___tanpi", "_tan", "_sqrt", "_puts", "dyld_stub_binder"])
+    tbd(system_tbd, SYSTEM, sorted(EXPORTS | SCALAR_IMPORTS | {"_tan", "_sqrt", "_puts", "dyld_stub_binder"}))
     probe, pobj = tmp / "probe-tanpi", tmp / "probe.o"
     run([*common, PROBE, "-o", pobj])
     run([*link, "-e", "_main", "-o", probe, pobj, system_tbd])
@@ -120,6 +138,7 @@ def prepare(folder, tmp, result):
     (folder / "manifest.json").write_text(json.dumps(
         {"schema": 2, "stock_sha256": stock_hash, "files": files}, indent=2) + "\n")
     result["prepared"] = True
+    result["candidate_exports"] = sorted(EXPORTS)
 
 
 def main():

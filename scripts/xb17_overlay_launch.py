@@ -135,9 +135,11 @@ def math_probe(report):
     r = subprocess.run(user_command(DARLING, "shell", "/bin/sh", "-c", shlex.join([path])),
                        timeout=60, capture_output=True)
     report["math_probe_exit"] = r.returncode
-    if r.returncode or b"XB17_TANPI_NUMERICAL_AND_ORIGINAL_MATH_OK" not in r.stdout:
+    if r.returncode or not all(m in r.stdout for m in (b"XB17_TANPI_NUMERICAL_AND_ORIGINAL_MATH_OK",
+                                                        b"XB17_SIMD_MATH_F4_NUMERICAL_OK")):
         raise ValueError("unprivileged libSystem tanpi direct probe failed")
     report["math_probe"] = "passed"
+    report["simd_math_probe"] = "passed"
 
 
 def direct_probe(report):

@@ -6,6 +6,7 @@ import argparse
 import json
 import posixpath
 import subprocess
+import time
 
 COREGRAPHICS = "/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics"
 LIBSYSTEM = "/usr/lib/libSystem.B.dylib"
@@ -14,7 +15,9 @@ BLOCKER = "_CGColorConversionInfoIterateFunctionsWithCallbacks"
 PRIORITY = {(COREGRAPHICS, BLOCKER): 0, (LIBSYSTEM, "___tanpi"): 1,
             (ACCELERATE, "_dsyev$NEWLAPACK"): 2,
             (ACCELERATE, "_vImageDecodeVectorHalf"): 3,
-            (ACCELERATE, "_vImageEncodeVectorHalf"): 4}
+            (ACCELERATE, "_vImageEncodeVectorHalf"): 4,
+            (LIBSYSTEM, "__simd_cos_f4"): 5, (LIBSYSTEM, "__simd_sin_f4"): 6,
+            (LIBSYSTEM, "__simd_pow_f4"): 7}
 PRESENT = {"direct_export_observed", "reexport_observed",
            "external_definition_observed", "reexport_chain_definition_observed"}
 
@@ -144,7 +147,22 @@ def compare(source, rows, root, inspect, reexports):
             "runtime_verified": False}
 
 
-def lookup(comparison, binary, execute, classify, budget=20):
+def summarize(findings):
+    """Group actual missing lookups separately from failed provider opens."""
+    by_provider = defaultdict(Counter)
+    for row in findings:
+        status = row["runtime_status"]
+        counts = by_provider[row["dependency"]]
+        counts[status] += 1
+        if status == "unresolved":
+            counts["weak_unresolved" if row["weak"] else "strong_unresolved"] += 1
+            if any("/SceneKit.framework/" in c or "/VFX.framework/" in c
+                   for c in row["consumers"]):
+                counts["scenekit_or_vfx_unresolved"] += 1
+    return {dep: dict(counts) for dep, counts in sorted(by_provider.items())}
+
+
+def lookup(comparison, binary, execute, classify, budget=256, seconds=90):
     """Bounded dlsym only; availability does not prove ABI or implementation."""
     source = comparison.get("batch_symbols", {})
     selected = {}
@@ -171,15 +189,25 @@ def lookup(comparison, binary, execute, classify, budget=20):
     batches.sort(key=lambda x: (x[2], min(PRIORITY.get((r["dependency"], r["symbol"]), 99)
                                          for r in x[1]), all(r["weak"] for r in x[1]),
                                 -max(len(r["consumers"]) for r in x[1])))
+    deadline = time.monotonic() + seconds
+    open_failed = set()
     for args, rows, _ in batches:
-        if budget <= 0:
+        if args[0] in open_failed:
+            output.extend(dict(r, runtime_status="not_tested_provider_open_failed") for r in rows)
+            continue
+        remaining = deadline - time.monotonic()
+        if budget <= 0 or remaining <= 0:
             output.extend(dict(r, runtime_status="not_tested_budget") for r in rows)
             continue
         budget -= 1
-        output.extend(classify(rows, execute(binary, args, timeout=8)))
+        classified = classify(rows, execute(binary, args, timeout=min(8, remaining)))
+        output.extend(classified)
+        if classified and all(r["runtime_status"] == "provider_open_failed" for r in classified):
+            open_failed.add(args[0])
     return {"inventory_status": source.get("status", "not_collected"), "lookup_only": True,
             "abi_verified": False, "runtime_verified": False,
-            "counts": dict(Counter(r["runtime_status"] for r in output)), "findings": output}
+            "counts": dict(Counter(r["runtime_status"] for r in output)),
+            "by_provider": summarize(output), "findings": output}
 
 
 def main():
@@ -193,6 +221,9 @@ def main():
         result = lookup(json.loads(args.comparison.read_text()), build(Path(directory)), execute, classify)
     args.output.write_text(json.dumps(result, indent=2) + "\n")
     print("XB17 batch runtime lookup:", result["counts"])
+    for dep, counts in result["by_provider"].items():
+        if counts.get("unresolved") or counts.get("provider_open_failed"):
+            print("XB17 provider:", dep, counts)
     for row in result["findings"]:
         if (row["dependency"], row["symbol"]) in PRIORITY:
             print(row["symbol"], row["runtime_status"])

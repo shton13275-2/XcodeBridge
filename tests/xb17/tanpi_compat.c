@@ -50,3 +50,41 @@ double __tanpi(double x)
     long double result = reciprocal ? cos_sum / sin_sum : sin_sum / cos_sum;
     return (double)(neg ? -result : result);
 }
+
+/* Darwin libsystem_m vector ABI: four float lanes in XMM registers.
+ * Use the stock scalar math implementation for each independent lane.
+ * Non-lazy function-pointer bindings avoid introducing a libSystem cycle
+ * while our provider itself is reexported by libSystem.
+ */
+typedef float xb17_float4 __attribute__((vector_size(16)));
+extern float sinf(float);
+extern float cosf(float);
+extern float powf(float, float);
+
+static float (*volatile stock_sin)(float) = sinf;
+static float (*volatile stock_cos)(float) = cosf;
+static float (*volatile stock_pow)(float, float) = powf;
+
+xb17_float4 _simd_sin_f4(xb17_float4 x)
+{
+    xb17_float4 r;
+    for (int i = 0; i < 4; ++i)
+        r[i] = stock_sin(x[i]);
+    return r;
+}
+
+xb17_float4 _simd_cos_f4(xb17_float4 x)
+{
+    xb17_float4 r;
+    for (int i = 0; i < 4; ++i)
+        r[i] = stock_cos(x[i]);
+    return r;
+}
+
+xb17_float4 _simd_pow_f4(xb17_float4 x, xb17_float4 y)
+{
+    xb17_float4 r;
+    for (int i = 0; i < 4; ++i)
+        r[i] = stock_pow(x[i], y[i]);
+    return r;
+}

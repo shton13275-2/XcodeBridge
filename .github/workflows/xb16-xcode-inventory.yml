@@ -123,11 +123,11 @@ jobs:
           with open("xb17-native-coregraphics.json", "w") as f:
               json.dump(result, f, indent=2)
           PY
-      - name: Verify native x86_64 tanpi ABI and numerical fixtures
+      - name: Verify native x86_64 tanpi and float4 SIMD ABI and numerical fixtures
         run: |
           clang -arch x86_64 -std=c11 -O2 -Wall -Wextra -Werror -fno-builtin tests/xb17/tanpi_probe.c -lm -o "$RUNNER_TEMP/xb17-native-tanpi"
           /usr/bin/arch -x86_64 "$RUNNER_TEMP/xb17-native-tanpi"
-      - name: Collect bounded native SceneKit vImage call-site evidence
+      - name: Collect bounded native SceneKit vImage and CoreGraphics call-site evidence
         if: github.event_name != 'workflow_dispatch' || inputs.transfer_xcode == false || inputs.probe_native_lldb
         timeout-minutes: 5
         continue-on-error: true
@@ -137,7 +137,10 @@ jobs:
           import os, pathlib, subprocess, json, re
           bundle = pathlib.Path(os.environ["DEVELOPER_DIR"]).parents[1]
           scene = bundle / "Contents/SystemFrameworks/SceneKit.framework/Versions/A/SceneKit"
-          names = ("vImageDecodeVectorHalf", "vImageEncodeVectorHalf")
+          names = ("vImageDecodeVectorHalf", "vImageEncodeVectorHalf",
+                   "CGColorConversionInfoIterateFunctionsWithCallbacks",
+                   "CGColorMatrixGetMatrix", "CGColorTRCGetFunction",
+                   "CGColorTRCGetGammaID", "CGColorTransformConvertData")
           result = {"architecture": "x86_64", "abi_verified": False, "call_sites": []}
           try:
               p = subprocess.Popen(["/usr/bin/otool", "-arch", "x86_64", "-tvV", str(scene)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
@@ -145,14 +148,15 @@ jobs:
               previous = deque(maxlen=18)
               for line in p.stdout:
                   if any(name in line for name in names) and re.search(r"\b(?:callq?|jmpq?)\b", line):
-                      if len(result["call_sites"]) < 12:
+                      symbol = next(n for n in names if n in line)
+                      if sum(row["symbol"] == symbol for row in result["call_sites"]) < 4:
                           # Keep only instruction mnemonics and operand classes, not proprietary code.
                           def shape(s):
                               m = re.match(r"\s*[0-9a-fA-F]+\s+([a-zA-Z][a-zA-Z0-9.]*)\s*(.*)", s)
                               if not m:
                                   return None
                               return {"mnemonic": m[1], "registers": re.findall(r"%[a-zA-Z0-9]+", m[2]), "memory_operand": "(" in m[2]}
-                          result["call_sites"].append({"symbol": next(n for n in names if n in line), "preceding_shapes": [v for s in previous if (v := shape(s))]})
+                          result["call_sites"].append({"symbol": symbol, "preceding_shapes": [v for s in previous if (v := shape(s))]})
                   previous.append(line)
               result["otool_exit"] = p.wait()
           except OSError as exc:

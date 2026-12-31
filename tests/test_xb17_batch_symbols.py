@@ -64,9 +64,20 @@ class BatchTests(unittest.TestCase):
             self.assertEqual(timeout, 8)
             return {"exit_code": 0, "timed_out": False, "stdout": "PROVIDER_OPEN_OK\nUNRESOLVED\n"}
         result = batch.lookup(comparison, "probe", execute, classify, budget=1)
-        self.assertEqual(result["counts"], {"not_tested": 1, "unresolved": 1, "not_tested_budget": 4})
+        self.assertEqual(result["counts"], {"not_tested": 1, "unresolved": 1, "not_tested_budget": 7})
         self.assertFalse(result["abi_verified"])
         self.assertFalse(result["runtime_verified"])
+
+    def test_provider_failure_skips_remaining_batches(self):
+        dep = batch.COREGRAPHICS
+        r = {"dependency": dep, "status": "not_observed_in_provider", "consumers": ["A"], "weak": False}
+        findings = [dict(r, symbol="_test" + str(i)) for i in range(100)]
+        def execute(_binary, args, timeout):
+            return {"exit_code": 20, "timed_out": False, "stdout": "PROVIDER_OPEN_FAILED\n"}
+        result = batch.lookup({"batch_symbols": {"findings": findings}}, "probe", execute, classify, budget=5)
+        self.assertEqual(result["by_provider"][dep]["provider_open_failed"], 64)
+        self.assertEqual(result["by_provider"][dep]["not_tested_provider_open_failed"], 37)
+        self.assertNotIn("unresolved", result["by_provider"][dep])
 
     def test_failed_inventory_retains_errors(self):
         image = {"path": "A", "analysis_status": "x86_64", "load_commands": []}

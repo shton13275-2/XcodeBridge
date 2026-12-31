@@ -32,6 +32,14 @@ Load command 1
         with self.assertRaises(ValueError):
             m.provider_version(report.replace(m.MATH, "/wrong.dylib"))
 
+    def test_stock_exports_gate(self):
+        good = "\n".join("0000 T " + name for name in m.SCALAR_IMPORTS)
+        m.verify_stock_exports(good)
+        with self.assertRaises(ValueError):
+            m.verify_stock_exports(good + "\n0000 T __simd_pow_f4")
+        with self.assertRaises(ValueError):
+            m.verify_stock_exports("0000 T _sinf")
+
     @unittest.skipUnless(platform.machine().lower() in ("x86_64", "amd64")
                          and os.name == "posix" and shutil.which("cc"),
                          "native x86_64 C compiler required")
@@ -43,3 +51,4 @@ Load command 1
                             "-lm", "-o", str(out)], check=True, timeout=30)
             result = subprocess.run([str(out)], check=True, capture_output=True, timeout=10)
             self.assertIn(b"XB17_TANPI_NUMERICAL_AND_ORIGINAL_MATH_OK", result.stdout)
+            self.assertIn(b"XB17_SIMD_MATH_F4_NUMERICAL_OK", result.stdout)
