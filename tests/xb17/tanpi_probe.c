@@ -58,8 +58,38 @@ static int near_float(float lhs, float rhs)
     return (a.u > b.u ? a.u - b.u : b.u - a.u) <= 8;
 }
 
+/* Emit raw IEEE-754 bits using the existing puts import only. */
+static void print_bits(float x)
+{
+    union { float f; unsigned u; } v = {x};
+    char s[11] = "0x00000000";
+    const char digits[] = "0123456789abcdef";
+    for (unsigned i=0; i<8; ++i)
+        s[9-i] = digits[(v.u >> (4*i)) & 15u];
+    puts(s);
+}
+
+static int check_lane(const char *name, unsigned fixture, unsigned lane,
+                      float x, float y, float actual, float expected)
+{
+    if (near_float(actual, expected))
+        return 1;
+    char location[] = "fixture=0 lane=0";
+    location[8] = (char)('0' + fixture);
+    location[15] = (char)('0' + lane);
+    puts(name);
+    puts(location);
+    puts("input x / input y / actual / expected (float32 hex):");
+    print_bits(x);
+    print_bits(y);
+    print_bits(actual);
+    print_bits(expected);
+    return 0;
+}
+
 static int vector_math(void)
 {
+    int ok = 1;
     const xb17_float4 angles[] = {
         {0.0f, -0.0f, 0.5f, -1.0f},
         {3.125f, -3.125f, 15.25f, -0.25f},
@@ -75,15 +105,18 @@ static int vector_math(void)
         xb17_float4 a = angles[j], x = bases[j], y = exps[j];
         xb17_float4 sr = _simd_sin_f4(a), cr = _simd_cos_f4(a);
         xb17_float4 pr = _simd_pow_f4(x, y);
-        for (int i=0; i<4; ++i)
-            if (!near_float(sr[i], sinf(a[i])) || !near_float(cr[i], cosf(a[i])) ||
-                !near_float(pr[i], powf(x[i], y[i])))
-                return 0;
+        for (unsigned i=0; i<4; ++i) {
+            ok &= check_lane("SIMD sin", j, i, a[i], 0, sr[i], sinf(a[i]));
+            ok &= check_lane("SIMD cos", j, i, a[i], 0, cr[i], cosf(a[i]));
+            ok &= check_lane("SIMD pow", j, i, x[i], y[i], pr[i], powf(x[i], y[i]));
+        }
     }
     /* Distinct exact lane results also catch argument/register-order errors. */
     xb17_float4 p = _simd_pow_f4((xb17_float4){2,4,8,16}, (xb17_float4){1,2,3,0});
-    return near_float(p[0],2) && near_float(p[1],16) &&
-           near_float(p[2],512) && near_float(p[3],1);
+    const xb17_float4 x = {2,4,8,16}, y = {1,2,3,0}, expected = {2,16,512,1};
+    for (unsigned i=0; i<4; ++i)
+        ok &= check_lane("SIMD pow ABI", 3, i, x[i], y[i], p[i], expected[i]);
+    return ok;
 }
 
 int main(void)

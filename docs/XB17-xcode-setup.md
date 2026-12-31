@@ -751,3 +751,8 @@ x86_64 images; 202 unmapped pairs are separately recorded.
   workflow YAML and embedded bash syntax passed. Local x86_64 C tests
   passed with the three new functions. Native macOS, Mach-O link and WSL2
   actual provider compatibility await CI; the GUI blocker remains open.
+
+
+### XB17: SIMD native failure diagnostics
+
+Native inventory run 52985851913 failed with exit 19 after compilation. The probe now reports every failing function, fixture, lane, and raw IEEE-754 input/result/reference bits using the existing puts import. The 8 ULP limit, signed-zero checks, ABI fixture and exit code remain unchanged. Root cause and native/WSL2 compatibility remain pending CI; no provider behavior is changed.
