@@ -103,3 +103,11 @@ class AppLaunchTests(unittest.TestCase):
                 self.assertEqual(launch(app, "darling", 30, bundle_developer_dir=True)["status"],
                                  "preflight_failed")
                 run.assert_not_called()
+
+
+class LoaderDiagnosticTests(unittest.TestCase):
+    def test_bounded_loader_lines(self):
+        from xcodebridge.app_launch import diagnostic_lines
+        lines = diagnostic_lines("unrelated output\nSymbol not found: _example\nReferenced from: /Volumes/SystemRoot/home/xb16ci/xb17.ABC/Xcode.app\nExpected in: /usr/lib/libExample.dylib")
+        self.assertEqual(lines, ["Symbol not found: _example", "Referenced from: <stage>/Xcode.app", "Expected in: /usr/lib/libExample.dylib"])
+        self.assertEqual(len(diagnostic_lines("Symbol not found: _x\n" * 40)), 24)

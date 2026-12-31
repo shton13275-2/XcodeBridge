@@ -264,11 +264,14 @@ jobs:
           unset WAYLAND_DISPLAY
           cd "$home"
           runuser -u xb16ci -- env HOME="$home" PYTHONPATH="$home/src" XAUTHLOCALHOSTNAME="$(hostname)" xvfb-run -a -f "$home/.Xauthority" -s '-screen 0 1024x768x24 -nolisten tcp' python3 -m xcodebridge.app_launch "${apps[0]}" --execute --entry-only --bundle-developer-dir --probe-toolchain --timeout 60 --output "$stage/launch.json" || true
-          python3 - "$stage/launch.json" "$repo/xb10-results/actual-xcode-summary.json" <<'PY'
+          PYTHONPATH="$home/src" python3 - "$stage/launch.json" "$repo/xb10-results/actual-xcode-summary.json" <<'PY'
           import json, sys
+          from xcodebridge.app_launch import diagnostic_lines
           r = json.load(open(sys.argv[1]))
           summary = {k: r.get(k) for k in ("status", "exit_code", "diagnostic", "runtime_verified")}
           summary["guest_toolchain_status"] = r.get("guest_toolchain", {}).get("status")
+          summary["loader_diagnostics"] = diagnostic_lines(r.get("stderr", ""))
+          summary["toolchain_diagnostics"] = diagnostic_lines(r.get("guest_toolchain", {}).get("stderr", ""))
           with open(sys.argv[2], "w") as f:
               json.dump(summary, f)
           print(summary)

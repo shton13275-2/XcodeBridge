@@ -258,3 +258,7 @@ Run 52874298864 completed encrypted transfer and decryption but GNU tar reported
 ### XB17 streaming transfer optimization
 
 Run 52881172585 decrypted 11555 MiB successfully but the local TAR read failed at 75% with EIO and a bus error. Package with parallel zstd level 3 before encryption; stream GPG output through zstd, pv and bsdtar directly into a fresh staging directory, with pipefail and no launch until all pipeline stages succeed. No SDK exclusions. On failure capture filesystem and kernel diagnostics before cleanup. This avoids the intermediate plaintext TAR write/read; speed and filesystem reliability remain unverified. Existing encrypted artifacts are not compatible with this new format; dispatch a fresh run.
+
+### XB17 actual loader diagnostics
+
+Run 52886337366 completed streaming extraction in 11m03s and attempted actual Xcode execution; exit 134, reported_missing_symbol, guest toolchain failed. Preserve bounded loader and xcrun diagnostic lines in the summary artifact and CI log, with temporary staging paths redacted. No compatibility fix is claimed until the missing symbol is identified. Add a synthetic diagnostic filtering test.

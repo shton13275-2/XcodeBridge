@@ -6,6 +6,7 @@ import plistlib
 from pathlib import Path
 import subprocess
 import shlex
+import re
 
 from xcodebridge.app_preflight import preflight
 
@@ -110,6 +111,20 @@ def main():
     args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return int(report["status"] != "exited" or report.get("exit_code") != 0)
 
+
+
+def diagnostic_lines(stderr):
+    """Return bounded loader diagnostics, not arbitrary application output."""
+    pattern = re.compile(r"(?:Symbol not found:|Library not loaded:|Referenced from:|Expected in:|library not found for|xcrun:|Reason:)", re.I)
+    lines = []
+    for line in stderr.splitlines():
+        if pattern.search(line):
+            line = re.sub(r"/(?:Volumes/SystemRoot/)?home/xb16ci/xb17\.[^/\s]+", "<stage>", line)
+            line = "".join(c for c in line if c.isprintable())[:1024]
+            lines.append(line)
+            if len(lines) >= 24:
+                break
+    return lines
 
 if __name__ == "__main__":
     raise SystemExit(main())
