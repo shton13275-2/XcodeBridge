@@ -304,3 +304,8 @@ the latest installed Xcode inventory still require CI validation.
 ### XB17 native Accelerate reference
 
 The macOS inventory now performs x86_64-only native dynamic symbol lookups for the three required missing Accelerate imports and the legacy dsyev_ entry point. Results are saved as xb17-native-accelerate.json. This is a lookup-only reference, not ABI validation or a compatibility implementation; no unknown function is called. The runner must support x86_64 execution.
+
+
+### XB17 DSYEV native numerical reference
+
+Run 52895862211 confirmed all four native x86_64 exports. The next inventory compares the legacy and NEWLAPACK LP64 DSYEV entry points on a symmetric 2x2 matrix with expected eigenvalues 1 and 3, requiring INFO=0. This is a native reference only, not a Darling implementation or comprehensive ABI validation. vImage remains lookup-only.
