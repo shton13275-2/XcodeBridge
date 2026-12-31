@@ -604,3 +604,64 @@ into the library being replaced. Only the required double ABI is added.
 - Local Python regression suite (44 tests) and workflow YAML/bash syntax
   passed. Mach-O linking, native macOS reference, WSL2 runtime, and
   actual Xcode launch after this change require new CI evidence.
+
+### XB17: batch dependency triage and faster actual-launch path
+
+Manual run [52978005292](https://github.com/shton13275-2/XcodeBridge/actions/runs/52978005292)
+on `c41a678` completed all three jobs. Both overlays passed their
+unprivileged probes and were restored; the deny-all sudo policy was verified.
+The actual Xcode 26.6 process still exited 134, now reporting
+`_CGColorConversionInfoIterateFunctionsWithCallbacks` in SceneKit,
+expected in `/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics`.
+Bundled swiftc, clang and xcodebuild version invocations each returned 0;
+the xcrun shim still could not locate swiftc or clang (69). This is not
+a working GUI or a compilation test. The encrypted archive was 3,635 MiB
+and streamed into 11.3 GiB of extracted content in 5m27s in that run.
+
+- Inventory now collects undefined x86_64 imports across the existing
+  executable/framework/dylib scope with four concurrent metadata-only nm
+  readers. Real image paths are deduplicated; alias ambiguity, unparsed
+  lines, per-image inspection failures, weak versus strong references and
+  consumer paths are recorded. Accelerate results reuse that census.
+  Coverage does not imply plugins outside the existing scope or dynamically
+  discovered imports have been enumerated.
+- Comparison caches each Darling provider and its reexport closure.
+  A symbol that is not observed in static metadata is a candidate, not
+  proof of absence. Partial reexport traversal remains explicitly marked.
+  Runtime lookup prioritizes the current CoreGraphics blocker, the
+  previous libSystem/Accelerate blockers, then strong imports and consumer
+  counts. It deduplicates requests, performs at most 20 batches of 64
+  names with an eight-second timeout per invocation, and records remaining
+  names as untested. It never calls private functions: dlsym availability
+  is not an ABI check, two-level link check, or working implementation.
+- Ordinary CI uploads stock lookup evidence as
+  `xb17-batch-runtime.json`; the actual overlay transfer run performs
+  lookup *after* the GUI attempt while both overlays are active, as the
+  dedicated unprivileged account, and retains
+  `xb17-batch-overlay-runtime.json`. Native macOS x86_64 independently
+  looks up the precise CoreGraphics symbol without calling it.
+- [Apple's public ColorConversionInfo documentation](https://developer.apple.com/documentation/coregraphics/cgcolorconversioninfo)
+  describes color-space conversion objects but does not establish the
+  private iterator's callback signatures or behavior. Public search did
+  not establish a reliable ABI for this exact function. No guessed stub
+  or no-op is added. Existing fail-loud vImage entries remain unimplemented;
+  a resolved lookup for them must not be considered functional support.
+  The five other observed Accelerate missing names
+  (`cblas_strsv$NEWLAPACK`, `dgeev$NEWLAPACK`, `sgeqrf$NEWLAPACK`,
+  `sgesvd$NEWLAPACK`, `sormqr$NEWLAPACK`) are weak imports in the
+  observed inventory; their matching ABIs and numerical behavior still
+  require verification before implementation.
+- For explicit transfer + overlay launches, skip the duplicate pre-transfer
+  overlay activation (the exact same guarded tests still execute immediately
+  before the actual launch). Skip the optional native GUI and vImage
+  observation work on transfer runs unless requested using
+  `probe_native_lldb`; retain it in ordinary CI. The stock batch lookup
+  is not repeated before an actual overlay run. Encrypted transfer,
+  integrity checking, full bundle extraction, deny-all sudo, direct and
+  dynamic numerical probes, and restoration remain required. No new stage
+  or persistent provider installation. Full transfer is intentionally not
+  trimmed until a safe complete runtime dependency closure is established.
+- Local selected-workspace regression: 48 Python tests plus 3 standalone
+  runtime probe tests passed; YAML and embedded bash syntax passed. The
+  complete remote test suite, native reference, and actual runtime lookup
+  await CI on this change. GUI launch has not yet succeeded.

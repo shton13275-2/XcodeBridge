@@ -264,7 +264,25 @@ def compare(inventory, root):
     print("Strong entry trace: images", len(trace["visited"]), "unresolved", len(trace["unresolved"]))
     for chain in trace["missing_chains"].values():
         print("Missing runtime path:", " -> ".join(chain))
-    return {"accelerate_symbols": compare_accelerate_symbols(inventory, rows, root),
+    if __package__:
+        from .xb17_batch_symbols import compare as compare_batch
+    else:
+        from xb17_batch_symbols import compare as compare_batch
+
+    def reexports(path):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+        try:
+            from xcodebridge.macho import parse_file
+        finally:
+            sys.path.pop(0)
+        return [cmd.details["path"] for sl in parse_file(path).slices
+                if sl.image.cpu_type == 0x01000007 for cmd in sl.image.commands
+                if cmd.name == "LC_REEXPORT_DYLIB"]
+
+    batch = compare_batch(inventory.get("batch_imports", {"status": "not_collected"}),
+                          rows, root, inspect_provider, reexports)
+    print("XB17 batch static evidence:", batch["counts"])
+    return {"batch_symbols": batch, "accelerate_symbols": compare_accelerate_symbols(inventory, rows, root),
             "entry_symbols": compare_entry_symbols(inventory, rows, root), "entry_trace": trace, "xcode_version": inventory["xcode_version"], "runtime_verified": False,
             "counts": dict(Counter(row["status"] for row in ordered)),
             "dependencies": ordered, "source_errors": inventory.get("errors", [])}

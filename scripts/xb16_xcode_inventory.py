@@ -117,11 +117,26 @@ def main():
     except (subprocess.SubprocessError, OSError) as error:
         entry_imports = {"status": "inspection_failed", "error": str(error), "imports": []}
     print("Entry imports:", entry_imports["status"], len(entry_imports["imports"]))
-    accel = accelerate_imports(bundle, images)
+    if __package__:
+        from .xb17_batch_symbols import collect, ACCELERATE
+        from .xb16_compare_xcode import provider_aliases
+    else:
+        from xb17_batch_symbols import collect, ACCELERATE
+        from xb16_compare_xcode import provider_aliases
+    batch = collect(bundle, images, lambda path: parse_entry_imports(
+        command("nm", "-arch", "x86_64", "-m", "-u", str(path))), provider_aliases)
+    if errors:
+        batch["status"] = "partial"
+    # Reuse the same census rather than running nm again for Accelerate.
+    accel = {**batch, "findings": [r for r in batch["findings"]
+             if r["dependency"].startswith(ACCELERATE.split("/Versions/")[0] + "/")]}
+    accel.pop("unmapped")
+    print("XB17 batch imports:", batch["status"], len(batch["findings"]),
+          "unmapped:", len(batch["unmapped"]), "images:", batch["inspected_images"])
     if errors:
         accel["status"] = "partial"
     print("Accelerate imports:", accel["status"], len(accel["findings"]), "images:", accel["inspected_images"])
-    report = {"entry_imports": entry_imports, "accelerate_imports": accel, "xcode_version": command("xcodebuild", "-version"),
+    report = {"entry_imports": entry_imports, "accelerate_imports": accel, "batch_imports": batch, "xcode_version": command("xcodebuild", "-version"),
               "bundle_identifier": info.get("CFBundleIdentifier"),
               "entry": str(entry.relative_to(bundle)), "images": images,
               "errors": errors, "runtime_verified": False,

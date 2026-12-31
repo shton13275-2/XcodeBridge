@@ -1,0 +1,202 @@
+"""XB17 metadata-only import census, cached provider comparison and lookup triage."""
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import argparse
+import json
+import posixpath
+import subprocess
+
+COREGRAPHICS = "/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics"
+LIBSYSTEM = "/usr/lib/libSystem.B.dylib"
+ACCELERATE = "/System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate"
+BLOCKER = "_CGColorConversionInfoIterateFunctionsWithCallbacks"
+PRIORITY = {(COREGRAPHICS, BLOCKER): 0, (LIBSYSTEM, "___tanpi"): 1,
+            (ACCELERATE, "_dsyev$NEWLAPACK"): 2,
+            (ACCELERATE, "_vImageDecodeVectorHalf"): 3,
+            (ACCELERATE, "_vImageEncodeVectorHalf"): 4}
+PRESENT = {"direct_export_observed", "reexport_observed",
+           "external_definition_observed", "reexport_chain_definition_observed"}
+
+
+def system_path(path):
+    return (path.startswith(("/System/Library/", "/usr/lib/", "/Library/"))
+            and posixpath.normpath(path) == path)
+
+
+def collect(bundle, images, inspect, aliases):
+    """Inspect each unique real image once. Preserve unmapped and weak imports."""
+    targets = [i for i in images if i.get("analysis_status") == "x86_64"]
+    unique = {i.get("real_path", i["path"]): i for i in targets}
+
+    def read(pair):
+        real, image = pair
+        try:
+            return real, inspect(bundle / image["path"]), None
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            return real, None, str(exc)
+
+    findings, unmapped, errors = {}, {}, []
+    unparsed = 0
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = {real: (result, error) for real, result, error in pool.map(read, unique.items())}
+    for image in targets:
+        path = image["path"]
+        result, error = results[image.get("real_path", path)]
+        if error is not None:
+            errors.append({"path": path, "error": error})
+            continue
+        unparsed += result["unparsed_lines"]
+        paths = {c["path"] for c in image["load_commands"] if c["kind"] != "LC_RPATH"}
+        by_alias = defaultdict(set)
+        for dep in paths:
+            for name in aliases(dep):
+                by_alias[name].add(dep)
+        for item in result["imports"]:
+            matches = by_alias.get(item["provider"], set())
+            if len(matches) != 1:
+                status = "provider_ambiguous" if matches else "provider_unmapped"
+                key = (item["symbol"], item["provider"], tuple(sorted(matches)))
+                row = unmapped.setdefault(key, dict(item, status=status,
+                                                     candidates=sorted(matches), consumers=[]))
+            else:
+                dep = next(iter(matches))
+                key = (dep, item["symbol"])
+                row = findings.setdefault(key, {"dependency": dep, "symbol": item["symbol"],
+                                                "weak": True, "consumers": []})
+            row["weak"] = row["weak"] and item["weak"]
+            if path not in row["consumers"]:
+                row["consumers"].append(path)
+    return {"status": "partial" if errors or unparsed or unmapped else "collected",
+            "inspected_images": len(targets) - len(errors), "unique_images": len(unique),
+            "unparsed_lines": unparsed, "errors": errors,
+            "unmapped": list(unmapped.values()), "findings": list(findings.values())}
+
+
+def compare(source, rows, root, inspect, reexports):
+    """Cache each provider and each reexport closure, not each symbol lookup."""
+    root = Path(root).resolve()
+    cache, closures = {}, {}
+
+    def get(dep):
+        if dep not in cache:
+            try:
+                path = (root / dep.lstrip("/")).resolve(strict=True)
+                if not path.is_relative_to(root) or not path.is_file():
+                    raise ValueError("provider outside runtime root or not a file")
+                cache[dep] = (inspect(path), None, None)
+                try:
+                    cache[dep] = (cache[dep][0], reexports(path), None)
+                except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+                    pass
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+                cache[dep] = (None, None, str(exc))
+        return cache[dep]
+
+    def closure(dep):
+        if dep not in closures:
+            pending, seen, covered = [dep], set(), {}
+            complete = True
+            while pending:
+                name = pending.pop()
+                if name in seen:
+                    continue
+                if len(seen) >= 256 or not system_path(name):
+                    complete = False
+                    continue
+                seen.add(name)
+                data, children, _ = get(name)
+                if data is None or children is None:
+                    complete = False
+                if name != dep and data is not None:
+                    for symbol in set().union(*data):
+                        covered.setdefault(symbol, name)
+                pending.extend(sorted(children or [], reverse=True))
+            closures[dep] = covered, complete
+        return closures[dep]
+
+    findings = []
+    for item in source.get("findings", []):
+        dep, sym = item["dependency"], item["symbol"]
+        row = dict(item)
+        if not system_path(dep):
+            row["status"] = "requires_loader_context"
+        elif rows.get(dep, {}).get("status") != "runtime_file_present":
+            row["status"] = "provider_unverified"
+        else:
+            data, _, error = get(dep)
+            if data is None:
+                row.update(status="provider_inspection_failed", error=error)
+            elif sym in data[0]:
+                row["status"] = "direct_export_observed"
+            elif sym in data[1]:
+                row["status"] = "reexport_observed"
+            elif sym in data[2]:
+                row["status"] = "external_definition_observed"
+            else:
+                covered, complete = closure(dep)
+                row["status"] = ("reexport_chain_definition_observed" if sym in covered else
+                                 "not_observed_in_provider" if complete else "reexport_coverage_incomplete")
+                if sym in covered:
+                    row["reexport_provider"] = covered[sym]
+        findings.append(row)
+    return {**source, "findings": findings, "counts": dict(Counter(r["status"] for r in findings)),
+            "runtime_verified": False}
+
+
+def lookup(comparison, binary, execute, classify, budget=20):
+    """Bounded dlsym only; availability does not prove ABI or implementation."""
+    source = comparison.get("batch_symbols", {})
+    selected = {}
+    for row in source.get("findings", []):
+        dep, sym = row["dependency"], row["symbol"]
+        if (dep, sym) in PRIORITY or (system_path(dep) and row["status"] not in PRESENT):
+            selected[(dep, sym)] = row
+    for dep, sym in PRIORITY:
+        selected.setdefault((dep, sym), {"dependency": dep, "symbol": sym, "weak": False,
+                                       "status": "prior_loader_or_probe_evidence", "consumers": []})
+    groups, output = defaultdict(list), []
+    ordered = sorted(selected.values(), key=lambda r: (PRIORITY.get((r["dependency"], r["symbol"]), 99),
+                  r["weak"], -len(r["consumers"]), r["dependency"], r["symbol"]))
+    for row in ordered:
+        dep, sym = row["dependency"], row["symbol"]
+        if (not system_path(dep) or not sym.startswith("_") or len(sym) < 2 or
+                sym[1:].startswith("@") or len(sym) > 2048 or len(dep) > 2048 or any(ord(c) < 32 for c in dep + sym)):
+            output.append(dict(row, runtime_status="not_tested"))
+        else:
+            groups[dep].append(row)
+    # Round-robin by provider: a larger library cannot exhaust the whole budget.
+    batches = [([dep, *(r["symbol"][1:] for r in rows[i:i+64])], rows[i:i+64], i)
+               for dep, rows in groups.items() for i in range(0, len(rows), 64)]
+    batches.sort(key=lambda x: (x[2], min(PRIORITY.get((r["dependency"], r["symbol"]), 99)
+                                         for r in x[1]), all(r["weak"] for r in x[1]),
+                                -max(len(r["consumers"]) for r in x[1])))
+    for args, rows, _ in batches:
+        if budget <= 0:
+            output.extend(dict(r, runtime_status="not_tested_budget") for r in rows)
+            continue
+        budget -= 1
+        output.extend(classify(rows, execute(binary, args, timeout=8)))
+    return {"inventory_status": source.get("status", "not_collected"), "lookup_only": True,
+            "abi_verified": False, "runtime_verified": False,
+            "counts": dict(Counter(r["runtime_status"] for r in output)), "findings": output}
+
+
+def main():
+    import tempfile
+    from xb16_runtime_symbols import build, execute, classify
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("comparison", type=Path)
+    p.add_argument("--output", type=Path, required=True)
+    args = p.parse_args()
+    with tempfile.TemporaryDirectory(prefix="xb17-batch-") as directory:
+        result = lookup(json.loads(args.comparison.read_text()), build(Path(directory)), execute, classify)
+    args.output.write_text(json.dumps(result, indent=2) + "\n")
+    print("XB17 batch runtime lookup:", result["counts"])
+    for row in result["findings"]:
+        if (row["dependency"], row["symbol"]) in PRIORITY:
+            print(row["symbol"], row["runtime_status"])
+
+
+if __name__ == "__main__":
+    main()

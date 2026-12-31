@@ -169,6 +169,21 @@ def launch(bundle, report):
         raise ValueError("missing actual launch report")
 
 
+def batch_after_launch(bundle, report):
+    """Run lookup-only triage with both providers active; do not delay the GUI attempt."""
+    out = bundle.parent / "batch-runtime.json"
+    if os.path.lexists(out):
+        raise ValueError("stale batch runtime report")
+    try:
+        r = subprocess.run(user_command("xvfb-run", "-a", "-f", HOME / ".Xauthority",
+                           "-s", "-screen 0 1024x768x24 -nolisten tcp",
+                           "python3", HOME / "scripts/xb17_batch_symbols.py", HOME / "comparison.json",
+                           "--output", out), timeout=240, capture_output=True)
+        report["batch_lookup_exit"] = r.returncode
+    except subprocess.TimeoutExpired:
+        report["batch_lookup_exit"] = "timeout"
+
+
 def sudo_policy_status(returncode, message):
     """Recognize only a denial naming our dedicated account, never a generic error."""
     text = message.decode("utf-8", "replace")
@@ -283,6 +298,7 @@ def main():
                     direct_probe(report)
                     if bundle:
                         launch(bundle, report)
+                        batch_after_launch(bundle, report)
                 finally:
                     shutdown()
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
