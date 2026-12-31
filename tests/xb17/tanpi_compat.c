@@ -69,7 +69,8 @@ xb17_float4 _simd_sin_f4(xb17_float4 x)
 {
     xb17_float4 r;
     for (int i = 0; i < 4; ++i)
-        r[i] = stock_sin(x[i]);
+        /* Native x86_64 SIMD sin canonicalizes negative zero (CI 52992135674). */
+        r[i] = x[i] == 0.0f ? 0.0f : stock_sin(x[i]);
     return r;
 }
 

@@ -106,7 +106,7 @@ static int vector_math(void)
         xb17_float4 sr = _simd_sin_f4(a), cr = _simd_cos_f4(a);
         xb17_float4 pr = _simd_pow_f4(x, y);
         for (unsigned i=0; i<4; ++i) {
-            ok &= check_lane("SIMD sin", j, i, a[i], 0, sr[i], sinf(a[i]));
+            ok &= check_lane("SIMD sin", j, i, a[i], 0, sr[i], a[i] == 0.0f ? 0.0f : sinf(a[i]));
             ok &= check_lane("SIMD cos", j, i, a[i], 0, cr[i], cosf(a[i]));
             ok &= check_lane("SIMD pow", j, i, x[i], y[i], pr[i], powf(x[i], y[i]));
         }

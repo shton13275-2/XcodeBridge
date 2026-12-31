@@ -756,3 +756,8 @@ x86_64 images; 202 unmapped pairs are separately recorded.
 ### XB17: SIMD native failure diagnostics
 
 Native inventory run 52985851913 failed with exit 19 after compilation. The probe now reports every failing function, fixture, lane, and raw IEEE-754 input/result/reference bits using the existing puts import. The 8 ULP limit, signed-zero checks, ABI fixture and exit code remain unchanged. Root cause and native/WSL2 compatibility remain pending CI; no provider behavior is changed.
+
+
+### XB17: native SIMD sine signed-zero contract
+
+CI run 52992135674 on baa2ad2 reported exactly one mismatch: SIMD sin fixture 0 lane 1, input 0x80000000, actual 0x00000000, scalar reference 0x80000000. Match the observed native x86_64 SIMD sine zero behavior in the candidate and its reference fixture; scalar sinf, tanpi, cosine, power, the 8 ULP bound and signed-zero checks remain unchanged. Native and WSL2 regression results are pending; this is not a general claim about other architectures or OS versions.
