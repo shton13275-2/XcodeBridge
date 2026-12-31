@@ -385,15 +385,16 @@ jobs:
             test '${{ runner.environment }}' = github-hosted
             env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted XB17_DISPOSABLE_PROVIDER_TEST=1 XB17_ACTUAL_OVERLAY_LAUNCH=1 python3 "$repo/scripts/xb17_overlay_launch.py" --bundle "${apps[0]}" --output "$repo/xb10-results/xb17-actual-overlay.json"
           else
-            runuser -u xb16ci -- env HOME="$home" PYTHONPATH="$home/src" XAUTHLOCALHOSTNAME="$(hostname)" xvfb-run -a -f "$home/.Xauthority" -s '-screen 0 1024x768x24 -nolisten tcp' python3 -m xcodebridge.app_launch "${apps[0]}" --execute --entry-only --bundle-developer-dir --probe-toolchain --timeout 60 --output "$stage/launch.json" || true
+            runuser -u xb16ci -- env HOME="$home" PYTHONPATH="$home/src" XAUTHLOCALHOSTNAME="$(hostname)" xvfb-run -a -f "$home/.Xauthority" -s '-screen 0 1024x768x24 -nolisten tcp' python3 -m xcodebridge.app_launch "${apps[0]}" --execute --entry-only --bundle-developer-dir --probe-toolchain --compare-toolchains --timeout 60 --output "$stage/launch.json" || true
           fi
           # Application-derived report parsing also stays unprivileged.
           runuser -u xb16ci -- env HOME="$home" PYTHONPATH="$home/src" python3 - "$stage/launch.json" > "$repo/xb10-results/actual-xcode-summary.json" <<'PY'
           import json, sys
-          from xcodebridge.app_launch import diagnostic_lines
+          from xcodebridge.app_launch import diagnostic_lines, toolchain_comparison_summary
           r = json.load(open(sys.argv[1]))
           summary = {k: r.get(k) for k in ("status", "exit_code", "diagnostic", "runtime_verified")}
           summary["guest_toolchain_status"] = r.get("guest_toolchain", {}).get("status")
+          summary["toolchain_comparison"] = toolchain_comparison_summary(r.get("toolchain_comparison", {}))
           summary["loader_diagnostics"] = diagnostic_lines(r.get("stderr", ""))
           summary["toolchain_diagnostics"] = diagnostic_lines(r.get("guest_toolchain", {}).get("stderr", ""))
           json.dump(summary, sys.stdout, indent=2)

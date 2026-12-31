@@ -90,6 +90,28 @@ class AppLaunchTests(unittest.TestCase):
                               run.call_args_list[1].args[0][-1])
                 self.assertFalse(result["runtime_verified"])
 
+    def test_comparison_distinguishes_fallback_and_sanitizes(self):
+        from xcodebridge.app_launch import compare_guest_toolchains, toolchain_comparison_summary
+        developer = "/Volumes/SystemRoot/Example Xcode.app/Contents/Developer"
+        def runner(command, **kwargs):
+            import shlex
+            args = shlex.split(command[-1])
+            if "--find" in args:
+                # Even an exit-zero result is not attributed to the selected provider
+                # when the returned executable is outside it.
+                return subprocess.CompletedProcess([], 0, b"/usr/bin/swiftc\n", b"raw path")
+            return subprocess.CompletedProcess([], 1, b"", b"not installed")
+        with patch("xcodebridge.app_launch.subprocess.run", side_effect=runner) as run:
+            routes = compare_guest_toolchains("darling", developer)
+        self.assertEqual(set(routes), {"xcode", "apple_clt", "darling_clt"})
+        self.assertFalse(routes["xcode"]["shim"]["swiftc"]["inside_selected_developer"])
+        self.assertFalse(routes["xcode"]["direct_present"])
+        self.assertFalse(any(call.kwargs["timeout"] > 5 for call in run.call_args_list))
+        summary = toolchain_comparison_summary(routes)
+        self.assertNotIn("raw path", str(summary))
+        self.assertNotIn(developer, str(summary))
+        self.assertEqual(summary["xcode"]["shim"]["swiftc"]["exit_code"], 0)
+
     def test_developer_dir_must_not_escape_bundle(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

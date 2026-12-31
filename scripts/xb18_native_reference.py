@@ -58,6 +58,28 @@ def native_toolchain(bundle, developer):
     return results
 
 
+def native_clt_comparison(developer):
+    """Observe installed Apple CLT separately; never install or change selection."""
+    clt = Path("/Library/Developer/CommandLineTools")
+    routes = {}
+    for name, root in (("xcode", developer), ("apple_clt", clt)):
+        route = {"present": root.is_dir(), "tools": {}}
+        if route["present"]:
+            env = dict(os.environ, DEVELOPER_DIR=str(root))
+            for tool in ("swiftc", "clang", "xcodebuild"):
+                try:
+                    result = subprocess.run(["/usr/bin/xcrun", "--find", tool], env=env,
+                                            capture_output=True, text=True, timeout=10)
+                    path = Path(result.stdout.strip())
+                    inside = (result.returncode == 0 and len(result.stdout.strip().splitlines()) == 1
+                              and path.is_absolute() and path.resolve().is_relative_to(root.resolve()))
+                    route["tools"][tool] = {"exit_code": result.returncode, "inside_selected_developer": inside}
+                except (OSError, subprocess.TimeoutExpired):
+                    route["tools"][tool] = {"exit_code": None, "inside_selected_developer": False}
+        routes[name] = route
+    return routes
+
+
 def observe_native(entry, developer, seconds=12):
     """Observe the actual executable only; no screenshot, raw log, or UI claim."""
     report = {"status": "launch_error", "process_started": False, "window_verified": False,
@@ -100,6 +122,7 @@ def collect(developer, execute=False):
               "entry_x86_64": scan["entry_x86_64_executable"],
               "entry_parse_errors": len(scan["inventory"]["parse_errors"]),
               "native_toolchain": native_toolchain(bundle, developer),
+              "native_clt_comparison": native_clt_comparison(developer),
               "official_account_endpoint": probe_archive_endpoint(),
               "native_process": {"status": "not_requested", "window_verified": False},
               "xcode_executed_on_wsl2": False, "archive_downloaded": False}
@@ -128,3 +151,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

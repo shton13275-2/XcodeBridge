@@ -71,3 +71,12 @@ class NativeReferenceTests(unittest.TestCase):
         self.assertEqual(result["xcodebuild"]["status"], "not_found")
         self.assertFalse(result["xcrun"]["inside_bundle"])
         self.assertEqual(run.call_args_list[0].kwargs["env"]["DEVELOPER_DIR"], str(developer))
+
+
+    def test_missing_clt_is_not_tested_as_installed(self):
+        developer = Path("/Applications/Xcode.app/Contents/Developer")
+        with patch.object(Path, "is_dir", return_value=False), patch.object(ref.subprocess, "run") as run:
+            result = ref.native_clt_comparison(developer)
+        self.assertFalse(result["apple_clt"]["present"])
+        self.assertEqual(result["apple_clt"]["tools"], {})
+        run.assert_not_called()

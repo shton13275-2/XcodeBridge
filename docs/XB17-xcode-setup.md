@@ -470,3 +470,48 @@ Run [52954444268](https://github.com/shton13275-2/XcodeBridge/actions/runs/52954
 The native inventory also recorded both a timed-out LLDB process and a later timed-out debugger-independent probe. Make LLDB a separately opted-in manual observation and run the debugger-independent probe first. Use bounded process-group termination, file-backed captured output and a partial diagnostic report before each phase; emit only validated phase markers. After verifying the readable executable memory region, access the bounded span directly instead of issuing a second Mach VM read syscall. The exact phase of the previous native hang was not established. No unknown vImage function is called or implemented; keep all evidence inconclusive until a real ABI and behavior are established.
 
 Darling run [52954444247](https://github.com/shton13275-2/XcodeBridge/actions/runs/52954444247) passed XB15, XB16, live completion, AppKit and XPC verification on both hosts; the independent guest compiler gate still failed on the missing default xcrun/CommandLineTools path. This is not evidence of an actual Xcode window.
+
+### XB17: explicit xcrun / compiler provider comparison
+
+At `6453e76`, Darling run [52963794568](https://github.com/shton13275-2/XcodeBridge/actions/runs/52963794568)
+passed the host-produced Swift, XB15, XB16, AppKit, XPC and live editor checks on
+Linux and WSL2; the independent guest compiler check failed on both. The WSL2
+nightly inventory showed the default shim attempting a missing Apple CLT
+`usr/bin/xcrun`; explicitly selecting DarlingCLT located its `ld`, but not
+`swiftc`, and found zero Swift module files. An existing /usr/bin/swiftc
+shim is not a compiler. These are independent blockers, not a successful
+Xcode launch.
+
+The pinned Darling source [xcselect.c](https://github.com/darlinghq/darling/blob/589edfaa27/src/xcselect/xcselect.c)
+checks DEVELOPER_DIR (requiring a resolver library or executable), then
+selection files and directories. A directory-only Apple CLT fallback can
+precede DarlingCLT. It attempts libxcrun first, then a developer-local xcrun.
+The pinned [DarlingCLT resolver](https://github.com/darlinghq/darling/blob/589edfaa27/src/clt/xcrun.c)
+implements --find and sibling tool discovery. Apple's
+[developer directory documentation](https://developer.apple.com/documentation/xcode/configuring-command-line-tools-settings)
+distinguishes the two installations and supports a process-local override;
+Xcode-only tools such as xcodebuild cannot be supplied by Apple CLT alone.
+
+- The independent guest Swift probe records default (unset override), explicit
+  DarlingCLT and explicit Apple CLT selection, shim lookups for swiftc, clang,
+  ld and xcodebuild, plus local resolver lookups when present. Prefer a
+  verified DarlingCLT compiler only if resolution is within its developer
+  root and its version invocation succeeds. Retain strict compilation,
+  x86_64 Mach-O and execution-marker requirements in both Swift fixtures.
+  Do not substitute the host compiler or declare success for a shim.
+- Actual authorized local Xcode launch accepts --compare-toolchains together
+  with --bundle-developer-dir. The same three explicit providers are compared
+  for swiftc, clang and xcodebuild. The Xcode route also attempts version
+  invocations of present bundled tools directly, separately from --find.
+  Each observation is bounded; failures do not block the later launch.
+  CI publishes only status/exit codes and provider-containment flags for the
+  comparison; it does not publish the tool output or local paths.
+- The macOS baseline compares its existing Xcode and Apple CLT directories;
+  missing CLT is explicitly recorded and not installed. No global selection
+  change, additional Apple download, or fallback from actual Xcode to an
+  unrelated compiler is performed. This is XB17 maintenance, not a new stage.
+
+Local regression tests cover missing and false-positive compiler paths,
+explicit-provider fixture success, unrelated lookup results and path-free
+summary, and missing native CLT. Guest and native execution of the new
+comparison still depends on CI and an authorized existing bundle.

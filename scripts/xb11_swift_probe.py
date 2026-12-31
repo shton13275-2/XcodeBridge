@@ -1,7 +1,7 @@
 """Exercise only the open-source Darling Nightly's bundled Swift tools."""
 import argparse
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import shlex
 import shutil
 import struct
@@ -13,10 +13,10 @@ FIXTURES = {"basic": "XCODEBRIDGE_XB11_SWIFT_OK",
 TIMEOUT = 180
 
 
-def command(darling, argv, runner=subprocess.run):
+def command(darling, argv, runner=subprocess.run, *, timeout=TIMEOUT):
     try:
         result = runner([darling, "shell", "/bin/sh", "-c", shlex.join(argv)],
-                        capture_output=True, text=True, timeout=TIMEOUT, check=False)
+                        capture_output=True, text=True, timeout=timeout, check=False)
         return {"exit_code": result.returncode, "stdout": result.stdout,
                 "stderr": result.stderr, "timed_out": False}
     except subprocess.TimeoutExpired as exc:
@@ -44,6 +44,41 @@ def marker_passed(result, marker):
     return result["exit_code"] == 0 and not result["timed_out"] and marker in result["stdout"].splitlines()
 
 
+DARLING_CLT = "/Library/Developer/DarlingCLT"
+APPLE_CLT = "/Library/Developer/CommandLineTools"
+
+
+def resolved_in(result, developer, tool):
+    """Reject shims, host PATH leakage, ambiguous output and paths outside the provider."""
+    lines = result["stdout"].splitlines()
+    if result["exit_code"] != 0 or result["timed_out"] or len(lines) != 1:
+        return False
+    path = PurePosixPath(lines[0])
+    return (path.is_absolute() and ".." not in path.parts
+            and path.name == tool and path.is_relative_to(PurePosixPath(developer)))
+
+
+def compare_routes(darling, runner=subprocess.run):
+    routes = {}
+    for name, developer in (("default", None), ("darling_clt", DARLING_CLT),
+                            ("apple_clt", APPLE_CLT)):
+        prefix = ["/usr/bin/env", "DEVELOPER_DIR=" + developer] if developer else [
+            "/usr/bin/env", "-u", "DEVELOPER_DIR"]
+        def run(*args):
+            return command(darling, prefix + list(args), runner, timeout=8)
+        route = {"selection": run("/usr/bin/xcode-select", "-p"),
+                 "shim": {tool: run("/usr/bin/xcrun", "--find", tool)
+                          for tool in ("swiftc", "clang", "ld", "xcodebuild")}}
+        if developer:
+            direct = developer + "/usr/bin/xcrun"
+            route["direct_present"] = run("/bin/test", "-x", direct)["exit_code"] == 0
+            if route["direct_present"]:
+                route["direct"] = {tool: run(direct, "--find", tool)
+                                   for tool in ("swiftc", "clang", "ld", "xcodebuild")}
+        routes[name] = route
+    return routes
+
+
 def probe(darling, sources, runner=subprocess.run):
     def run(*args):
         return command(darling, list(args), runner)
@@ -51,6 +86,22 @@ def probe(darling, sources, runner=subprocess.run):
     discovery = run("command", "-v", "swiftc")
     version = run("swiftc", "--version")
     report["compiler"] = {"discovery": discovery, "version": version}
+    # Keep the original baseline, but prefer an explicitly selected DarlingCLT
+    # compiler only when lookup proves its provider and execution proves its version.
+    route = compare_routes(darling, runner)
+    report["developer_routes"] = route
+    candidates = route["darling_clt"].get("direct", {})
+    compiler = candidates.get("swiftc")
+    compiler_prefix = ["swiftc"]
+    if compiler and resolved_in(compiler, DARLING_CLT, "swiftc"):
+        prefix = ["/usr/bin/env", "DEVELOPER_DIR=" + DARLING_CLT, compiler["stdout"].strip()]
+        explicit_version = run(*prefix, "--version")
+        report["compiler"]["darling_clt_version"] = explicit_version
+        if (explicit_version["exit_code"] == 0 and not explicit_version["timed_out"]
+                and "Swift version" in explicit_version["stdout"] + explicit_version["stderr"]):
+            compiler_prefix = prefix
+            discovery, version = compiler, explicit_version
+    report["compiler"]["selected_route"] = "darling_clt" if len(compiler_prefix) > 1 else "default"
     if discovery["exit_code"] != 0:
         report["compiler"]["status"] = "not_confirmed"
         return report
@@ -67,7 +118,7 @@ def probe(darling, sources, runner=subprocess.run):
             shutil.copy2(sources / source.name, source)
             guest_source = "/Volumes/SystemRoot" + str(source)
             guest_binary = "/Volumes/SystemRoot" + str(binary)
-            compiled = run("swiftc", guest_source, "-o", guest_binary)
+            compiled = run(*compiler_prefix, guest_source, "-o", guest_binary)
             observation = {"compile": compiled, "macho_x86_64_executable": macho_executable(binary)}
             report["fixtures"][name] = observation
             if compiled["exit_code"] != 0 or compiled["timed_out"]:
@@ -102,3 +153,4 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
