@@ -309,3 +309,8 @@ The macOS inventory now performs x86_64-only native dynamic symbol lookups for t
 ### XB17 DSYEV native numerical reference
 
 Run 52895862211 confirmed all four native x86_64 exports. The next inventory compares the legacy and NEWLAPACK LP64 DSYEV entry points on a symmetric 2x2 matrix with expected eigenvalues 1 and 3, requiring INFO=0. This is a native reference only, not a Darling implementation or comprehensive ABI validation. vImage remains lookup-only.
+
+
+### XB17 Darling DSYEV numerical reference
+
+Native run 52897386395 confirmed INFO=0 and eigenvalues 1,3 for both entry points. The SDK-free Darling probe now independently resolves and calls both known LP64 DSYEV symbols, with a 25-second timeout per process and explicit missing/numerical failure markers. This is informational and does not change the existing entry gate. No vImage function is called and no compatibility shim is installed yet.

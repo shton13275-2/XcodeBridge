@@ -41,6 +41,20 @@ int main(int argc, char **argv) {
     Object handle = dlopen(argv[1], 2);
     if (!handle) { puts("PROVIDER_OPEN_FAILED"); return 20; }
     puts("PROVIDER_OPEN_OK");
+    if (argc == 3 && argv[2][0] == '@') {
+        typedef void (*Eigen)(char *, char *, int *, double *, int *, double *, double *, int *, int *);
+        Eigen fn = (Eigen)dlsym(handle, argv[2] + 1);
+        if (!fn) { puts("DSYEV_UNRESOLVED"); return 21; }
+        char job = 'N', uplo = 'U';
+        int n = 2, lda = 2, lwork = 64, info = -999;
+        double matrix[4] = {2, 1, 1, 2}, values[2] = {0, 0}, work[64];
+        fn(&job, &uplo, &n, matrix, &lda, values, work, &lwork, &info);
+        if (info != 0 || !(values[0] > 0.999999999 && values[0] < 1.000000001 &&
+                          values[1] > 2.999999999 && values[1] < 3.000000001)) {
+            puts("DSYEV_NUMERICAL_FAILED"); return 22;
+        }
+        puts("DSYEV_NUMERICAL_OK"); return 0;
+    }
     for (int i = 2; i < argc; ++i) {
         if (dlsym(handle, argv[i])) puts("RESOLVED");
         else puts("UNRESOLVED");
@@ -198,6 +212,9 @@ def probe(comparison):
         init = execute(binary, [])
         bundle = bundle_launch(binary, Path(temp))
         accelerate = probe_accelerate(comparison, binary)
+        dsyev = {name: execute(binary, [ACCELERATE, "@" + name], timeout=25)
+                 for name in ("dsyev_", "dsyev$NEWLAPACK")}
+        print("Darling DSYEV reference:", json.dumps(dsyev))
     init_ok = (init["exit_code"] == 0 and not init["timed_out"]
                and init_markers(init["stdout"]))
     all_resolved = all(r["runtime_status"] == "resolved" for r in observations)
@@ -209,6 +226,7 @@ def probe(comparison):
             "initialization_passed": init_ok, "initialization": init,
             "bundle_launch_probe": bundle,
             "accelerate_symbols": accelerate,
+            "dsyev_reference": dsyev,
             "findings": observations, "provider_runs": runs, "xcode_executed": False}
 
 
