@@ -295,6 +295,16 @@ jobs:
           apt-get install -y clang lld llvm sudo xvfb xauth fonts-dejavu-core libarchive-tools build-essential
           df -Pk / /home /mnt/c | tee "$repo/xb10-results/wsl-storage-after-darling.txt"
           useradd --create-home --user-group --shell /bin/bash xb16ci
+          test '${{ runner.environment }}' = github-hosted
+          test ! -e /etc/sudoers.d/xb17-ci
+          test ! -L /etc/sudoers.d/xb17-ci
+          # No temporary positive sudo policy. Preserve a private account
+          # and fail closed if the effective policy lists any allowed command.
+          test ! -e /etc/sudoers.d/xb17-deny
+          test ! -L /etc/sudoers.d/xb17-deny
+          (umask 0377; set -o noclobber; printf '%s\n' 'xb16ci ALL=(ALL:ALL) !ALL' > /etc/sudoers.d/xb17-deny)
+          chmod 0440 /etc/sudoers.d/xb17-deny
+          visudo -cf /etc/sudoers
           home=/home/xb16ci
           mkdir -p "$home/scripts" "$home/tests/xb11/cross" "$home/tests/xb10" "$home/tests/xb17"
           cp "$repo/scripts/xb16_runtime_symbols.py" "$repo/scripts/xb17_dsyev_candidate.py" "$home/scripts/"
@@ -314,15 +324,7 @@ jobs:
           runuser -u xb16ci -- env -u WAYLAND_DISPLAY HOME="$home" PYTHONPATH="$home/src" XAUTHLOCALHOSTNAME="$(hostname)" xvfb-run -a -f "$home/.Xauthority" -s '-screen 0 1024x768x24 -nolisten tcp' python3 "$home/scripts/xb16_runtime_symbols.py" "$home/comparison.json" --output "$home/runtime-symbols.json" || rc=$?
           runuser -u xb16ci -- env HOME="$home" timeout 20 /opt/darling/bin/darling shutdown || true
           if test -f "$home/runtime-symbols.json"; then cp "$home/runtime-symbols.json" "$repo/xb10-results/runtime-symbols.json"; fi
-          test '${{ runner.environment }}' = github-hosted
-          test ! -e /etc/sudoers.d/xb17-ci
-          trap 'rm -f /etc/sudoers.d/xb17-ci' EXIT
-          printf '%s\n' 'xb16ci ALL=(root) NOPASSWD: /usr/bin/install, /usr/bin/mv, /usr/bin/rm' > /etc/sudoers.d/xb17-ci
-          chmod 0440 /etc/sudoers.d/xb17-ci
-          visudo -cf /etc/sudoers.d/xb17-ci
-          runuser -u xb16ci -- env HOME="$home" GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted XB17_DISPOSABLE_PROVIDER_TEST=1 python3 "$home/scripts/xb17_dsyev_candidate.py" --provider-overlay --prepare-overlay-dir "$home/xb17-prepared-overlay" --output "$home/xb17-dsyev-candidate.json" || rc=$?
-          rm -f /etc/sudoers.d/xb17-ci
-          trap - EXIT
+          runuser -u xb16ci -- env HOME="$home" GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted XB17_DISPOSABLE_PROVIDER_TEST=1 python3 "$home/scripts/xb17_dsyev_candidate.py" --provider-overlay --prepare-only --prepare-overlay-dir "$home/xb17-prepared-overlay" --output "$home/xb17-dsyev-candidate.json" || rc=$?
           if (( rc == 0 )); then
             env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted XB17_DISPOSABLE_PROVIDER_TEST=1 python3 "$repo/scripts/xb17_overlay_launch.py" --output "$repo/xb10-results/xb17-overlay-verify.json" || rc=$?
           fi

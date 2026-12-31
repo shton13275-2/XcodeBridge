@@ -1,6 +1,6 @@
 """XB17: a disposable WSL2 provider experiment with an unprivileged consumer.
 
-Only a previously verified Darling overlay is used. No persistent install,
+Only a locally prepared, independently tested Darling overlay is used. No persistent install,
 no guessed vImage ABI and no launch-success claim. Root owns restoration;
 the actual app and direct consumer have neither sudo nor runner secrets.
 """
@@ -25,7 +25,7 @@ PROVIDER = ROOT / "System/Library/Frameworks/Accelerate.framework/Versions/A/Acc
 ALIAS = PROVIDER.with_name("XB17Stock")
 MAGIC = bytes.fromhex("cffaedfe07000001")
 LIMIT = 128 * 1024 * 1024
-NAMES = ("overlay.dylib", "stock-alias.dylib", "probe-direct")
+NAMES = ("overlay.dylib", "stock-alias.dylib", "probe-direct", "probe-dynamic")
 
 
 def digest(data):
@@ -47,7 +47,7 @@ def bounded_read(path, limit=LIMIT):
 
 def load_prepared(folder):
     obj = json.loads(bounded_read(folder / "manifest.json", 8192))
-    if obj.get("schema") != 1 or set(obj.get("files", {})) != set(NAMES):
+    if obj.get("schema") != 2 or set(obj.get("files", {})) != set(NAMES):
         raise ValueError("invalid overlay manifest")
     if not isinstance(obj.get("stock_sha256"), str) or len(obj["stock_sha256"]) != 64:
         raise ValueError("invalid original digest")
@@ -114,6 +114,18 @@ def shutdown():
                    check=False, capture_output=True)
 
 
+def dynamic_probe(report):
+    probe = "/Volumes/SystemRoot" + str(PREPARED / "probe-dynamic")
+    name = "/System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate"
+    r = subprocess.run(user_command(DARLING, "shell", "/bin/sh", "-c",
+                       shlex.join([probe, name])), timeout=60, capture_output=True)
+    markers = [b"DSYEV PASS " + symbol + b":" for symbol in
+               (b"dsyev", b"dsyev_", b"dsyev$NEWLAPACK")]
+    if r.returncode or not all(marker in r.stdout for marker in markers):
+        raise ValueError("unprivileged dynamic provider probe failed")
+    report["dynamic_provider_probe"] = "passed"
+
+
 def direct_probe(report):
     probe = "/Volumes/SystemRoot" + str(PREPARED / "probe-direct")
     r = subprocess.run(user_command(DARLING, "shell", "/bin/sh", "-c", shlex.join([probe])),
@@ -136,8 +148,8 @@ def launch(bundle, report):
     r = subprocess.run(user_command("xvfb-run", "-a", "-f", HOME / ".Xauthority",
                        "-s", "-screen 0 1024x768x24 -nolisten tcp",
                        "python3", "-m", "xcodebridge.app_launch", bundle, "--execute",
-                       "--entry-only", "--bundle-developer-dir", "--probe-toolchain",
-                       "--timeout", "60", "--output", out), timeout=110, capture_output=True)
+                       "--entry-only", "--bundle-developer-dir", "--probe-toolchain", "--compare-toolchains",
+                       "--timeout", "60", "--output", out), timeout=300, capture_output=True)
     report["launcher_exit"] = r.returncode
     if not out.is_file() or out.is_symlink():
         raise ValueError("missing actual launch report")
@@ -145,9 +157,20 @@ def launch(bundle, report):
 
 def sudo_policy_status(returncode, message):
     """Recognize only a denial naming our dedicated account, never a generic error."""
-    if returncode != 1 or b"NOPASSWD" in message:
-        return "not_denied"
     text = message.decode("utf-8", "replace")
+    if b"NOPASSWD" in message:
+        return "not_denied"
+    if returncode == 0:
+        # Some sudo policies list an explicit negation as a successful
+        # listing. Accept ONLY a single deny-all command, no other grants.
+        heading = re.search(r"(?m)^User xb16ci may run the following commands on [^\r\n]+:\s*$", text)
+        if heading:
+            rules = text[heading.end():].strip()
+            if re.fullmatch(r"\(ALL(?:\s*:\s*ALL)?\)\s+(?:PASSWD:\s*)?!ALL", rules):
+                return "deny_all_listing"
+        return "not_denied"
+    if returncode != 1:
+        return "not_denied"
     # sudo and sudo-rs use different denial wording. Unknown error output
     # (configuration, PAM, unsupported flags, etc.) must remain fail-closed.
     forms = (
@@ -156,7 +179,7 @@ def sudo_policy_status(returncode, message):
         r"(?im)^(?:sudo(?:-rs)?:\s*)?(?:User )?xb16ci is not in the sudoers file\.\s*$",
         r"(?im)^(?:sudo(?:-rs)?:\s*)?(?:User )?xb16ci is not in the sudoers file\.\s+This incident will be reported\.\s*$",
     )
-    if any(re.search(p, text) for p in forms):
+    if any(re.fullmatch(p, text.strip()) for p in forms):
         return "explicit_denial"
     return "unrecognized_denial"
 
@@ -180,8 +203,25 @@ def guard(report):
     status = sudo_policy_status(check.returncode, check.stdout + check.stderr)
     report["sudo_policy_exit"] = check.returncode
     report["sudo_policy_status"] = status
-    if status != "explicit_denial":
+    if status not in ("explicit_denial", "deny_all_listing"):
         raise ValueError("guest sudo denial was not established")
+    # Query one concrete harmless command, never execute it as root.
+    # For a deny-all listing, additionally verify the policy query denies it.
+    query = subprocess.run(["sudo", "-n", "-l", "-U", "xb16ci", "/usr/bin/id"],
+                           capture_output=True, env={**os.environ, "LC_ALL": "C"}, timeout=10)
+    report["sudo_id_policy_exit"] = query.returncode
+    if query.returncode != 1:
+        raise ValueError("guest sudo command denial was not established")
+    query_text = (query.stdout + query.stderr).decode("utf-8", "replace").strip()
+    named = sudo_policy_status(query.returncode, query.stdout + query.stderr) == "explicit_denial"
+    command_denial = re.fullmatch(
+        r"(?:sudo(?:-rs)?: ?)?(?:Sorry, user |User )xb16ci is not allowed to execute "
+        r"[^\r\n]*?/usr/bin/id[^\r\n]*? on [^\r\n]+\.", query_text, re.IGNORECASE)
+    # Some sudo implementations return 1 with no output for command-list
+    # denials; this is accepted only after the full policy was verified.
+    if not (named or command_denial or not query_text):
+        raise ValueError("unrecognized guest sudo command denial")
+    report["sudo_id_policy"] = "denied"
 
 
 def actual_bundle(path):
@@ -201,7 +241,7 @@ def main():
     p.add_argument("--output", type=Path, required=True)
     args = p.parse_args()
     report = {"provider_installed": False, "provider_restored": False,
-              "direct_provider_probe": "not_run", "actual_launch_attempted": False,
+              "direct_provider_probe": "not_run", "dynamic_provider_probe": "not_run", "actual_launch_attempted": False,
               "vimage_implemented": False, "runtime_verified": False}
     def interrupted(signum, frame):
         raise InterruptedError("disposable overlay interrupted")
@@ -217,6 +257,7 @@ def main():
         shutdown()
         with activated(stock, ALIAS, expected, files, report):
             try:
+                dynamic_probe(report)
                 direct_probe(report)
                 if bundle:
                     launch(bundle, report)

@@ -3,6 +3,8 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import subprocess
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -66,7 +68,7 @@ class OverlayTests(unittest.TestCase):
         for n, data in self.files.items():
             (self.root / n).write_bytes(data)
         (self.root / "manifest.json").write_text(json.dumps({
-            "schema": 1, "stock_sha256": self.expected,
+            "schema": 2, "stock_sha256": self.expected,
             "files": {n: m.digest(d) for n, d in self.files.items()}}))
         self.assertEqual(m.load_prepared(self.root), (self.expected, self.files))
         p = self.root / m.NAMES[0]
@@ -102,3 +104,61 @@ class OverlayTests(unittest.TestCase):
             b"User xb16ci is not allowed to run sudo on runner.\nNOPASSWD: ALL",
         ):
             self.assertNotEqual(m.sudo_policy_status(1, failure), "explicit_denial")
+
+
+    def test_sudo_deny_only_listing(self):
+        heading = b"User xb16ci may run the following commands on runner:\n"
+        self.assertEqual(m.sudo_policy_status(0, heading + b"    (ALL : ALL) !ALL\n"),
+                         "deny_all_listing")
+        for rules in (b"(ALL : ALL) ALL\n(ALL : ALL) !ALL", b"(ALL) NOPASSWD: !ALL",
+                      b"(ALL) !/usr/bin/id", b"(ALL) !ALL\n(root) /usr/bin/id"):
+            self.assertEqual(m.sudo_policy_status(0, heading + rules), "not_denied")
+        self.assertNotEqual(m.sudo_policy_status(1, b"User xb16ci is not allowed to run sudo on runner.\n(root) ALL"),
+                            "explicit_denial")
+
+    def test_guard_checks_effective_command_policy(self):
+        policy = subprocess.CompletedProcess([], 0,
+            b"User xb16ci may run the following commands on runner:\n    (ALL : ALL) !ALL\n", b"")
+        env = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted",
+               "XB17_DISPOSABLE_PROVIDER_TEST": "1"}
+        with patch.dict(m.os.environ, env), patch.object(m.os, "geteuid", return_value=0), \
+             patch.object(m.os.path, "lexists", return_value=False), \
+             patch("pwd.getpwnam", return_value=SimpleNamespace(pw_uid=1234, pw_gid=1234)), \
+             patch.object(m.os, "getgrouplist", return_value=[1234]):
+            for code, err in ((0, b""), (1, b"sudo: a password is required"), (2, b"")):
+                with patch.object(m.subprocess, "run", side_effect=[
+                    policy, subprocess.CompletedProcess([], code, b"", err)]):
+                    with self.assertRaises(ValueError):
+                        m.guard({})
+            report = {}
+            with patch.object(m.subprocess, "run", side_effect=[
+                policy, subprocess.CompletedProcess([], 1, b"", b"")]) as run:
+                m.guard(report)
+            self.assertEqual(report["sudo_id_policy"], "denied")
+            self.assertEqual(run.call_args.args[0], ["sudo", "-n", "-l", "-U", "xb16ci", "/usr/bin/id"])
+
+    def test_dynamic_probe_requires_all_numerical_markers(self):
+        markers = b"DSYEV PASS dsyev:\nDSYEV PASS dsyev_:\nDSYEV PASS dsyev$NEWLAPACK:\n"
+        with patch.object(m.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, markers, b"")):
+            report = {}
+            m.dynamic_probe(report)
+            self.assertEqual(report["dynamic_provider_probe"], "passed")
+        with patch.object(m.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, b"DSYEV PASS dsyev:", b"")):
+            with self.assertRaises(ValueError):
+                m.dynamic_probe({})
+
+    def test_actual_overlay_also_compares_compiler_routes(self):
+        bundle = self.root / "Xcode.app"
+        (self.root / "launch.json").touch()
+        (self.root / "launch.json").unlink()
+        def invoke(args, **kwargs):
+            (self.root / "launch.json").touch()
+            self.assertIn("--compare-toolchains", args)
+            self.assertIn("--bundle-developer-dir", args)
+            self.assertGreater(kwargs["timeout"], 200)
+            return subprocess.CompletedProcess(args, 1, b"", b"")
+        with patch.object(m.subprocess, "run", side_effect=invoke):
+            report = {}
+            m.launch(bundle, report)
+            self.assertTrue(report["actual_launch_attempted"])
+            self.assertEqual(report["launcher_exit"], 1)

@@ -515,3 +515,42 @@ Local regression tests cover missing and false-positive compiler paths,
 explicit-provider fixture success, unrelated lookup results and path-free
 summary, and missing native CLT. Guest and native execution of the new
 comparison still depends on CI and an authorized existing bundle.
+
+### XB17: remove the temporary sudo grant from WSL2 overlay preparation
+
+On commit `4471262`, the ordinary WSL2 runtime log showed
+`DSYEV_TWO_LEVEL_BINDING_OK` and `ORIGINAL_ACCELERATE_RESTORED` before
+the separate root guard stopped with `sudo_policy_exit: 0` and
+`sudo_policy_status: not_denied`. The raw policy output was not recorded,
+so whether sudo listed a grant or a negated rule is unknown. The macOS
+inventory and comparison succeeded; native Xcode could resolve swiftc,
+clang and xcodebuild, while native Apple CLT did not supply xcodebuild.
+The independent Darling guest compiler gate remained unsuccessful.
+No Xcode launch with the temporary provider was established.
+
+- WSL2 now creates the dedicated private-group account with an explicit
+  deny-all sudo policy and validates the complete sudoers configuration.
+  There is no temporary positive sudo grant in this WSL2 workflow. The
+  candidate runs in prepare-only mode and writes a local manifest (schema 2)
+  with the original digest, wrapper, stock alias, dynamic consumer and
+  direct consumer. Preparation is not provider verification.
+- The root-only disposable-runner orchestrator accepts a named denial or
+  a successful policy listing containing only the deny-all rule. Positive
+  grants, unknown policies, password-required/configuration errors, stale
+  positive test rule or unexpected groups still fail closed. A second
+  non-executing sudo policy query checks denial of the harmless id command.
+  Only classified results are recorded. The deny rule stays in place for
+  the lifetime of the disposable WSL2 instance, including manual launches.
+- Root owns provider installation/restoration; the dynamic numerical
+  tests for all three DSYEV names and direct two-level consumer both
+  execute without privileges and without CI secrets. The original digest
+  must match before and after activation; failed tests still restore it.
+- The overlay-enabled actual launch also opts into the existing
+  three-provider toolchain comparison and direct bundled compiler version
+  invocations. The outer timeout allows these bounded probes to finish.
+  Normal CI still does not transfer Xcode; manually select both
+  transfer_xcode and probe_accelerate_overlay after the ordinary gate passes.
+- No vImage ABI or implementation is claimed, no new stage is introduced.
+  Local unit tests exercise denial-only listings, rejected mixed grants,
+  secondary policy checks, dynamic markers, launch arguments and rollback.
+  Actual WSL2 and Xcode execution remain subject to CI evidence.
