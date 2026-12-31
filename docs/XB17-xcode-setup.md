@@ -434,3 +434,8 @@ Run 52914770873 passed all three jobs, including standalone DSYEV on WSL2. Run 5
 ### XB17 WSL2 provider integration gate
 
 Run 52916504352 passed the Linux provider overlay, two-level binding, preserved export checks and stock restoration. Run 52916504364 passed the standalone WSL2 candidate. Extend the existing disposable hosted Windows/WSL2 job to run the same overlay and restoration test, copying the direct consumer and installing LLVM tools. A temporary sudoers entry for the isolated CI user permits install/mv/rm only for the duration of the experiment (these commands are privileged and not suitable for persistent user installations); remove it on exit. Require github-hosted runner context. No overlay persists for actual Xcode launch; vImage remains abort-only and no real Xcode startup claim is made.
+
+
+### XB17 vImage ABI evidence
+
+Run 52918255092 passed all three jobs, including WSL2 provider overlay, two-level DSYEV binding and stock restoration. Add a bounded native x86_64 SceneKit call-site observation for the two unresolved vImage functions. Retain only instruction mnemonics/register classes and memory-operand flags, not raw disassembly or addresses. Direct calls may not be visible to otool; an empty result is inconclusive. This is evidence collection, not a verified ABI or functional implementation. No change to actual Xcode launch gate.

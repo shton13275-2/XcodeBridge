@@ -86,6 +86,38 @@ jobs:
           with open("xb17-native-accelerate.json", "w") as out:
               json.dump(result, out, indent=2)
           PY
+      - name: Collect bounded native SceneKit vImage call-site evidence
+        timeout-minutes: 5
+        continue-on-error: true
+        run: |
+          export DEVELOPER_DIR="$(python3 scripts/xb16_select_xcode.py)"
+          python3 - <<'PY'
+          import os, pathlib, subprocess, json, re
+          bundle = pathlib.Path(os.environ["DEVELOPER_DIR"]).parents[1]
+          scene = bundle / "Contents/SystemFrameworks/SceneKit.framework/Versions/A/SceneKit"
+          names = ("vImageDecodeVectorHalf", "vImageEncodeVectorHalf")
+          result = {"architecture": "x86_64", "abi_verified": False, "call_sites": []}
+          try:
+              p = subprocess.Popen(["/usr/bin/otool", "-arch", "x86_64", "-tvV", str(scene)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+              from collections import deque
+              previous = deque(maxlen=18)
+              for line in p.stdout:
+                  if any(name in line for name in names) and re.search(r"\b(?:callq?|jmpq?)\b", line):
+                      if len(result["call_sites"]) < 12:
+                          # Keep only instruction mnemonics and operand classes, not proprietary code.
+                          def shape(s):
+                              m = re.match(r"\s*[0-9a-fA-F]+\s+([a-zA-Z][a-zA-Z0-9.]*)\s*(.*)", s)
+                              if not m:
+                                  return None
+                              return {"mnemonic": m[1], "registers": re.findall(r"%[a-zA-Z0-9]+", m[2]), "memory_operand": "(" in m[2]}
+                          result["call_sites"].append({"symbol": next(n for n in names if n in line), "preceding_shapes": [v for s in previous if (v := shape(s))]})
+                  previous.append(line)
+              result["otool_exit"] = p.wait()
+          except OSError as exc:
+              result["error"] = type(exc).__name__
+          print(json.dumps(result))
+          pathlib.Path("xb17-vimage-call-shapes.json").write_text(json.dumps(result, indent=2))
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: xb16-xcode-metadata
@@ -94,6 +126,7 @@ jobs:
             xcode-size.txt
             xcode-native-reference.json
             xb17-native-accelerate.json
+            xb17-vimage-call-shapes.json
           if-no-files-found: error
           retention-days: 7
       - name: Package installed Xcode for explicit encrypted transfer
