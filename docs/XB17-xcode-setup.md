@@ -761,3 +761,8 @@ Native inventory run 52985851913 failed with exit 19 after compilation. The prob
 ### XB17: native SIMD sine signed-zero contract
 
 CI run 52992135674 on baa2ad2 reported exactly one mismatch: SIMD sin fixture 0 lane 1, input 0x80000000, actual 0x00000000, scalar reference 0x80000000. Match the observed native x86_64 SIMD sine zero behavior in the candidate and its reference fixture; scalar sinf, tanpi, cosine, power, the 8 ULP bound and signed-zero checks remain unchanged. Native and WSL2 regression results are pending; this is not a general claim about other architectures or OS versions.
+
+
+### XB17 signed-zero regression verification (2027-01-01)
+
+Run 52994349504, commit 6e64b51, passed inventory, compare and WSL2 runtime jobs. WSL2 job 164332892869 reported `XB17_SIMD_MATH_F4_NUMERICAL_OK`, `simd_math_probe: passed`, `math_probe_exit: 0`, direct and dynamic provider probes passed, and both provider overlays restored. Guest sudo policy remained denied. The report explicitly records `actual_launch_attempted: false`, `runtime_verified: false`, and `vimage_implemented: false`; this is compatibility-probe success, not actual Xcode GUI launch. Next priority remains verified ABI implementations and actual launch prerequisites, without adding XB18.
