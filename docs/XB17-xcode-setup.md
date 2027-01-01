@@ -771,3 +771,8 @@ Run 52994349504, commit 6e64b51, passed inventory, compare and WSL2 runtime jobs
 ### XB17 startup evidence triage
 
 The existing batch lookup JSON now includes startup_triage with per-genre counts and ranked findings, using the same bounded runtime lookup and import census. P0_historical_blocker requires both the exact observed loader failure from run 52978005292 and an unresolved lookup in the current report. Strong and weak imports remain candidates, provider-open failures and untested rows remain unknown, and resolved lookups prove availability only. No P1/P2/P3 assignment is made without actual launch-phase evidence. The current launch and complete dependency closure flags remain false. No extra provider calls, privileges, transfer or ABI assumptions are introduced. The next step is collecting fresh actual-launch evidence and a recursive loader closure; this initial implementation does not establish either. Regression tests cover the evidence boundaries; CI pending.
+
+
+### XB17 require stock startup triage in WSL2
+
+Run 53070108060 passed the WSL2 job but its log showed only copying the batch script, not executing it. The compare job already had a separate stock lookup step. Ordinary WSL2 CI now runs the same bounded lookup as xb16ci, validates a nonempty schema-1 triage report and matching finding counts, and copies the report into the existing WSL2 artifact. The Linux compare step also validates the report. Missing or malformed reports fail the respective job. Explicit transfer+overlay runs retain the existing deferred overlay lookup path. No actual Xcode execution or transfer is required for the new stock lookup; existing privilege and restoration guards are unchanged. CI verification pending.
