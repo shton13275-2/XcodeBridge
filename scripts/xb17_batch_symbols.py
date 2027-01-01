@@ -162,12 +162,15 @@ def summarize(findings):
     return {dep: dict(counts) for dep, counts in sorted(by_provider.items())}
 
 
-def startup_triage(findings):
+def startup_triage(findings, comparison=None):
     """Rank evidence, not hypothetical GUI requirements. Never call symbols."""
     genres = {"CoreGraphics": "graphics", "AppKit": "gui", "QuartzCore": "graphics",
               "Metal": "gpu", "Vision": "vision", "CoreText": "text",
               "Accelerate": "numerics", "Foundation": "foundation",
               "CoreFoundation": "foundation", "SceneKit": "graphics", "VFX": "graphics"}
+    comparison = comparison or {}
+    trace = comparison.get("entry_trace", {})
+    visited = set(trace.get("visited", []))
     rows = []
     for row in findings:
         dep, sym = row["dependency"], row["symbol"]
@@ -191,7 +194,12 @@ def startup_triage(findings):
             priority, evidence = "lookup_resolved", "availability_only"
         else:
             priority, evidence = "unknown", status
-        rows.append({"dependency": dep, "symbol": sym, "genre": genre,
+        consumers = sorted(set(row["consumers"]) & visited)
+        scope = ("strong_entry_trace_consumer" if consumers else
+                 "outside_observed_trace" if visited and row["consumers"] else "unknown")
+        rows.append({"startup_scope": scope, "trace_consumers": consumers,
+                     "static_status": row.get("status", "unknown"),
+                     "dependency": dep, "symbol": sym, "genre": genre,
                      "priority": priority, "evidence": evidence,
                      "runtime_status": status, "weak": row["weak"],
                      "consumers": row["consumers"]})
@@ -202,6 +210,13 @@ def startup_triage(findings):
     for row in rows:
         groups[row["genre"]][row["priority"]] += 1
     return {"schema": 1, "current_launch_verified": False,
+            "trace_image_count": len(visited),
+            "trace_unresolved_count": len(trace.get("unresolved", [])),
+            "trace_missing_path_count": len(trace.get("missing_chains", {})),
+            "by_scope": {scope: dict(Counter(r["priority"] for r in rows if r["startup_scope"] == scope))
+                         for scope in sorted({r["startup_scope"] for r in rows})},
+            "unknown_reasons": dict(Counter(r["runtime_status"] for r in rows if r["priority"] == "unknown")),
+            "unknown_static_reasons": dict(Counter(r["static_status"] for r in rows if r["priority"] == "unknown")),
             "complete_startup_closure": False,
             "counts": dict(Counter(r["priority"] for r in rows)),
             "by_genre": {k: dict(v) for k, v in sorted(groups.items())},
@@ -253,7 +268,7 @@ def lookup(comparison, binary, execute, classify, budget=256, seconds=90):
     return {"inventory_status": source.get("status", "not_collected"), "lookup_only": True,
             "abi_verified": False, "runtime_verified": False,
             "counts": dict(Counter(r["runtime_status"] for r in output)),
-            "by_provider": summarize(output), "startup_triage": startup_triage(output),
+            "by_provider": summarize(output), "startup_triage": startup_triage(output, comparison),
             "findings": output}
 
 
@@ -269,6 +284,10 @@ def main():
     args.output.write_text(json.dumps(result, indent=2) + "\n")
     print("XB17 batch runtime lookup:", result["counts"])
     print("XB17 startup triage:", result["startup_triage"]["counts"])
+    for scope, counts in result["startup_triage"]["by_scope"].items():
+        print("XB17 startup scope:", scope, counts)
+    print("XB17 unknown reasons:", result["startup_triage"]["unknown_reasons"])
+    print("XB17 unknown static reasons:", result["startup_triage"]["unknown_static_reasons"])
     for genre, counts in result["startup_triage"]["by_genre"].items():
         print("XB17 startup genre:", genre, counts)
     for dep, counts in result["by_provider"].items():

@@ -776,3 +776,8 @@ The existing batch lookup JSON now includes startup_triage with per-genre counts
 ### XB17 require stock startup triage in WSL2
 
 Run 53070108060 passed the WSL2 job but its log showed only copying the batch script, not executing it. The compare job already had a separate stock lookup step. Ordinary WSL2 CI now runs the same bounded lookup as xb16ci, validates a nonempty schema-1 triage report and matching finding counts, and copies the report into the existing WSL2 artifact. The Linux compare step also validates the report. Missing or malformed reports fail the respective job. Explicit transfer+overlay runs retain the existing deferred overlay lookup path. No actual Xcode execution or transfer is required for the new stock lookup; existing privilege and restoration guards are unchanged. CI verification pending.
+
+
+### XB17 startup trace correlation
+
+Reuse the existing recursive strong-load entry trace from XB16 comparison. Correlate each batch lookup consumer with observed trace images, report scope counts and unresolved trace edges, and split unknown results by runtime and static status. Outside-observed-trace does not mean optional: system transitive dependencies, alternative rpath contexts, dynamic loads and weak loads are not fully covered. A traced consumer does not establish eager symbol binding or GUI necessity. Historical P0 and existing priority labels are unchanged. No additional Xcode execution, lookup budget or privilege changes. CI pending.
