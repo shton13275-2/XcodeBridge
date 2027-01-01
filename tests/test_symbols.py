@@ -66,6 +66,15 @@ def import_record(index, ordinal, name, *, weak=False, addend=0):
 
 
 class ChainedImportSymbolResolverTests(unittest.TestCase):
+    def test_x86_64_macos_lib64_executable_can_resolve_a_plain_dylib(self):
+        path = "@rpath/XB16Kit.framework/XB16Kit"
+        importer = make_image(file_type=2, cpu_type=0x01000007, cpu_subtype=3 - (1 << 31),
+                              dylibs=[path], imports=[import_record(0, 1, "_xb16_insertion")])
+        library = make_image(cpu_type=0x01000007, cpu_subtype=3,
+                             exports=[export_record("_xb16_insertion")])
+        result = resolve_chained_import_bindings(importer, {path: library})[0]
+        self.assertEqual(result["status"], "resolved_export_metadata")
+
     def test_resolves_self_export_metadata_without_creating_live_address(self):
         importer = make_image(
             exports=[export_record("_local", address=0x1234)],

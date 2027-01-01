@@ -1,0 +1,15 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ x86_64-macos ]
+install-name: /usr/lib/swift/libswiftCore.dylib
+current-version: 1.0
+compatibility-version: 1.0
+exports:
+  - targets: [ x86_64-macos ]
+    symbols: [ '_$sSSN', '_$ss23_ContiguousArrayStorageCMn',
+               '_$ss5print_9separator10terminatoryypd_S2StF',
+               '_$ss11_StringGutsV16_slowWithCStringyxxSPys4Int8VGKXEKlF',
+               '_$ss5Int32VN', '_$ss5UInt8VMn',
+               _swift_allocObject, _swift_getTypeByMangledNameInContext,
+               _swift_initStaticObject, _swift_release ]
+...

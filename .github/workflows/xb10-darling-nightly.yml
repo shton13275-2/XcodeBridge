@@ -1,4 +1,4 @@
-name: XB10 Darling pinned Nightly
+name: XB11 Swift and XB12 AppKit on Darling
 on:
   pull_request:
     paths:
@@ -6,6 +6,13 @@ on:
       - 'scripts/xb10_nightly*'
       - 'scripts/probe_darling.py'
       - 'tests/xb10/**'
+      - 'tests/xb11/**'
+      - 'tests/xb12/**'
+      - 'tests/xb16/**'
+      - 'tests/test_xb16*.py'
+      - 'tests/test_xb11*.py'
+      - 'scripts/xb11_swift_probe.py'
+      - 'docs/architecture/xb11-swift-compatibility.md'
       - 'tests/test_xb10_nightly.py'
       - 'docs/architecture/xb10-darling-integration.md'
       - '.github/workflows/xb10-darling-nightly.yml'
@@ -26,6 +33,8 @@ jobs:
       - name: Test lock validation and existing probe harness
         run: |
           python3 -m unittest discover -s tests -p 'test_xb10_nightly.py' -v
+          python3 -m unittest discover -s tests -p 'test_xb11*.py' -v
+          PYTHONPATH=src python3 -m unittest discover -s tests -p 'test_xb16*.py' -v
           python3 -m unittest discover -s tests -p 'test_probe_darling*.py' -v
       - name: Build SDK-free Mach-O fixtures with LLVM
         run: |
@@ -39,8 +48,30 @@ jobs:
           path: fixture/
           if-no-files-found: error
           retention-days: 7
+  swift-build:
+    name: Build Swift Mach-O and AppKit probes without Apple SDKs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned open-source Linux Swift and distribution linker
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lld-18
+          /usr/bin/lld-18 -flavor darwin --version
+          bash tests/xb11/cross/install.sh
+      - name: Run native controls and inspect Mach-O bindings
+        run: bash tests/xb11/cross/build.sh swift-fixtures
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xb11-swift-fixtures
+          path: swift-fixtures/
+          if-no-files-found: error
+          retention-days: 7
   linux:
-    needs: fixtures
+    needs: [fixtures, swift-build]
     runs-on: ubuntu-26.04
     timeout-minutes: 35
     steps:
@@ -51,17 +82,25 @@ jobs:
         with:
           name: xb10-open-macho-fixtures
           path: fixture
+      - uses: actions/download-artifact@v4
+        with:
+          name: xb11-swift-fixtures
+          path: fixture
       - name: Install and test verified Nightly on Linux
         run: bash scripts/xb10_nightly_probe.sh "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/xb10-results"
+      - name: Run host-built Swift binaries and collect independent guest and GUI reports
+        run: bash tests/xb11/run_nightly.sh "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/xb10-results"
+      - name: Run live completion and compile exchange
+        run: bash tests/xb16/run_live.sh "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/xb10-results"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: xb10-linux-observations
+          name: xb11-linux-observations
           path: xb10-results/
           if-no-files-found: warn
           retention-days: 7
   wsl2:
-    needs: fixtures
+    needs: [fixtures, swift-build]
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -71,6 +110,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: xb10-open-macho-fixtures
+          path: fixture
+      - uses: actions/download-artifact@v4
+        with:
+          name: xb11-swift-fixtures
           path: fixture
       - name: Install and verify Ubuntu 26.04 on WSL2
         shell: pwsh
@@ -109,16 +152,44 @@ jobs:
           $drive = $driveRoot.Substring(0,1).ToLowerInvariant()
           $relative = $workspace.Substring($driveRoot.Length).Replace([char]92,[char]47)
           $repo = "/mnt/$drive/$relative"
-          $script = (Get-Content -Raw scripts/xb10_nightly_probe.sh) -replace "`r`n", "`n"
-          $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($script))
-          $quoted = $repo.Replace("'", "'\''")
-          $command = "echo '$encoded' | base64 -d | XCODEBRIDGE_REQUIRE_WSL2=1 bash -s -- '$quoted' '$quoted/xb10-results'"
-          & wsl.exe --distribution $env:XB10_DISTRO --user root --exec bash -lc $command
-          if ($LASTEXITCODE -ne 0) { throw "XB10 WSL2 probe failed ($LASTEXITCODE)" }
+          foreach ($path in @("scripts/xb10_nightly_probe.sh", "tests/xb11/run_nightly.sh", "tests/xb16/run_live.sh")) {
+            $script = (Get-Content -Raw $path) -replace "`r`n", "`n"
+            $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($script))
+            $quoted = $repo.Replace("'", "'\''")
+            $command = "echo '$encoded' | base64 -d | XCODEBRIDGE_REQUIRE_WSL2=1 bash -s -- '$quoted' '$quoted/xb10-results'"
+            & wsl.exe --distribution $env:XB10_DISTRO --user root --exec bash -lc $command
+            if ($LASTEXITCODE -ne 0) { throw "WSL2 $path failed ($LASTEXITCODE)" }
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: xb10-wsl2-observations
+          name: xb11-wsl2-observations
           path: xb10-results/
           if-no-files-found: warn
           retention-days: 7
+
+  report:
+    name: Verify ${{ matrix.mode }} on Linux and WSL2
+    if: ${{ always() && !cancelled() }}
+    needs: [linux, wsl2]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [guest, appkit, xb15, xb16, xb16-live, xb16-xpc]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: xb11-*-observations
+          path: reports
+      - uses: actions/download-artifact@v4
+        if: matrix.mode == 'xb15'
+        with:
+          name: xb11-swift-fixtures
+          path: reports/host
+      - name: Require complete passing reports for both hosts
+        run: python3 tests/xb11/verify_results.py "${{ matrix.mode }}" reports

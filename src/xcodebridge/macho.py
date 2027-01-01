@@ -119,6 +119,22 @@ class LoadCommand:
     details: dict[str, Any] = field(default_factory=dict)
 
 
+def dependency_architectures_match(
+    left: tuple[int, int, str], right: tuple[int, int, str],
+) -> bool:
+    """Compare (CPU, raw subtype, image kind) for an import or dependency."""
+    if left[:2] == right[:2]:
+        return True
+    # ld64.lld adds CPU_SUBTYPE_LIB64 to dynamic macOS x86_64 executables
+    # only. Keep the raw signed subtype for parsing and FAT consistency.
+    x86_64 = 0x01000007
+    if left[0] != x86_64 or right[0] != x86_64:
+        return False
+    return {(kind, subtype & 0xffffffff) for _, subtype, kind in (left, right)} == {
+        ("MH_EXECUTE", 0x80000003), ("MH_DYLIB", 3),
+    }
+
+
 @dataclass
 class ThinImage:
     format: str
@@ -137,6 +153,12 @@ class ThinImage:
     dylibs: list[str]
     rpaths: list[str]
     build_version: dict[str, int] | None
+
+    def matches_dependency_architecture(self, other: ThinImage) -> bool:
+        return dependency_architectures_match(
+            (self.cpu_type, self.cpu_subtype, self.file_type_name),
+            (other.cpu_type, other.cpu_subtype, other.file_type_name),
+        )
 
 
 @dataclass
@@ -827,7 +849,7 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
         base_cmd = cmd & 0x7FFFFFFF
         name = COMMAND_NAMES.get(cmd, COMMAND_NAMES.get(base_cmd, f"UNKNOWN_0x{cmd:08x}"))
 
-        if cmd in DYLIB_COMMANDS:
+        if base_cmd in DYLIB_COMMANDS:
             if cmdsize < 24:
                 raise MachOParseError(f"{name} is shorter than its fixed structure")
             name_offset = struct.unpack_from(endian + "I", data, cursor + 8)[0]
@@ -835,7 +857,7 @@ def _parse_thin(data: bytes, max_commands: int) -> ThinImage:
                 raise MachOParseError(f"{name} has an invalid name offset")
             dylib_name = _cstring(data, cursor + name_offset, cursor + cmdsize, name)
             details["path"] = dylib_name
-            if cmd != 0xD:
+            if base_cmd != 0xD:
                 dylibs.append(dylib_name)
 
         elif cmd == 0x8000001C:

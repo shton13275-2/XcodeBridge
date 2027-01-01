@@ -6,5 +6,5 @@ current-version: 1.0
 compatibility-version: 1.0
 exports:
   - targets: [ x86_64-macos ]
-    symbols: [ _puts, _dlopen, _dlsym, dyld_stub_binder ]
+    symbols: [ _puts, _write, _dlopen, _dlsym, __NSConcreteGlobalBlock, __NSConcreteStackBlock, dyld_stub_binder ]
 ...

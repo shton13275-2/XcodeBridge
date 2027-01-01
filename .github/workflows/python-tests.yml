@@ -195,6 +195,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Install synthetic XIP extraction test dependency
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libarchive-tools
+          command -v bsdtar
       - name: Run unit tests
         env:
           PYTHONPATH: src

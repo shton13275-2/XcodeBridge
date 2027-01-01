@@ -1,0 +1,9 @@
+// swift-interface-format-version: 1.0
+// swift-compiler-version: Swift version 6.3.3 (swift-6.3.3-RELEASE)
+// swift-module-flags: -target x86_64-apple-macosx13.0 -enable-library-evolution -module-link-name swiftFoundation -swift-version 5 -module-name Foundation
+// XcodeBridge test declarations only. The implementation is supplied by Darling.
+import Swift
+public struct CharacterSet {
+    public static var decimalDigits: Foundation.CharacterSet { get }
+    public func contains(_ member: Swift.Unicode.Scalar) -> Swift.Bool
+}
