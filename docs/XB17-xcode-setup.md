@@ -766,3 +766,8 @@ CI run 52992135674 on baa2ad2 reported exactly one mismatch: SIMD sin fixture 0 
 ### XB17 signed-zero regression verification (2027-01-01)
 
 Run 52994349504, commit 6e64b51, passed inventory, compare and WSL2 runtime jobs. WSL2 job 164332892869 reported `XB17_SIMD_MATH_F4_NUMERICAL_OK`, `simd_math_probe: passed`, `math_probe_exit: 0`, direct and dynamic provider probes passed, and both provider overlays restored. Guest sudo policy remained denied. The report explicitly records `actual_launch_attempted: false`, `runtime_verified: false`, and `vimage_implemented: false`; this is compatibility-probe success, not actual Xcode GUI launch. Next priority remains verified ABI implementations and actual launch prerequisites, without adding XB18.
+
+
+### XB17 startup evidence triage
+
+The existing batch lookup JSON now includes startup_triage with per-genre counts and ranked findings, using the same bounded runtime lookup and import census. P0_historical_blocker requires both the exact observed loader failure from run 52978005292 and an unresolved lookup in the current report. Strong and weak imports remain candidates, provider-open failures and untested rows remain unknown, and resolved lookups prove availability only. No P1/P2/P3 assignment is made without actual launch-phase evidence. The current launch and complete dependency closure flags remain false. No extra provider calls, privileges, transfer or ABI assumptions are introduced. The next step is collecting fresh actual-launch evidence and a recursive loader closure; this initial implementation does not establish either. Regression tests cover the evidence boundaries; CI pending.

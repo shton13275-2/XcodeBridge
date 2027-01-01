@@ -162,6 +162,52 @@ def summarize(findings):
     return {dep: dict(counts) for dep, counts in sorted(by_provider.items())}
 
 
+def startup_triage(findings):
+    """Rank evidence, not hypothetical GUI requirements. Never call symbols."""
+    genres = {"CoreGraphics": "graphics", "AppKit": "gui", "QuartzCore": "graphics",
+              "Metal": "gpu", "Vision": "vision", "CoreText": "text",
+              "Accelerate": "numerics", "Foundation": "foundation",
+              "CoreFoundation": "foundation", "SceneKit": "graphics", "VFX": "graphics"}
+    rows = []
+    for row in findings:
+        dep, sym = row["dependency"], row["symbol"]
+        provider = posixpath.basename(dep)
+        genre = genres.get(provider, "other")
+        if provider.startswith(("libSystem", "libdyld")):
+            genre = "loader_system"
+        elif provider.startswith(("libswift", "libobjc")):
+            genre = "language_runtime"
+        if sym.startswith("_vImage") and provider == "Accelerate":
+            genre = "image_processing"
+        status = row["runtime_status"]
+        historical = (dep, sym) == (COREGRAPHICS, BLOCKER)
+        if status == "unresolved" and historical:
+            priority, evidence = "P0_historical_blocker", "actual_loader_exit_134_run_52978005292"
+        elif status == "unresolved" and not row["weak"]:
+            priority, evidence = "candidate_strong", "strong_import_and_failed_lookup"
+        elif status == "unresolved":
+            priority, evidence = "candidate_weak", "weak_import_and_failed_lookup"
+        elif status == "resolved":
+            priority, evidence = "lookup_resolved", "availability_only"
+        else:
+            priority, evidence = "unknown", status
+        rows.append({"dependency": dep, "symbol": sym, "genre": genre,
+                     "priority": priority, "evidence": evidence,
+                     "runtime_status": status, "weak": row["weak"],
+                     "consumers": row["consumers"]})
+    order = {"P0_historical_blocker": 0, "candidate_strong": 1,
+             "candidate_weak": 2, "unknown": 3, "lookup_resolved": 4}
+    rows.sort(key=lambda r: (order[r["priority"]], r["genre"], r["dependency"], r["symbol"]))
+    groups = defaultdict(Counter)
+    for row in rows:
+        groups[row["genre"]][row["priority"]] += 1
+    return {"schema": 1, "current_launch_verified": False,
+            "complete_startup_closure": False,
+            "counts": dict(Counter(r["priority"] for r in rows)),
+            "by_genre": {k: dict(v) for k, v in sorted(groups.items())},
+            "findings": rows}
+
+
 def lookup(comparison, binary, execute, classify, budget=256, seconds=90):
     """Bounded dlsym only; availability does not prove ABI or implementation."""
     source = comparison.get("batch_symbols", {})
@@ -207,7 +253,8 @@ def lookup(comparison, binary, execute, classify, budget=256, seconds=90):
     return {"inventory_status": source.get("status", "not_collected"), "lookup_only": True,
             "abi_verified": False, "runtime_verified": False,
             "counts": dict(Counter(r["runtime_status"] for r in output)),
-            "by_provider": summarize(output), "findings": output}
+            "by_provider": summarize(output), "startup_triage": startup_triage(output),
+            "findings": output}
 
 
 def main():
@@ -221,6 +268,9 @@ def main():
         result = lookup(json.loads(args.comparison.read_text()), build(Path(directory)), execute, classify)
     args.output.write_text(json.dumps(result, indent=2) + "\n")
     print("XB17 batch runtime lookup:", result["counts"])
+    print("XB17 startup triage:", result["startup_triage"]["counts"])
+    for genre, counts in result["startup_triage"]["by_genre"].items():
+        print("XB17 startup genre:", genre, counts)
     for dep, counts in result["by_provider"].items():
         if counts.get("unresolved") or counts.get("provider_open_failed"):
             print("XB17 provider:", dep, counts)
